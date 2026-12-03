@@ -8,6 +8,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 
 /** Rounded choice plate used by bottom-sheet and dialog option lists. */
@@ -41,7 +45,16 @@ internal fun PopupChoiceBlock(
                     role = role,
                     onClick = onClick,
                 ),
-            ),
+            )
+            // Checkbox/Switch plates announce checked state; every other choice plate
+            // announces selection, so a screen reader never reads only the label.
+            .semantics {
+                if (role == Role.Checkbox || role == Role.Switch) {
+                    toggleableState = ToggleableState(selected)
+                } else {
+                    this.selected = selected
+                }
+            },
     ) {
         content()
     }

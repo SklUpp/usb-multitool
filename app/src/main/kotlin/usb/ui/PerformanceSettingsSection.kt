@@ -217,7 +217,9 @@ private fun PerfSlider(
             enabled = enabled,
             valueRange = range.first.toFloat()..range.last.toFloat(),
             steps = ((range.last - range.first) / step) - 1,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = title },
         )
     }
 }

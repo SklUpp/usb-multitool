@@ -61,6 +61,37 @@ class OperationTransitionsTest {
     }
 
     @Test
+    fun refusalSurvivesRunningTicksAndStaysNewerThanTheOperation() {
+        val token = OperationTokenGenerator.next()
+        val running = UiReducer.reduce(
+            ready(),
+            UiIntent.OperationBegan(OperationProgress(OperationState.Running, OperationTitle.Upload, token)),
+        )
+        val rejected = UiReducer.reduce(running.state, UiIntent.SelectTab(ShellTab.Ventoy))
+        assertEquals(
+            UiMessage.Key(UiMessageKey.WaitForOperation),
+            rejected.state.statusMessage,
+        )
+        assertEquals(
+            UiMessage.Key(UiMessageKey.WaitForOperation),
+            newerStandaloneStatusMessage(rejected.state),
+        )
+        // The 120 ms ticker must not copy RunningStatus over the refusal.
+        val ticked = UiReducer.reduce(
+            rejected.state,
+            UiIntent.OperationUpdated(OperationProgress(OperationState.Running, OperationTitle.Upload, token)),
+        )
+        assertEquals(
+            UiMessage.Key(UiMessageKey.WaitForOperation),
+            ticked.state.statusMessage,
+        )
+        assertEquals(
+            UiMessage.Key(UiMessageKey.WaitForOperation),
+            newerStandaloneStatusMessage(ticked.state),
+        )
+    }
+
+    @Test
     fun staleUpdateAndCompletionDoNotChangeStateOrEffects() {
         val currentToken = OperationTokenGenerator.next()
         val staleToken = OperationTokenGenerator.next()

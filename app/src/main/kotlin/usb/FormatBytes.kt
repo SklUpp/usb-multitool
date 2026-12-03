@@ -2,26 +2,26 @@ package usb
 
 import java.util.Locale
 
-/** Binary rate label; Locale.US keeps unit tests deterministic. UI localizes the sentence. */
-fun formatBinaryBytesPerSecond(bytesPerSecond: Long): String {
+/** Binary rate label; Locale.US default keeps unit tests deterministic; UI passes app locale. */
+fun formatBinaryBytesPerSecond(bytesPerSecond: Long, locale: Locale = Locale.US): String {
     require(bytesPerSecond >= 0L) { "rate must be non-negative" }
     if (bytesPerSecond < 1024L) return "$bytesPerSecond B/s"
     val kib = bytesPerSecond / 1024.0
-    if (kib < 1024.0) return String.format(Locale.US, "%.1f KiB/s", kib)
+    if (kib < 1024.0) return String.format(locale, "%.1f KiB/s", kib)
     val mib = kib / 1024.0
-    if (mib < 1024.0) return String.format(Locale.US, "%.2f MiB/s", mib)
+    if (mib < 1024.0) return String.format(locale, "%.2f MiB/s", mib)
     val gib = mib / 1024.0
-    return String.format(Locale.US, "%.2f GiB/s", gib)
+    return String.format(locale, "%.2f GiB/s", gib)
 }
-/** Binary byte count for a progress row; Locale.US keeps unit tests deterministic. */
-fun formatBinarySize(bytes: Long): String {
+/** Binary byte count; default stays deterministic for host tests, UI passes app locale. */
+fun formatBinarySize(bytes: Long, locale: Locale = Locale.US): String {
     require(bytes >= 0L) { "size must be non-negative" }
     if (bytes < 1024L) return "$bytes B"
     val kib = bytes / 1024.0
-    if (kib < 1024.0) return String.format(Locale.US, "%.1f KiB", kib)
+    if (kib < 1024.0) return String.format(locale, "%.1f KiB", kib)
     val mib = kib / 1024.0
-    if (mib < 1024.0) return String.format(Locale.US, "%.2f MiB", mib)
-    return String.format(Locale.US, "%.2f GiB", mib / 1024.0)
+    if (mib < 1024.0) return String.format(locale, "%.2f MiB", mib)
+    return String.format(locale, "%.2f GiB", mib / 1024.0)
 }
 /**
  * Whole seconds left from [bytesDone] to [bytesTotal] at [bytesPerSecond].

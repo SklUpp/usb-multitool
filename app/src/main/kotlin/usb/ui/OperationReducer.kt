@@ -131,11 +131,23 @@ internal object OperationReducer {
                 // state is a new emission; repeated ticks must not restart the snackbar.
                 val sameStateTick = progress.state == previous?.state &&
                     (progress.state == OperationState.Running || progress.state == OperationState.Queued)
-                if (sameStateTick) next.copy(statusMessage = message) else next.withStatus(message)
+                // A refusal emitted after this operation started owns a newer sequence; a
+                // tick that copied RunningStatus over it would hide the only explanation
+                // for a rejected action.
+                val hasNewerStandalone = state.statusMessage != null &&
+                    state.statusSequence > state.operationStatusSequence
+                when {
+                    hasNewerStandalone &&
+                        (sameStateTick || progress.state == OperationState.Running) -> next
+                    sameStateTick -> next.copy(statusMessage = message)
+                    else -> next.withStatus(message)
+                }
             }
         }
         return ReduceResult(
-            if (terminal) {
+            // The operation owns the status it just emitted (Running on begin, later state
+            // changes), so those labels never count as standalone refusals.
+            if (terminal || base.statusSequence > state.statusSequence) {
                 base.copy(operationStatusSequence = base.statusSequence)
             } else {
                 base

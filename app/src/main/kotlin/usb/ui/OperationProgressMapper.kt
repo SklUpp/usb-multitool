@@ -279,13 +279,13 @@ fun OperationInfo(
                     .heightIn(min = 4.dp),
             )
             Text(
-                text = "${DeviceIdentity.formatCapacity(operation.bytesDone.coerceAtLeast(0L).toULong())} / ${DeviceIdentity.formatCapacity(operation.bytesTotal.toULong())}",
+                text = "${DeviceIdentity.formatCapacity(operation.bytesDone.coerceAtLeast(0L).toULong(), LocalAppNumberLocale.current)} / ${DeviceIdentity.formatCapacity(operation.bytesTotal.toULong(), LocalAppNumberLocale.current)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val metric = if (operation.bytesTotal > 0L) "${(operation.fraction * 100).toInt()}%" else null
             val speed = operation.takeIf { it.state == OperationState.Running && it.bytesPerSecond > 0L }
-                ?.let { formatBinaryBytesPerSecond(it.bytesPerSecond) }
+                ?.let { formatBinaryBytesPerSecond(it.bytesPerSecond, LocalAppNumberLocale.current) }
             val eta = if (operation.state == OperationState.Running) {
                 remainingSeconds(operation.bytesDone, operation.bytesTotal, operation.bytesPerSecond)
                     ?.let { stringResource(R.string.op_eta, formatEtaDuration(it)) }

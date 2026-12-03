@@ -51,7 +51,11 @@ internal fun ShellHeader(
         ?.let { stringResource(R.string.header_serial, it) }
     val subtitle = when (presence) {
         DevicePresence.Ready -> buildString {
-            append(device?.capacityLabel ?: "USB")
+            append(
+                device?.let {
+                    DeviceIdentity.formatCapacity(it.capacityBytes, LocalAppNumberLocale.current)
+                } ?: "USB",
+            )
             partitionScheme?.name?.let { append(", ").append(it) }
             serialLabel?.let { append(" · ").append(it) }
         }

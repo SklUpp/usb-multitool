@@ -1,5 +1,6 @@
 package usb.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +10,8 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -65,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +94,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,14 +112,18 @@ import usb.fs.FilesystemUsageSnapshot
 import usb.multitool.R
 import usb.remainingSeconds
 
-/** Fade-through only: no horizontal translation, so the list can never overflow its box. */
+/** Crossfade through: no horizontal translation, so the list can never overflow its box. */
 internal fun AnimatedContentTransitionScope<DirectoryContentTarget>.directoryContentTransform(
     reducedMotion: Boolean,
-): ContentTransform {
-    return EnterTransition.None togetherWith ExitTransition.None
-}
+): ContentTransform =
+    if (reducedMotion) {
+        EnterTransition.None togetherWith ExitTransition.None
+    } else {
+        fadeIn(tween(120)) togetherWith fadeOut(tween(90))
+    }
 
 /** Stable AnimatedContent target: path drives motion, pins make stale content distinct. */
+@Immutable
 internal data class DirectoryContentTarget(
     val partitionId: String,
     val path: String,
@@ -153,6 +165,7 @@ internal fun directoryContentKey(
 fun FilesScreen(
     state: AppUiState,
     onIntent: (UiIntent) -> Unit,
+    journalOpen: Boolean = false,
     modifier: Modifier = Modifier,
     onRequestDownload: (FilesDownloadBinding) -> Unit = {},
     onRequestBatchDownload: (FilesBatchSelection) -> Unit = {},
@@ -327,6 +340,7 @@ fun FilesScreen(
                 state = state,
                 canAct = canAct,
                 canWrite = canWrite,
+                journalOpen = journalOpen,
                 onAction = { actionEntry = it },
                 onNavigate = { entry ->
                     onIntent(UiIntent.OpenDirectory(fatChildPath(state.currentPath, entry.name)))
@@ -633,7 +647,6 @@ private fun FilesPickHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .height(56.dp)
                 .padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -676,6 +689,7 @@ private fun FilesPickScreen(
     val partition = state.filesVolumes.firstOrNull { it.id == mode.partitionId }
     val ventoyDataPartitionId = state.ventoyDataPartition()?.id
     val canAct = state.actionsEnabled && partition != null
+    val reducedMotion = rememberReducedMotion(LocalContext.current)
     val copying = state.operation?.takeIf { it.title is OperationTitle.ImportTarget }
     val hint = stringResource(
         if (mode.target == FilesPickTarget.Folder) {
@@ -762,6 +776,20 @@ private fun FilesPickScreen(
             onOpen = { path -> onIntent(UiIntent.OpenDirectory(path)) },
             onCancel = { onIntent(UiIntent.CancelFilesPick) },
         )
+        // Refusals (WaitForOperation, pick guards) and import errors otherwise only reach
+        // the shell strip, which the modal picker hides, so surface them here too.
+        state.statusMessage?.let { message ->
+            Text(
+                text = message.localized(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
         // The selector is part of the fixed chrome, not the scrolling list: scrolling a deep
         // folder must not hide the partition the pick belongs to.
         Box(
@@ -786,7 +814,7 @@ private fun FilesPickScreen(
                 if (mode.target == FilesPickTarget.Folder) state.files.filter { it.isDirectory } else state.files,
             ),
             transitionSpec = {
-                directoryContentTransform(reducedMotion = true)
+                directoryContentTransform(reducedMotion = reducedMotion)
             },
             label = "pick-folder",
             // One slot per directory/partition/stick pin: refresh keeps scroll.
@@ -871,15 +899,29 @@ private fun FilesPickScreen(
             val pickError = target.error.ifEmpty { null }
             when {
                 pickListingState == FilesListingState.Failed.name -> item(key = "pick-error") {
-                    Text(
-                        text = pickError?.let(::normalizeProviderText)
-                            ?: stringResource(R.string.import_folder_read_failed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = pickError?.let(::normalizeProviderText)
+                                ?: stringResource(R.string.import_folder_read_failed),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        )
+                        // A failed pick listing otherwise has no way out but cancel/re-pick.
+                        TextButton(
+                            onClick = { onIntent(UiIntent.RefreshFiles) },
+                            enabled = canAct && !state.deviceBusy,
+                        ) {
+                            Text(stringResource(R.string.settings_retry))
+                        }
+                    }
                 }
                 pickListingState == FilesListingState.Loading.name -> item(key = "pick-loading") {
                     Row(
@@ -1035,6 +1077,7 @@ private fun FolderCard(
     state: AppUiState,
     canAct: Boolean,
     canWrite: Boolean,
+    journalOpen: Boolean = false,
     onNavigate: (FileEntry) -> Unit,
     onRefresh: () -> Unit,
     onOpenPath: (String) -> Unit,
@@ -1077,6 +1120,11 @@ private fun FolderCard(
         state.device?.identity,
         state.device?.attachGeneration,
     ) { mutableStateOf(false) }
+    // The filter is view-local, so Back must consume it here before AppShell navigates
+    // up or lets the activity finish. One press clears the query, the next closes search.
+    BackHandler(enabled = !journalOpen && (searchOpen || fileFilter.isNotEmpty())) {
+        if (fileFilter.isNotEmpty()) fileFilter = "" else searchOpen = false
+    }
     val filterQuery = fileFilter.trim()
     val visibleRows = remember(rows, filterQuery) {
         if (filterQuery.isEmpty()) {
@@ -1643,6 +1691,7 @@ private fun FileRow(
     onAction: () -> Unit = {},
     showActions: Boolean = true,
 ) {
+    val numberLocale = LocalAppNumberLocale.current
     val moreActionsDescription = stringResource(R.string.files_more_actions)
     val clickLabel = when {
         !entry.isDirectory -> stringResource(R.string.files_more_actions)
@@ -1673,7 +1722,7 @@ private fun FileRow(
         supportingContent = if (!entry.isDirectory) {
             {
                 Text(
-                    text = DeviceIdentity.formatCapacity(entry.sizeBytes),
+                    text = DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale),
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
                         fontFeatureSettings = "tnum",
@@ -1750,6 +1799,7 @@ private fun FilesPickRow(
     modifier: Modifier = Modifier,
     allowLongPress: Boolean = true,
 ) {
+    val numberLocale = LocalAppNumberLocale.current
     val clickLabel = if (entry.isDirectory) {
         stringResource(R.string.files_open_folder)
     } else {
@@ -1787,7 +1837,7 @@ private fun FilesPickRow(
                 )
             } else {
                 Text(
-                    text = DeviceIdentity.formatCapacity(entry.sizeBytes),
+                    text = DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale),
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
                         fontFeatureSettings = "tnum",
@@ -1860,8 +1910,8 @@ internal fun filesystemUsageText(
     when (val usage = snapshot?.usage) {
         is FilesystemUsage.Known -> stringResource(
             R.string.filesystem_usage_known,
-            DeviceIdentity.formatCapacity(usage.space.freeBytes),
-            DeviceIdentity.formatCapacity(usage.space.totalBytes),
+            DeviceIdentity.formatCapacity(usage.space.freeBytes, LocalAppNumberLocale.current),
+            DeviceIdentity.formatCapacity(usage.space.totalBytes, LocalAppNumberLocale.current),
         )
         is FilesystemUsage.Unavailable -> stringResource(
             when (usage.reason) {
@@ -1879,7 +1929,7 @@ internal fun filesystemUsageText(
             stringResource(
                 R.string.filesystem_usage_known,
                 "—",
-                DeviceIdentity.formatCapacity(it),
+                DeviceIdentity.formatCapacity(it, LocalAppNumberLocale.current),
             )
         }
     }
@@ -1937,6 +1987,7 @@ private fun UploadProgressRow(
     onCancel: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val numberLocale = LocalAppNumberLocale.current
     val running = operation.state == OperationState.Running || operation.state == OperationState.Queued
     val failed = operation.state == OperationState.Failed ||
         operation.state == OperationState.Cancelled ||
@@ -2005,11 +2056,11 @@ private fun UploadProgressRow(
                 val percent = (operation.fraction * 100f).toInt().coerceIn(0, 100)
                 val speed = operation.bytesPerSecond
                     .takeIf { running && it > 0L }
-                    ?.let(::formatBinaryBytesPerSecond)
+                    ?.let { formatBinaryBytesPerSecond(it, numberLocale) }
                 val progressText = when {
                     cancelRequested -> cancellingLabel
                     operation.bytesTotal <= 0L ->
-                        formatBinarySize(operation.bytesDone)
+                        formatBinarySize(operation.bytesDone, numberLocale)
                     else -> listOfNotNull("$percent%", speed).joinToString(", ")
                 }
                 Text(
@@ -2062,6 +2113,7 @@ private fun FileActionSheet(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val numberLocale = LocalAppNumberLocale.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -2081,7 +2133,7 @@ private fun FileActionSheet(
                 },
                 supportingContent = {
                     Text(
-                        DeviceIdentity.formatCapacity(entry.sizeBytes),
+                        DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,

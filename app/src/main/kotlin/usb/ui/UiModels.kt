@@ -1,5 +1,6 @@
 package usb.ui
 
+import java.util.Locale
 import usb.fs.FilesystemAccess
 import usb.fs.FilesystemId
 import usb.fs.FilesystemUsageKey
@@ -46,12 +47,16 @@ data class DeviceIdentity(
         get() = !serialNumber.isNullOrBlank()
 
     val capacityLabel: String get() = formatCapacity(capacityBytes)
+    /** Same label in the selected app language for visible UI text. */
+    fun capacityLabel(locale: Locale): String = formatCapacity(capacityBytes, locale)
 
     /**
      * Human-facing identity for dialogs: `label (capacity)`. Display only — [identity]
      * stays the matching/revalidation format and must never be replaced by this.
      */
     val displayName: String get() = "$label ($capacityLabel)"
+    /** Dialog label using the selected app language for the capacity. */
+    fun displayName(locale: Locale): String = "$label (${capacityLabel(locale)})"
 
     companion object {
         /** Fallback when USB product and device names are both absent. */
@@ -87,10 +92,14 @@ data class DeviceIdentity(
                 attachGeneration = attachGeneration,
             )
 
-        fun formatCapacity(bytes: ULong): String {
+        fun formatCapacity(bytes: ULong, locale: Locale = Locale.US): String {
             if (bytes < 1024uL) return "$bytes B"
             val unit = capacityUnit(bytes)
-            return String.format(unit.pattern, bytes.toDouble() / unit.divisor) + " " + unit.suffix
+            return String.format(
+                locale,
+                unit.pattern,
+                bytes.toDouble() / unit.divisor,
+            ) + " " + unit.suffix
         }
 
         private class CapacityUnit(val pattern: String, val divisor: Double, val suffix: String)
@@ -1079,6 +1088,14 @@ data class AppUiState(
     val ventoyControlKeyCatalogRequest: Long = 0L,
     val ventoyControlKeyCatalogLoading: Boolean = false,
 ) {
+    /** Number formatting for the selected app language; RU uses comma decimals. */
+    val numberLocale: Locale
+        get() = when (language) {
+            AppLanguage.System -> Locale.getDefault()
+            AppLanguage.Russian -> Locale("ru")
+            AppLanguage.English -> Locale.US
+        }
+
     companion object { const val LOG_MAX_LINES = 200 }
     /** Verified downloaded bytes, only when the store fact is trustworthy. */
     val downloadedVentoyRelease: VentoyReleaseProvenance?

@@ -205,6 +205,7 @@ fun AppShell(
     CompositionLocalProvider(
         LocalContext provides localizedContext,
         LocalResources provides localizedContext.resources,
+        LocalAppNumberLocale provides state.numberLocale,
     ) {
     MaterialTheme(colorScheme = colors, shapes = AppShapes) {
         // Presentation-only state, saved across rotation and restored back-stack entry:
@@ -221,6 +222,7 @@ fun AppShell(
         var operationOriginTab by rememberSaveable { mutableStateOf<String?>(null) }
         var operationOriginToken by rememberSaveable { mutableStateOf<String?>(null) }
         var statusDialogOpen by rememberSaveable { mutableStateOf(false) }
+        var runningExitDialog by rememberSaveable { mutableStateOf(false) }
         val operationLocked = state.deviceBusy
         val operationToken = state.operation?.token?.toString()
         var restoreLogFocus by remember { mutableStateOf(false) }
@@ -320,6 +322,23 @@ fun AppShell(
                 )
             }
         }
+        // Back on a work tab while the device lane is locked would finish MainActivity and
+        // let onCleared() kill the transfer. Offer an explicit cancel instead. Files at a
+        // subfolder is included because its NavigateUp handler is disabled while locked;
+        // Diagnostics only when it has no safe tab to return to (its own origin).
+        BackHandler(
+            enabled = !pickOpen && operationLocked && (
+                state.tab == ShellTab.Files || state.tab == ShellTab.Partitions ||
+                    state.tab == ShellTab.Ventoy ||
+                    (state.tab == ShellTab.Diagnostics &&
+                        operationOriginTab == ShellTab.Diagnostics.name)
+                ),
+        ) {
+            runningExitDialog = true
+        }
+        LaunchedEffect(operationLocked) {
+            if (!operationLocked) runningExitDialog = false
+        }
         BackHandler(enabled = panels.journalScreenOpen && !pickOpen) {
             panels = panels.closeJournalScreen()
         }
@@ -339,9 +358,9 @@ fun AppShell(
         LaunchedEffect(state.presence) {
             val previous = previousPresence
             val becameAvailable = usbContentAvailable(state.presence) &&
-                (previous == null || !usbContentAvailable(previous))
+                !usbContentAvailable(previous)
             val becameUnavailable = !usbContentAvailable(state.presence) &&
-                previous != null && usbContentAvailable(previous)
+                usbContentAvailable(previous)
             if (becameAvailable || becameUnavailable) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
@@ -480,6 +499,7 @@ fun AppShell(
                                 statusMessage = state.statusMessage,
                                 statusSequence = state.statusSequence,
                                 operationStatusSequence = state.operationStatusSequence,
+                                numberLocale = state.numberLocale,
                                 onOpenDetails = { statusDialogOpen = true },
                             )
                         }
@@ -543,6 +563,7 @@ fun AppShell(
                         onOpenBackupSettings = openBackupSettings,
                         onBackFromSettings = backFromSettings,
                         versionName = installedVersion,
+                        journalOpen = panels.journalScreenOpen,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
@@ -612,6 +633,49 @@ fun AppShell(
                 state = state,
                 onIntent = onIntent,
                 onDismiss = { statusDialogOpen = false },
+            )
+        }
+
+        if (runningExitDialog) {
+            val cancelable = state.operation?.cancelable == true
+            AlertDialog(
+                onDismissRequest = { runningExitDialog = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                shape = MaterialTheme.shapes.extraLarge,
+                title = { Text(stringResource(R.string.operation_in_progress_title)) },
+                text = {
+                    Text(
+                        stringResource(
+                            if (cancelable) R.string.operation_in_progress_body
+                            else R.string.operation_cannot_cancel_body,
+                        ),
+                    )
+                },
+                confirmButton = {
+                    if (cancelable) {
+                        TextButton(
+                            onClick = {
+                                runningExitDialog = false
+                                state.operation?.let { onIntent(UiIntent.CancelOperation(it.token)) }
+                            },
+                        ) { Text(stringResource(R.string.cancel_operation_confirm)) }
+                    } else {
+                        TextButton(onClick = { runningExitDialog = false }) {
+                            Text(stringResource(R.string.action_stay))
+                        }
+                    }
+                },
+                dismissButton = if (cancelable) {
+                    {
+                        TextButton(onClick = { runningExitDialog = false }) {
+                            Text(stringResource(R.string.action_stay))
+                        }
+                    }
+                } else {
+                    null
+                },
             )
         }
 
@@ -758,23 +822,6 @@ private val ShellPanelStateSaver = listSaver<ShellPanelState, Boolean>(
     },
 )
 
-@Composable
-fun RememberedAppShell(
-    initial: AppUiState = AppUiState(),
-    onEffect: (UiEffect) -> Unit = {},
-) {
-    var state by remember { mutableStateOf(initial) }
-    AppShell(
-        state = state,
-        onIntent = { intent ->
-            val result = UiReducer.reduce(state, intent)
-            state = result.state
-            result.effects.forEach(onEffect)
-        },
-        // Preview/host helper: no live SAF grant; create gates stay blocked.
-        backupFolderGrantValid = { false },
-    )
-}
 
 /**
  * Installed `versionName`, read from [android.content.pm.PackageManager] instead of
@@ -989,7 +1036,13 @@ private fun StatusDialog(
                 if (state.operationLogLines.isNotEmpty()) {
                     val journalState = rememberLazyListState()
                     LaunchedEffect(state.operationLogLines.size) {
-                        journalState.animateScrollToItem(state.operationLogLines.lastIndex)
+                        // Reading back through history must survive new lines; only follow
+                        // the tail when the user is already there (or on first layout).
+                        val lastIndex = state.operationLogLines.lastIndex
+                        val lastVisible = journalState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                        if (lastVisible == null || lastVisible >= lastIndex - 2) {
+                            journalState.animateScrollToItem(lastIndex)
+                        }
                     }
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1120,11 +1173,21 @@ private data class JournalRow(
 
 private val JOURNAL_STAMP = Regex("^\\[([0-9]{1,2}:[0-9]{2}:[0-9]{2})]\\s*(.*)$")
 
-private val JOURNAL_ERROR_WORDS = listOf("failed", "error", "refused", "denied", "i/o")
-private val JOURNAL_WARNING_WORDS =
-    listOf("stale", "cancel", "partial", "not verified", "unverified", "timeout", "busy", "lost")
-private val JOURNAL_SUCCESS_WORDS =
-    listOf("verified", "completed", "copied", "success", "done", "ready")
+// Whole-word patterns, not substrings: "already" must not match "ready" and the
+// classifier must not depend on a lowercased copy per row.
+private val JOURNAL_ERROR_PATTERN = Regex(
+    "\\b(?:failed|failure|error|errors|refused|denied|invalid|corrupt(?:ed|ion)?|cannot|unable|i/o)\\b",
+    RegexOption.IGNORE_CASE,
+)
+private val JOURNAL_WARNING_PATTERN = Regex(
+    "\\b(?:not\\s+verified|unverified|stale|cancel(?:l?ed|ing|s)?|partial|timeout|" +
+        "timed\\s+out|busy|lost|warning|retry|skipped)\\b",
+    RegexOption.IGNORE_CASE,
+)
+private val JOURNAL_SUCCESS_PATTERN = Regex(
+    "\\b(?:verified|complete[ds]?|copied|success(?:ful(?:ly)?)?|succeeded|done|ready)\\b",
+    RegexOption.IGNORE_CASE,
+)
 
 // ponytail: AppendLog carries no level, so the row infers one from the message words.
 // Replace this classifier with a stored level as soon as that intent grows the field.
@@ -1132,11 +1195,10 @@ private fun journalRow(line: String): JournalRow {
     val match = JOURNAL_STAMP.find(line.trim())
     val time = match?.groupValues?.get(1)
     val text = (match?.groupValues?.get(2) ?: line).trim()
-    val lower = text.lowercase(Locale.ROOT)
     val tone = when {
-        JOURNAL_ERROR_WORDS.any(lower::contains) -> StatusTone.Error
-        JOURNAL_WARNING_WORDS.any(lower::contains) -> StatusTone.Warning
-        JOURNAL_SUCCESS_WORDS.any(lower::contains) -> StatusTone.Success
+        JOURNAL_ERROR_PATTERN.containsMatchIn(text) -> StatusTone.Error
+        JOURNAL_WARNING_PATTERN.containsMatchIn(text) -> StatusTone.Warning
+        JOURNAL_SUCCESS_PATTERN.containsMatchIn(text) -> StatusTone.Success
         else -> StatusTone.Neutral
     }
     return JournalRow(
@@ -1255,7 +1317,12 @@ private fun LogScreen(
         } else {
             val logState = rememberLazyListState()
             LaunchedEffect(lines.size) {
-                logState.animateScrollToItem(lines.lastIndex)
+                // Do not yank the reader back to the tail while they scroll up; append-
+                // only lines still auto-follow when the last row is already visible.
+                val lastVisible = logState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                if (lastVisible == null || lastVisible >= lines.lastIndex - 2) {
+                    logState.animateScrollToItem(lines.lastIndex)
+                }
             }
             LazyColumn(
                 state = logState,

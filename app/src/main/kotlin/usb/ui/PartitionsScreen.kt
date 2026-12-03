@@ -730,6 +730,11 @@ fun PartitionsScreen(
                 .padding(top = if (pinnedVisible) 72.dp else 0.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Same per-screen hint as Files and Ventoy: while the USB lane is locked the
+            // partition actions are disabled, and without this line the screen looks broken.
+            if (state.deviceBusy) {
+                EmptyHint(UiMessage.Key(UiMessageKey.WaitForOperation).localized())
+            }
             SectionCard(
                 title = stringResource(R.string.partitions_layout_title),
                 subtitle = diskGeometry(state)?.let { geometry ->
@@ -1558,11 +1563,15 @@ private fun RawWriteSection(
                 }
             } else {
                 val sourceBytes = state.rawWriteDecodedBytes()
+                val numberLocale = state.numberLocale
                 val sizeLabel = when {
                     sourceBytes != null && sourceBytes >= 0L ->
-                        DeviceIdentity.formatCapacity(sourceBytes.toULong())
+                        DeviceIdentity.formatCapacity(sourceBytes.toULong(), numberLocale)
                     state.stagedRawImageSizeBytes != null ->
-                        DeviceIdentity.formatCapacity(state.stagedRawImageSizeBytes!!.toULong())
+                        DeviceIdentity.formatCapacity(
+                            state.stagedRawImageSizeBytes!!.toULong(),
+                            numberLocale,
+                        )
                     else -> "—"
                 }
                 val sectorSize = state.diskSectorSize.coerceAtLeast(1)
@@ -2576,7 +2585,7 @@ private fun diskGeometry(state: AppUiState): DiskGeometry? {
         .stripTrailingZeros()
         .toPlainString()
     return DiskGeometry(
-        sizeLabel = DeviceIdentity.formatCapacity(totalBytes),
+        sizeLabel = DeviceIdentity.formatCapacity(totalBytes, state.numberLocale),
         exactMib = exactMib,
         totalSectors = totalSectors,
         lastLbaInclusive = totalSectors - 1UL,
@@ -2584,9 +2593,21 @@ private fun diskGeometry(state: AppUiState): DiskGeometry? {
 }
 
 /** Locale-aware grouping for LBA / MiB counts shown in layout and raw binding. */
-private fun formatGroupedULong(value: ULong): String =
-    java.text.NumberFormat.getIntegerInstance(java.util.Locale.getDefault())
-        .format(java.math.BigInteger(value.toString()))
+// Composition-thread cache: one formatter per locale instead of one per row per tick.
+// ponytail: single-threaded Compose callers only; move to ThreadLocal if reused off-main.
+private var groupedIntegerLocale: java.util.Locale? = null
+private var groupedIntegerFormat: java.text.NumberFormat? = null
+
+private fun formatGroupedULong(value: ULong): String {
+    val locale = java.util.Locale.getDefault()
+    val format = groupedIntegerFormat
+        ?.takeIf { groupedIntegerLocale == locale }
+        ?: java.text.NumberFormat.getIntegerInstance(locale).also {
+            groupedIntegerLocale = locale
+            groupedIntegerFormat = it
+        }
+    return format.format(java.math.BigInteger(value.toString()))
+}
 
 private fun formatMibDecimal(lba: ULong, sectorSize: Int): String {
     val bytes = java.math.BigDecimal(lba.toString())

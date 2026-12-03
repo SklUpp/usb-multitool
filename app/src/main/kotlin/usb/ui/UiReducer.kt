@@ -2723,7 +2723,7 @@ object UiReducer {
                     partitionUsagePhases = emptyMap(),
                     filesystemUsageBatchGeneration = state.filesystemUsageBatchGeneration + 1L,
                 ).withStatus(intent.message?.let(UiMessage::Raw)
-                        ?: UiMessage.Key(UiMessageKey.VolumeSyncUnconfirmed, listOf("eject"))),
+                        ?: UiMessage.Key(UiMessageKey.VolumeSyncUnconfirmed)),
             )
         }
     }

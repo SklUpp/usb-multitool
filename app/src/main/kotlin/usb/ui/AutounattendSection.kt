@@ -76,6 +76,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -901,6 +902,7 @@ internal fun GlobalSettingsCard(
         if (editorOpen) {
             GlobalSettingsEditorDialog(
                 state = state,
+                baseline = editorBaseline.orEmpty(),
                 onIntent = onIntent,
                 onCancel = {
                     editorBaseline?.let { onIntent(UiIntent.RestoreVentoyControls(it)) }
@@ -961,6 +963,7 @@ private data class EditorPairDraft(
 @Composable
 private fun GlobalSettingsEditorDialog(
     state: AppUiState,
+    baseline: List<VentoyControlSetting>,
     onIntent: (UiIntent) -> Unit,
     onCancel: () -> Unit,
     onApplied: () -> Unit,
@@ -972,6 +975,7 @@ private fun GlobalSettingsEditorDialog(
     var customValue by remember { mutableStateOf("") }
     var customProblem by remember { mutableStateOf<String?>(null) }
     var officialPickerOpen by remember { mutableStateOf(false) }
+    var discardConfirm by remember { mutableStateOf(false) }
     val applyProblemRequester = remember { BringIntoViewRequester() }
     val customProblemRequester = remember { BringIntoViewRequester() }
     LaunchedEffect(applyProblem) {
@@ -1000,6 +1004,21 @@ private fun GlobalSettingsEditorDialog(
                     add(EditorPairDraft("pending:${pending.key}", null, pending.key, "", pending.value))
                 }
             }
+        }
+    }
+    // Snapshot of the rows this session opened with; edits past it need a discard warning.
+    val initialDrafts = remember(entries) { drafts.toList() }
+    fun normalizedControls(controls: List<VentoyControlSetting>): List<Pair<String, String?>> =
+        controls.map { it.key to it.value }.sortedWith(compareBy({ it.first }, { it.second }))
+    fun requestClose() {
+        val controlsDirty =
+            normalizedControls(state.pendingVentoyControls) != normalizedControls(baseline)
+        if (controlsDirty || drafts != initialDrafts ||
+            customKey.isNotBlank() || customValue.isNotBlank()
+        ) {
+            discardConfirm = true
+        } else {
+            onCancel()
         }
     }
     // MD3 full-screen dialog: single TopAppBar (X/title/Save), no bottom duplicate footer.
@@ -1095,7 +1114,7 @@ private fun GlobalSettingsEditorDialog(
     }
     val officialDrafts = drafts.filter { it.key in officialKeySet }
     val customDrafts = drafts.filter { it.key !in officialKeySet }
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { requestClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface,
@@ -1107,7 +1126,7 @@ private fun GlobalSettingsEditorDialog(
                         title = { Text(stringResource(R.string.settings_editor_title)) },
                         navigationIcon = {
                             IconButton(
-                                onClick = onCancel,
+                                onClick = { requestClose() },
                                 modifier = Modifier.semantics { contentDescription = closeLabel },
                             ) { GlyphIcon(Glyph.Close) }
                         },
@@ -1337,6 +1356,32 @@ private fun GlobalSettingsEditorDialog(
             }
         }
     }
+    if (discardConfirm) {
+        AlertDialog(
+            onDismissRequest = { discardConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text(stringResource(R.string.editor_discard_title)) },
+            text = { Text(stringResource(R.string.editor_discard_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        discardConfirm = false
+                        onCancel()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.editor_discard_confirm)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { discardConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.editor_discard_stay)) }
+            },
+        )
+    }
     if (officialPickerOpen) {
         OfficialControlKeyPickerDialog(
             state = state,
@@ -1369,6 +1414,7 @@ private fun AutounattendRawEditorDialog(
     var draft by remember(sourceText) { mutableStateOf(sourceText) }
     var applyProblem by remember { mutableStateOf<String?>(null) }
     var destructiveAck by remember(document.templateSha256) { mutableStateOf(false) }
+    var discardConfirm by remember { mutableStateOf(false) }
     val sourceCharset = remember(document.sourceCharsetName) {
         runCatching { document.sourceCharsetName?.let(Charset::forName) }.getOrNull()
             ?: StandardCharsets.UTF_8
@@ -1431,8 +1477,15 @@ private fun AutounattendRawEditorDialog(
             ),
         )
     }
+    fun requestClose() {
+        if (draft != sourceText || xmlName != template.substringAfterLast('/')) {
+            discardConfirm = true
+        } else {
+            onCancel()
+        }
+    }
     Dialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = { requestClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
@@ -1446,7 +1499,7 @@ private fun AutounattendRawEditorDialog(
                         title = { Text(stringResource(R.string.unattend_editor_title)) },
                         navigationIcon = {
                             IconButton(
-                                onClick = onCancel,
+                                onClick = { requestClose() },
                                 modifier = Modifier.semantics { contentDescription = closeLabel },
                             ) { GlyphIcon(Glyph.Close) }
                         },
@@ -1532,6 +1585,32 @@ private fun AutounattendRawEditorDialog(
         }
     }
 }
+    if (discardConfirm) {
+        AlertDialog(
+            onDismissRequest = { discardConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text(stringResource(R.string.editor_discard_title)) },
+            text = { Text(stringResource(R.string.editor_discard_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        discardConfirm = false
+                        onCancel()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.editor_discard_confirm)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { discardConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.editor_discard_stay)) }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1767,10 +1846,19 @@ private fun KnownControlRow(
                 if (optionsExpanded) R.string.diagnostics_collapse
                 else R.string.diagnostics_expand,
             )
+            val expandedState = stringResource(
+                if (optionsExpanded) R.string.diagnostics_expanded
+                else R.string.diagnostics_collapsed,
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClickLabel = expandLabel) { optionsExpanded = !optionsExpanded },
+                    .heightIn(min = 48.dp)
+                    .clickable(
+                        onClickLabel = expandLabel,
+                        role = Role.Button,
+                    ) { optionsExpanded = !optionsExpanded }
+                    .semantics { stateDescription = expandedState },
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

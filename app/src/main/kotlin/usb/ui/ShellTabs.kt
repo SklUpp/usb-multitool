@@ -1,7 +1,11 @@
 package usb.ui
 
 import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import java.util.Locale
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -27,8 +31,13 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -45,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import usb.multitool.R
 
+/** App-language locale for visible size/rate labels; US default keeps previews deterministic. */
+internal val LocalAppNumberLocale = staticCompositionLocalOf { Locale.US }
+
 internal fun reducedMotionEnabled(context: Context): Boolean = runCatching {
     Settings.Global.getFloat(
         context.contentResolver,
@@ -52,6 +64,30 @@ internal fun reducedMotionEnabled(context: Context): Boolean = runCatching {
         1f,
     ) == 0f
 }.getOrDefault(false)
+
+/** Live [reducedMotionEnabled] value: follows developer/accessibility changes at runtime. */
+@Composable
+internal fun rememberReducedMotion(context: Context): Boolean {
+    var reduced by remember(context) { mutableStateOf(reducedMotionEnabled(context)) }
+    DisposableEffect(context) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = reducedMotionEnabled(context)
+            }
+        }
+        runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                false,
+                observer,
+            )
+        }
+        onDispose {
+            runCatching { context.contentResolver.unregisterContentObserver(observer) }
+        }
+    }
+    return reduced
+}
 
 internal fun usbContentAvailable(presence: DevicePresence): Boolean =
     presence == DevicePresence.Ready || presence == DevicePresence.Busy
@@ -234,12 +270,13 @@ internal fun ShellTabs(
     onOpenBackupSettings: () -> Unit,
     onBackFromSettings: () -> Unit,
     versionName: String?,
+    journalOpen: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val context = LocalContext.current
-    val reducedMotion = remember(context) { reducedMotionEnabled(context) }
+    val reducedMotion = rememberReducedMotion(context)
     val tabStateHolder = rememberSaveableStateHolder()
     val swipeThreshold = with(density) {
         ShellSwipePolicy.THRESHOLD_DP.dp.toPx()
@@ -328,6 +365,7 @@ internal fun ShellTabs(
                             ShellTab.Files -> FilesScreen(
                                 state = state,
                                 onIntent = onIntent,
+                                journalOpen = journalOpen,
                                 modifier = Modifier.fillMaxSize(),
                                 onRequestDownload = onRequestDownload,
                                 onRequestBatchDownload = onRequestBatchDownload,

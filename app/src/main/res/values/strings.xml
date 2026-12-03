@@ -70,6 +70,10 @@
     <string name="cancel_operation_body">Cancel %1$s? Only confirmation stops this operation.</string>
     <string name="cancel_operation_confirm">Confirm cancellation</string>
     <string name="action_cancel">Cancel</string>
+    <string name="operation_in_progress_title">Operation in progress</string>
+    <string name="operation_in_progress_body">A transfer or write is still running. Going back now would interrupt it. Cancel the operation, or stay on this screen.</string>
+    <string name="operation_cannot_cancel_body">This operation cannot be cancelled. It must finish before you leave this screen.</string>
+    <string name="action_stay">Stay</string>
 
     <string name="partitions_selected_title">Partition information</string>
     <string name="partitions_none_selected">none selected</string>
@@ -537,7 +541,7 @@
     <string name="msg_archive_missing_map">The selected folder has no .map file.</string>
     <string name="msg_archive_multiple_images">The selected folder has more than one .img image: %1$s.</string>
     <string name="msg_archive_unexpected_files">The selected folder contains files that are not an image/map pair: %1$s.</string>
-    <string name="msg_archive_unreadable">Cannot read the archive folder</string>
+    <string name="msg_archive_unreadable">Cannot read the archive folder: %1$s.</string>
     <string name="msg_source_inspection_rejected">File %1$s rejected: %2$s.</string>
     <string name="msg_rescue_map_sector_size_mismatch">Rescue map sector size %1$s does not match the disk sector size %2$s.</string>
     <string name="msg_rescue_map_sector_size_unknown">No sector size in map.</string>
@@ -558,7 +562,7 @@
     <string name="msg_upload_cleanup_failed">Failed to clean up incomplete upload %1$s: %2$s.</string>
     <string name="msg_staging_leftovers">Stale staging files found (%1$d).</string>
     <string name="msg_stale_staged_image">Staged image cache stale.</string>
-    <string name="msg_cannot_delete_staging">Could not delete staging file</string>
+    <string name="msg_cannot_delete_staging">Could not delete staging file: %1$s.</string>
     <string name="msg_cannot_stage">Cannot stage: missing path/name.</string>
     <string name="msg_cannot_read_usb">Cannot read USB device</string>
     <string name="msg_cannot_read_partition_table">Cannot read partition table.</string>
@@ -567,8 +571,9 @@
     <string name="msg_deleted_path">Deleted %1$s</string>
     <string name="msg_uploaded_file">Uploaded %1$s to %2$s</string>
     <string name="msg_cannot_open_usb">Cannot open USB device</string>
-    <string name="msg_volume_sync_unconfirmed">Volume sync failed (run fsck).</string>
-    <string name="msg_delete_staging_failed">Could not delete unused staging file.</string>
+    <string name="msg_volume_sync_unconfirmed">Volume sync was not confirmed: %1$s. Unplug the drive, wait a few seconds, then reconnect it before writing again.</string>
+    <string name="msg_volume_sync_unconfirmed_no_cause">Volume sync was not confirmed. Unplug the drive, wait a few seconds, then reconnect it before writing again.</string>
+    <string name="msg_delete_staging_failed">Could not delete unused staging file: %1$s.</string>
     <string name="msg_success">Done</string>
     <string name="msg_read_scan_result">Scan: %1$s/%2$s sectors, bad: %3$s (%4$d blocks), avg %5$s.</string>
     <string name="diagnostics_read_speed_unavailable">unavailable</string>
@@ -886,6 +891,10 @@
     <string name="unattend_editor_help">Unattend XML editor.</string>
     <string name="unattend_editor_invalid">XML error: DOCTYPE and ENTITY forbidden.</string>
     <string name="unattend_editor_destructive_ack">Layout will erase target PC disks.</string>
+    <string name="editor_discard_title">Discard unsaved changes?</string>
+    <string name="editor_discard_body">Your edits have not been saved and will be lost.</string>
+    <string name="editor_discard_confirm">Discard</string>
+    <string name="editor_discard_stay">Keep editing</string>
     <string name="windows_selected_image">Selected image:</string>
     <string name="windows_status_selected">Selected</string>
     <string name="unattend_unknown_title">Unrecognized XML elements preserved: %1$d.</string>

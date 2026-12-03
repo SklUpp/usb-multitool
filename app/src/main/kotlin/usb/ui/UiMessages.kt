@@ -132,7 +132,7 @@ fun UiMessage.localized(): String =
             UiMessageKey.ArchiveUnexpectedFiles ->
                 stringResource(R.string.msg_archive_unexpected_files, *safeArgs.toTypedArray())
             UiMessageKey.ArchiveUnreadable ->
-                stringResource(R.string.msg_archive_unreadable)
+                stringResource(R.string.msg_archive_unreadable, *safeArgs.toTypedArray())
             UiMessageKey.SourceInspectionRejected ->
                 stringResource(R.string.msg_source_inspection_rejected, *safeArgs.toTypedArray())
             UiMessageKey.RescueMapSectorSizeMismatch ->
@@ -169,7 +169,7 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.msg_staging_leftovers, *safeArgs.toTypedArray())
             UiMessageKey.StaleStagedImage -> stringResource(R.string.msg_stale_staged_image)
             UiMessageKey.CannotDeleteStaging ->
-                stringResource(R.string.msg_cannot_delete_staging)
+                stringResource(R.string.msg_cannot_delete_staging, *safeArgs.toTypedArray())
             UiMessageKey.CannotStage -> stringResource(R.string.msg_cannot_stage)
             UiMessageKey.CannotReadUsb ->
                 stringResource(R.string.msg_cannot_read_usb)
@@ -183,7 +183,14 @@ fun UiMessage.localized(): String =
             UiMessageKey.CannotOpenUsb ->
                 stringResource(R.string.msg_cannot_open_usb)
             UiMessageKey.VolumeSyncUnconfirmed ->
-                stringResource(R.string.msg_volume_sync_unconfirmed)
+                if (safeArgs.isEmpty()) {
+                    stringResource(R.string.msg_volume_sync_unconfirmed_no_cause)
+                } else {
+                    stringResource(
+                        R.string.msg_volume_sync_unconfirmed,
+                        *safeArgs.toTypedArray(),
+                    )
+                }
             UiMessageKey.EjectSucceeded ->
                 stringResource(R.string.msg_eject_succeeded, *safeArgs.toTypedArray())
             UiMessageKey.EjectStarted -> stringResource(R.string.msg_eject_started)
@@ -192,7 +199,7 @@ fun UiMessage.localized(): String =
             UiMessageKey.EjectRescanRequired ->
                 stringResource(R.string.msg_eject_rescan_required)
             UiMessageKey.DeleteStagingFailed ->
-                stringResource(R.string.msg_delete_staging_failed)
+                stringResource(R.string.msg_delete_staging_failed, *safeArgs.toTypedArray())
             UiMessageKey.InvalidEntryName -> stringResource(R.string.msg_invalid_entry_name)
             UiMessageKey.RenameSameName -> stringResource(R.string.msg_rename_same_name)
             UiMessageKey.RenamedPath ->
@@ -270,7 +277,8 @@ internal fun autounattendProblemText(problem: AutounattendProblem): String =
 /** Formats structured scan numbers with current Compose locale resources. */
 @Composable
 fun readScanSummary(outcome: ReadScanOutcome): String {
-    val speed = outcome.averageBytesPerSecond?.let { formatBinaryBytesPerSecond(it) }
+    val speed = outcome.averageBytesPerSecond
+        ?.let { formatBinaryBytesPerSecond(it, LocalAppNumberLocale.current) }
         ?: stringResource(R.string.diagnostics_read_speed_unavailable)
     return stringResource(
         R.string.msg_read_scan_result,
@@ -492,7 +500,7 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
         stringResource(
             R.string.confirm_base,
             actionLabel,
-            confirmation.identity.displayName,
+            confirmation.identity.displayName(LocalAppNumberLocale.current),
         ),
     )
     // Backup-GPT repair preserves every partition and a Ventoy update keeps the data
@@ -540,7 +548,10 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
     }
     confirmation.targetPartitionName?.let { name ->
         if (confirmation.action == DestructiveAction.DELETE_PARTITION) {
-            val sizeLabel = deletePartitionSizeLabel(confirmation)
+            val sizeLabel = deletePartitionSizeLabel(
+                confirmation,
+                LocalAppNumberLocale.current,
+            )
             lines += if (sizeLabel != null) {
                 stringResource(R.string.confirm_target_partition_with_size, name, sizeLabel)
             } else {
@@ -648,7 +659,7 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
         lines += gptBackupInspectionLines(confirmation.gptBackupInspection)
     }
     if (confirmation.action == DestructiveAction.RESCUE_RESTORE) {
-        lines += stringResource(R.string.confirm_rescue_restore, confirmation.identity.displayName)
+        lines += stringResource(R.string.confirm_rescue_restore, confirmation.identity.displayName(LocalAppNumberLocale.current))
         DestructiveConfirmation.displayLabel(
             confirmation.rescueImageName ?: confirmation.rescueImageUri,
         )?.let { name ->
@@ -665,7 +676,7 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
                 lines += stringResource(
                     R.string.confirm_rescue_source_identity,
                     source,
-                    confirmation.identity.displayName,
+                    confirmation.identity.displayName(LocalAppNumberLocale.current),
                 )
             }
         }
@@ -705,11 +716,14 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
 }
 
 /** Same capacity string the partitions delete button uses (sectors × pinned disk sector size). */
-private fun deletePartitionSizeLabel(confirmation: DestructiveConfirmation): String? {
+private fun deletePartitionSizeLabel(
+    confirmation: DestructiveConfirmation,
+    numberLocale: java.util.Locale,
+): String? {
     val sectors = confirmation.partitionSectorCount ?: return null
     val sectorSize = confirmation.diskSectorSize ?: return null
     if (sectorSize <= 0 || sectors > ULong.MAX_VALUE / sectorSize.toULong()) return null
-    return DeviceIdentity.formatCapacity(sectors * sectorSize.toULong())
+    return DeviceIdentity.formatCapacity(sectors * sectorSize.toULong(), numberLocale)
 }
 
 private const val INSPECTION_RANGE_PREVIEW = 3
@@ -832,7 +846,7 @@ private fun inspectionSizeLine(sizeBytes: Long?): String =
     } else {
         stringResource(
             R.string.diagnostics_file_size,
-            DeviceIdentity.formatCapacity(sizeBytes.toULong()),
+            DeviceIdentity.formatCapacity(sizeBytes.toULong(), LocalAppNumberLocale.current),
         )
     }
 

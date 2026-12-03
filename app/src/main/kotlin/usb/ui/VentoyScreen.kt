@@ -54,8 +54,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -260,16 +262,24 @@ fun VentoyScreen(
                 }
                 state.ventoyDownloadError?.let { error ->
                     Text(
-                        text = stringResource(R.string.ventoy_download_failed),
+                        text = stringResource(R.string.ventoy_download_failed) +
+                            "\n" + normalizeProviderText(error),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     )
                 }
                 state.upstreamVentoyError?.let { error ->
                     Text(
-                        text = stringResource(R.string.ventoy_upstream_check_failed),
+                        text = stringResource(R.string.ventoy_upstream_check_failed) +
+                            "\n" + normalizeProviderText(error),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     )
                 }
             }
@@ -999,7 +1009,10 @@ internal fun ImportOverwriteDialog(
                     proposal.sizeBytes?.let { size ->
                         InfoRow(
                             stringResource(R.string.import_size_label),
-                            DeviceIdentity.formatCapacity(size.coerceAtLeast(0L).toULong()),
+                            DeviceIdentity.formatCapacity(
+                                size.coerceAtLeast(0L).toULong(),
+                                LocalAppNumberLocale.current,
+                            ),
                             monospaceValue = true,
                         )
                     }

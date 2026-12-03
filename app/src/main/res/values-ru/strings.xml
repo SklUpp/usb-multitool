@@ -70,6 +70,10 @@
     <string name="cancel_operation_body">Отменить «%1$s»? Только подтверждение остановит операцию.</string>
     <string name="cancel_operation_confirm">Подтвердить отмену</string>
     <string name="action_cancel">Отмена</string>
+    <string name="operation_in_progress_title">Операция выполняется</string>
+    <string name="operation_in_progress_body">Передача или запись ещё идёт. Возврат назад прервёт её. Отмените операцию или останьтесь на этом экране.</string>
+    <string name="operation_cannot_cancel_body">Эту операцию нельзя отменить. Дождитесь её завершения, прежде чем покинуть экран.</string>
+    <string name="action_stay">Остаться</string>
 
     <string name="partitions_selected_title">Информация о разделе</string>
     <string name="partitions_none_selected">не выбран</string>
@@ -538,7 +542,7 @@
     <string name="msg_archive_missing_map">В выбранной папке нет файла .map.</string>
     <string name="msg_archive_multiple_images">В выбранной папке больше одного образа .img: %1$s.</string>
     <string name="msg_archive_unexpected_files">В выбранной папке есть файлы, не образ и не карта: %1$s.</string>
-    <string name="msg_archive_unreadable">Не удалось прочитать папку архива</string>
+    <string name="msg_archive_unreadable">Не удалось прочитать папку архива: %1$s.</string>
     <string name="msg_source_inspection_rejected">Файл %1$s отклонен: %2$s.</string>
     <string name="msg_rescue_map_sector_size_mismatch">Размер сектора карты %1$s не совпадает с размером сектора диска %2$s.</string>
     <string name="msg_rescue_map_sector_size_unknown">Размер сектора в карте не указан.</string>
@@ -559,7 +563,7 @@
     <string name="msg_upload_cleanup_failed">Не удалось удалить незавершённую загрузку %1$s: %2$s.</string>
     <string name="msg_staging_leftovers">Остались временные файлы (%1$d шт.).</string>
     <string name="msg_stale_staged_image">Кэш образа устарел.</string>
-    <string name="msg_cannot_delete_staging">Не удалось удалить файл подготовки</string>
+    <string name="msg_cannot_delete_staging">Не удалось удалить файл подготовки: %1$s.</string>
     <string name="msg_cannot_stage">Нельзя подготовить: нет пути или имени.</string>
     <string name="msg_cannot_read_usb">Не удалось прочитать USB-устройство</string>
     <string name="msg_cannot_read_partition_table">Не удалось прочитать таблицу разделов.</string>
@@ -568,8 +572,9 @@
     <string name="msg_deleted_path">Удалено: %1$s</string>
     <string name="msg_uploaded_file">Загружено %1$s в %2$s</string>
     <string name="msg_cannot_open_usb">Не удалось открыть USB-устройство</string>
-    <string name="msg_volume_sync_unconfirmed">Сбой синхронизации тома (запустите fsck).</string>
-    <string name="msg_delete_staging_failed">Не удалось удалить неиспользуемый файл подготовки.</string>
+    <string name="msg_volume_sync_unconfirmed">Синхронизация тома не подтверждена: %1$s. Отключите диск, подождите несколько секунд и подключите снова перед записью.</string>
+    <string name="msg_volume_sync_unconfirmed_no_cause">Синхронизация тома не подтверждена. Отключите диск, подождите несколько секунд и подключите снова перед записью.</string>
+    <string name="msg_delete_staging_failed">Не удалось удалить неиспользуемый файл подготовки: %1$s.</string>
     <string name="msg_success">Готово</string>
     <string name="msg_read_scan_result">Скан: %1$s/%2$s сект., битых: %3$s (%4$d блок.), ср. скорость %5$s.</string>
     <string name="diagnostics_read_speed_unavailable">недоступно</string>
@@ -887,6 +892,10 @@
     <string name="unattend_editor_help">Редактор XML ответов.</string>
     <string name="unattend_editor_invalid">Ошибка XML: DOCTYPE и ENTITY запрещены.</string>
     <string name="unattend_editor_destructive_ack">Разметка сотрет диски целевого ПК.</string>
+    <string name="editor_discard_title">Отменить несохранённые изменения?</string>
+    <string name="editor_discard_body">Изменения не сохранены и будут потеряны.</string>
+    <string name="editor_discard_confirm">Не сохранять</string>
+    <string name="editor_discard_stay">Продолжить редактирование</string>
     <string name="windows_selected_image">Выбранный образ:</string>
     <string name="windows_status_selected">Выбран</string>
     <string name="unattend_unknown_title">Нераспознанные элементы XML сохранены: %1$d.</string>

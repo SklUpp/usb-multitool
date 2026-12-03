@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.content.res.Resources
+import java.util.Locale
 import usb.formatBinaryBytesPerSecond
 import usb.formatEtaDuration
 import usb.remainingSeconds
@@ -89,10 +90,10 @@ internal fun newerStandaloneStatusMessage(
     statusSequence: Long,
     operationStatusSequence: Long,
 ): UiMessage? =
-    statusMessage?.takeIf {
-        operation?.state?.isTerminal() == true &&
-            statusSequence > operationStatusSequence
-    }
+    // A refusal (WaitForOperation, guard messages) can arrive while the operation is
+    // still running; sequence ownership, not terminal state, decides what is newer.
+    // A null operation keeps the plain status fallback of the host.
+    statusMessage?.takeIf { operation == null || statusSequence > operationStatusSequence }
 
 internal fun newerStandaloneStatusMessage(state: AppUiState): UiMessage? =
     newerStandaloneStatusMessage(
@@ -106,6 +107,7 @@ internal fun newerStandaloneStatusMessage(state: AppUiState): UiMessage? =
 private fun rememberOperationStatusFacts(
     operation: OperationProgress?,
     diskSectorSize: Int,
+    numberLocale: Locale = Locale.US,
 ): OperationStatusFacts? {
     if (operation == null) return null
     val name = OperationPresentation.label(operation.title)
@@ -122,10 +124,11 @@ private fun rememberOperationStatusFacts(
         } else {
             failureText ?: operation.resultMessage
         })
-    return remember(operation, diskSectorSize, resources, name, stateLabel, result) {
+    return remember(operation, diskSectorSize, resources, name, stateLabel, result, numberLocale) {
         computeOperationStatusFacts(
             op = operation,
             diskSectorSize = diskSectorSize,
+            numberLocale = numberLocale,
             resources = resources,
             name = name,
             stateLabel = stateLabel,
@@ -137,6 +140,7 @@ private fun rememberOperationStatusFacts(
 private fun computeOperationStatusFacts(
     op: OperationProgress,
     diskSectorSize: Int,
+    numberLocale: Locale = Locale.US,
     resources: Resources,
     name: String,
     stateLabel: String,
@@ -148,11 +152,11 @@ private fun computeOperationStatusFacts(
         op.bytesTotal > 0L && op.title.reportsCurrentFileBytes() ->
             resources.getString(R.string.op_batch_current_file_pct, (op.fraction * 100).toInt())
         op.bytesTotal > 0L -> "${(op.fraction * 100).toInt()}%"
-        op.bytesDone > 0L -> DeviceIdentity.formatCapacity(op.bytesDone.toULong())
+        op.bytesDone > 0L -> DeviceIdentity.formatCapacity(op.bytesDone.toULong(), numberLocale)
         else -> null
     }
     val speed =
-        if (running && op.bytesPerSecond > 0L) formatBinaryBytesPerSecond(op.bytesPerSecond) else null
+        if (running && op.bytesPerSecond > 0L) formatBinaryBytesPerSecond(op.bytesPerSecond, numberLocale) else null
     val etaSeconds =
         if (running) remainingSeconds(op.bytesDone, op.bytesTotal, op.bytesPerSecond) else null
     val eta = etaSeconds?.let { resources.getString(R.string.op_eta, formatEtaDuration(it)) }
@@ -194,7 +198,7 @@ private fun computeOperationStatusFacts(
             ReadbackVerdict.Verified -> StatusTone.Success
         }
         val average = result.averageBytesPerSecond?.let {
-            resources.getString(R.string.raw_average_speed, formatBinaryBytesPerSecond(it))
+            resources.getString(R.string.raw_average_speed, formatBinaryBytesPerSecond(it, numberLocale))
         }
         listOfNotNull(text, average).joinToString(" ") to tone
     }
@@ -253,29 +257,36 @@ internal fun OperationStatusHost(
     statusSequence: Long,
     operationStatusSequence: Long,
     modifier: Modifier = Modifier,
+    numberLocale: Locale = Locale.US,
     onOpenDetails: (() -> Unit)? = null,
 ) {
     val running = operation?.state == OperationState.Running ||
         operation?.state == OperationState.Queued
-    val facts = rememberOperationStatusFacts(operation, diskSectorSize)
+    val facts = rememberOperationStatusFacts(operation, diskSectorSize, numberLocale)
     val newerStandaloneText = newerStandaloneStatusMessage(
         operation = operation,
         statusMessage = statusMessage,
         statusSequence = statusSequence,
         operationStatusSequence = operationStatusSequence,
     )?.localized()
-    val lineText = newerStandaloneText
-        ?: facts?.let { fact ->
+    val lineText = (when {
+        // Keep the operation name/state while running and append the refusal, so neither
+        // the transfer identity nor the reason an action was rejected disappears.
+        running && newerStandaloneText != null && facts != null ->
+            facts.summary + FACT_SEPARATOR + newerStandaloneText
+        newerStandaloneText != null -> newerStandaloneText
+        facts != null ->
             if (running) {
-                fact.summary
+                facts.summary
             } else {
-                if (fact.tone == StatusTone.Error) {
-                    fact.result ?: fact.readback ?: fact.summary
+                if (facts.tone == StatusTone.Error) {
+                    facts.result ?: facts.readback ?: facts.summary
                 } else {
-                    fact.readback ?: fact.result ?: fact.summary
+                    facts.readback ?: facts.result ?: facts.summary
                 }
             }
-        }
+        else -> null
+    })
         ?: statusMessage?.localized()
         ?: stringResource(R.string.shell_status_ready)
     val progressDescription = stringResource(R.string.shell_status_progress)
