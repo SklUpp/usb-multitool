@@ -1809,14 +1809,8 @@ internal fun UsbEmptyState(
     onRequestPermission: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
 ) {
-    Box(
-        modifier = modifier.verticalScroll(rememberScrollState()),
-        contentAlignment = Alignment.Center,
-    ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
+        modifier = modifier.padding(vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1883,7 +1877,6 @@ internal fun UsbEmptyState(
                 Text(stringResource(R.string.usb_empty_open_settings))
             }
         }
-    }
     }
 }
 
