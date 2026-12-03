@@ -3,6 +3,7 @@ package usb.service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -111,10 +112,17 @@ class DiskService : Service() {
     }
 
     private fun startForegroundInternal() {
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, usb.multitool.MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(usb.multitool.R.string.app_name))
             .setContentText(getString(usb.multitool.R.string.notification_operation_text))
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(usb.multitool.R.drawable.ic_stat_usb)
+            .setContentIntent(contentIntent)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(

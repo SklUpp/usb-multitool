@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
+import usb.service.DiskController
 import usb.ui.AppUiState
 import usb.ui.FilesBatchItem
 import usb.ui.FilesBatchSelection
@@ -87,10 +88,13 @@ class SafPickerCoordinator(
 
     fun restorePending(binding: FilesDownloadBinding): Boolean = download.restore(binding)
 
+    /** Provider deletion is binder I/O: never block the picker callback on it. */
     fun discard(uri: Uri) {
-        val deleted =
-            runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
-        if (!deleted) runCatching { resolver.delete(uri, null, null) }
+        DiskController.get().runProcessIo {
+            val deleted =
+                runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
+            if (!deleted) runCatching { resolver.delete(uri, null, null) }
+        }
     }
 
     fun clearDownload() {

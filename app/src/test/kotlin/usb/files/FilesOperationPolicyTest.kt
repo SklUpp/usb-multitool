@@ -12,7 +12,10 @@ class FilesOperationPolicyTest {
     @Test
     fun requireChildNameAcceptsSingleEntryName() {
         assertEquals("ubuntu.iso", FilesOperationPolicy.requireChildName("ubuntu.iso", "upload"))
-        assertEquals("ubuntu.iso", FilesOperationPolicy.requireChildName("dir/ubuntu.iso", "upload"))
+        // Slash-separated paths are rejected, never silently retargeted to the last segment.
+        assertThrows(IllegalArgumentException::class.java) {
+            FilesOperationPolicy.requireChildName("dir/ubuntu.iso", "upload")
+        }
     }
 
     @Test
@@ -36,6 +39,17 @@ class FilesOperationPolicyTest {
                 }
             assertTrue(error.message!!.contains("invalid file name"))
         }
+    }
+
+    @Test
+    fun requireChildNameRejectsAsciiControlCharacters() {
+        for (control in 0x00..0x1F) {
+            val raw = "a${control.toChar()}b"
+            assertThrows(raw, IllegalArgumentException::class.java) {
+                FilesOperationPolicy.requireChildName(raw, "upload")
+            }
+        }
+        assertEquals("a b", FilesOperationPolicy.requireChildName("a b", "upload"))
     }
 
     @Test

@@ -1,6 +1,5 @@
 package usb.multitool
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.hardware.usb.UsbDevice
@@ -20,6 +19,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.MainCoroutineDispatcher
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
@@ -40,6 +40,7 @@ import org.robolectric.shadows.ShadowEnvironment
 import org.robolectric.shadows.ShadowLooper
 import usb.image.ImageStaging
 import usb.service.OperationTokenGenerator
+import usb.ui.AppLanguage
 import usb.ui.BackupFolderAction
 import usb.ui.DevicePresence
 import usb.ui.FilesPickLaunchSource
@@ -56,8 +57,9 @@ import usb.ventoy.VentoyReleaseStore
 import usb.ventoy.VentoyReleaseStoreState
 
 /**
- * Production seam tests for [MainActivity] saved-state restoration, [MainActivity.onActivityResult]
- * attachment fencing, and [MainViewModel] attachment/backup-pin/staging/async-picker guards.
+ * Production seam tests for [MainActivity] saved-state restoration, Windows-import result
+ * fencing via [MainActivity.onWindowsImportResult], and [MainViewModel]
+ * attachment/backup-pin/staging/async-picker guards.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -79,18 +81,43 @@ class MainActivityPickerRecoveryTest {
         every { this@mockk.productName } returns productName
         every { this@mockk.serialNumber } returns serialNumber
     }
-    private fun dispatchActivityResult(
-        activity: MainActivity,
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?,
-    ) {
-        MainActivity::class.java.getDeclaredMethod(
-            "onActivityResult",
-            Int::class.javaPrimitiveType!!,
-            Int::class.javaPrimitiveType!!,
-            Intent::class.java,
-        ).apply { isAccessible = true }.invoke(activity, requestCode, resultCode, data)
+    private fun dispatchWindowsImportResult(activity: MainActivity, uri: Uri?) {
+        activity.onWindowsImportResult(uri)
+    }
+
+    /** Startup prefs/SAF reads run on IO; publish them before asserting folder state. */
+    @Test
+    fun userEditDuringStartupWinsOverLoadedValue() {
+        val vm = MainViewModel(RuntimeEnvironment.getApplication())
+        // Startup I/O is still suspended on the paused main looper here.
+        vm.onIntent(UiIntent.SetLanguage(AppLanguage.Russian))
+        awaitStartup(vm)
+        assertEquals(AppLanguage.Russian, vm.state.language)
+    }
+
+    @Test
+    fun themeToggleBeforeStartupAppliesOnLoadedTheme() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("dark_theme", true).commit()
+
+        val vm = MainViewModel(app)
+        // Default state is dark; startup IO is still suspended on the paused main looper.
+        vm.onIntent(UiIntent.ToggleTheme)
+        awaitStartup(vm)
+
+        assertFalse(vm.state.darkTheme)
+        assertFalse(prefs.getBoolean("dark_theme", true))
+        prefs.edit().putBoolean("dark_theme", true).commit()
+    }
+
+    private fun awaitStartup(vm: MainViewModel) {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (!vm.startupDone && System.currentTimeMillis() < deadline) {
+            ShadowLooper.idleMainLooper()
+            Thread.yield()
+        }
+        assertTrue("startup did not finish", vm.startupDone)
     }
 
     @Test
@@ -152,6 +179,8 @@ class MainActivityPickerRecoveryTest {
             putString("usb.multitool.PENDING_WINDOWS_IDENTITY", "SanDisk#SER-11")
             putLong("usb.multitool.PENDING_WINDOWS_ATTACH", 1L)
             putInt("usb.multitool.PENDING_WINDOWS_REQUEST", requestCode)
+            putInt("usb.multitool.WINDOWS_IMPORT_LAUNCH_CODE", requestCode)
+            putBoolean("usb.multitool.WINDOWS_IMPORT_OUTSTANDING", true)
         }
 
         val controller = Robolectric.buildActivity(MainActivity::class.java).create(saved)
@@ -165,8 +194,8 @@ class MainActivityPickerRecoveryTest {
             assertEquals(requestCode, beforeResult.getInt("usb.multitool.PENDING_WINDOWS_REQUEST", -1))
 
             // Live state has no matching device (detached / different attachment) -> fail closed.
-            val resultIntent = Intent().setData(Uri.parse("content://usb.test/autounattend.xml"))
-            dispatchActivityResult(activity, requestCode, Activity.RESULT_OK, resultIntent)
+            val resultUri = Uri.parse("content://usb.test/autounattend.xml")
+            dispatchWindowsImportResult(activity, resultUri)
 
             assertEquals(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid), vm.state.statusMessage)
             assertNull(vm.state.isoImportSafInFlight)
@@ -177,7 +206,7 @@ class MainActivityPickerRecoveryTest {
             assertFalse(afterResult.containsKey("usb.multitool.PENDING_WINDOWS_REQUEST"))
 
             vm.onIntent(UiIntent.Status(UiMessage.Raw("sentinel")))
-            dispatchActivityResult(activity, requestCode, Activity.RESULT_OK, resultIntent)
+            dispatchWindowsImportResult(activity, resultUri)
             assertEquals(UiMessage.Raw("sentinel"), vm.state.statusMessage)
         } finally {
             controller.destroy()
@@ -532,13 +561,14 @@ class MainActivityPickerRecoveryTest {
             .apply()
 
         val vm = MainViewModel(app)
+        awaitStartup(vm)
         assertEquals(uri.toString(), vm.state.backupFolderUri)
         assertEquals("Backups", vm.state.backupFolderName)
         assertFalse(vm.state.backupFolderUsable)
         assertFalse(vm.hasUsableBackupFolder())
 
         // Even if state is marked usable, revoking the persisted grant makes hasUsableBackupFolder false.
-        vm.onBackupFolderPicked(uri)
+        runBlocking { vm.onBackupFolderPicked(uri) }
         assertTrue(vm.hasUsableBackupFolder())
         app.contentResolver.releasePersistableUriPermission(
             uri,
@@ -558,6 +588,7 @@ class MainActivityPickerRecoveryTest {
             .apply()
 
         val vm = MainViewModel(app)
+        awaitStartup(vm)
         assertFalse(vm.hasUsableBackupFolder())
         assertNull(vm.state.operation)
 
@@ -578,7 +609,8 @@ class MainActivityPickerRecoveryTest {
         val app = RuntimeEnvironment.getApplication()
         val uri = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3ALive")
         val vm = MainViewModel(app)
-        assertTrue(vm.onBackupFolderPicked(uri))
+        awaitStartup(vm)
+        assertTrue(runBlocking { vm.onBackupFolderPicked(uri) })
         assertTrue(vm.hasUsableBackupFolder())
 
         vm.startCreateWithBackupFolder(BackupFolderAction.GptCopy)

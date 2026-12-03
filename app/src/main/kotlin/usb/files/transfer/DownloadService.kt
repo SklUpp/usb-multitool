@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import java.io.IOException
 import java.io.OutputStream
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import usb.files.BatchSafFolder
 import usb.files.FilesOperationPolicy
@@ -36,8 +37,8 @@ object DownloadService {
         operation: DiskOperation,
         expectedSize: Long? = null,
     ) {
-        var offset = 0L
         var size = 0L
+        val written = AtomicLong()
         try {
             val source = volume.stat(target)
             require(!source.isDirectory) { "download source is a directory: $target" }
@@ -50,7 +51,7 @@ object DownloadService {
             }
             if (!operation.isActive()) throw CancellationException("Download cancelled")
             operation.mutationAttempted = true
-            offset = SafWriter(resolver).write(destination, expectedSize = size) { stream ->
+            SafWriter(resolver).write(destination, expectedSize = size, written = written) { stream ->
                 streamVolume(volume, target, size, stream, operation)
             }
         } catch (failure: SafWriteException) {
@@ -62,8 +63,14 @@ object DownloadService {
             )
             throw original
         } catch (failure: Throwable) {
+            val offset = written.get()
+            val emptyDestination = SafCleanupPolicy.isEmptyDestination(
+                offset = offset,
+                reportedSize = null,
+                hasData = SafWriter.destinationHasData(resolver, destination),
+            )
             val cleanupNote = SafCleanupPolicy.emptyDestinationNote(
-                offset == 0L && SafWriter.deleteDocument(resolver, destination, failure),
+                emptyDestination && SafWriter.deleteDocument(resolver, destination, failure),
             )
             operation.state = OperationState.Partial
             operation.failureCause = usb.device.DiskException.IoFailure(
@@ -335,15 +342,16 @@ object DownloadService {
         destTree: BatchSafFolder,
         operation: DiskOperation,
     ) {
-        var offset = 0L
+        val written = AtomicLong()
         try {
-            SafWriter(resolver).writeSynced(target.uri) { stream ->
-                streamVolume(volume, sourcePath, size, stream, operation).also { offset = it }
+            SafWriter(resolver).writeSynced(target.uri, written) { stream ->
+                streamVolume(volume, sourcePath, size, stream, operation)
             }
             if (size > 0L && OpenableSafHelpers.openableSizeBytes(resolver, target.uri) == 0L) {
                 error("provider reports empty destination after $size bytes")
             }
         } catch (failure: Throwable) {
+            val offset = written.get()
             val cleanupNote =
                 if (SafCleanupPolicy.shouldDeleteCreated(target.created)) {
                     runCatching { destTree.deleteDocument(target.uri) }

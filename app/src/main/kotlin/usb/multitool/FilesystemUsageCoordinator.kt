@@ -13,6 +13,7 @@ import usb.device.UsbExclusiveClaim
 import usb.files.AttachmentChangedException
 import usb.files.AttachmentPin
 import usb.files.AttachmentState
+import usb.files.CloseEpochResult
 import usb.files.FilesVolumeSession
 import usb.fs.FilesystemUsage
 import usb.fs.FilesystemUsageKey
@@ -20,6 +21,8 @@ import usb.fs.FilesystemUsageReason
 import usb.fs.FilesystemUsageSnapshot
 import usb.ui.AppUiState
 import usb.ui.UiIntent
+import usb.ui.UiMessage
+import usb.ui.UiMessageKey
 import usb.ui.UiReducer
 import usb.ui.filesystemUsageKey
 import usb.ui.scheduleFilesystemUsageBatchRequest
@@ -289,7 +292,21 @@ internal class FilesystemUsageCoordinator(
                             UsageStepOutcome.Deferred
                         } catch (failure: Throwable) {
                             // A mounted-but-unmeasured volume must not retain the claim.
-                            acquired?.let { session.closeIfEpochLocked(it) }
+                            val closeResult = acquired?.let { session.closeIfEpochLocked(it) }
+                            if (closeResult is CloseEpochResult.ClosedFailed) {
+                                // Do not flatten a latched sync/close failure into plain IoFailure.
+                                deferredIntents(
+                                    UiIntent.Status(
+                                        UiMessage.Key(
+                                            UiMessageKey.VolumeSyncUnconfirmed,
+                                            listOf(
+                                                closeResult.error.message
+                                                    ?: closeResult.error.javaClass.simpleName,
+                                            ),
+                                        ),
+                                    ),
+                                )
+                            }
                             UsageStepOutcome.Measured(
                                 FilesystemUsageSnapshot(
                                     key,

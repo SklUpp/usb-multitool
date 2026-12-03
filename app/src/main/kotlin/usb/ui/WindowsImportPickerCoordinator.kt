@@ -63,10 +63,28 @@ class WindowsImportPickerCoordinator(
         return context
     }
 
+    /**
+     * ActivityResultContracts result: consume the single pending context (no request code).
+     * [expectedRequestCode] fences the launch instance; null is rejected because an
+     * unattributable result must never consume another launch's context.
+     */
+    fun takePendingResult(expectedRequestCode: Int? = null): PendingWindowsImport? {
+        if (expectedRequestCode == null) return null
+        val context = queue.takePending(expectedRequestCode) ?: return null
+        disarm()
+        return context
+    }
+
     /** Intent launch failed before the system picker took ownership. */
     fun launchFailed(requestCode: Int) {
         disarm()
         queue.resetByRequestCode(requestCode)
+    }
+
+    /** ActivityResultContracts launch failed before the system picker took ownership. */
+    fun launchFailed() {
+        disarm()
+        queue.resetPending()
     }
 
     /** Restore state only when all identifying fields and a valid legacy code are present. */

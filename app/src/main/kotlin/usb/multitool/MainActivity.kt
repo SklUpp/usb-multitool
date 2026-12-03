@@ -20,7 +20,6 @@ import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.graphics.Color as AndroidColor
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import android.provider.DocumentsContract
@@ -54,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import usb.device.DiskException
 import usb.device.TransferTuning
@@ -68,6 +68,7 @@ import usb.service.OperationHandle
 import usb.service.OperationToken
 import usb.service.OperationTokenGenerator
 import usb.service.DiskService
+import usb.service.VentoyDownloadService
 import usb.ui.AppShell
 import usb.ui.AppUiState
 import usb.ui.BackupFolderAction
@@ -211,6 +212,8 @@ class MainViewModel(
     val pickerEvents: Flow<UiEffect> = safPicker.effects
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** Survives [onCleared]: a committed folder clear must still drop its persisted grant. */
+    private val backupGrantScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Survives ViewModel scope cancellation so completion can still release the handle. */
     private var activeHandle: OperationHandle? = null
     private var rawSourceHandle: OperationHandle? = null
@@ -254,6 +257,16 @@ class MainViewModel(
 
     /** One-snapshot view used by the picker target check; same source as the dispatch pin. */
     internal fun attachmentSnapshot(): AttachmentState.Snapshot<UsbDevice> = attachment.snapshot()
+
+    /** True once the background startup read has been published. */
+    @Volatile
+    internal var startupDone = false
+        private set
+
+    // User edits win over a startup read that was already in flight.
+    @Volatile private var startupLanguageDirty = false
+    @Volatile private var startupPendingThemeToggles = 0
+    @Volatile private var startupFolderDirty = false
 
     private fun deviceKey(device: UsbDevice?): String? =
         device?.let { "${it.deviceId}:${it.deviceName}" }
@@ -379,35 +392,45 @@ class MainViewModel(
     }
     init {
         val restoredTab = ShellTabPersistence.read(savedStateHandle) ?: ShellTab.Files
-        val folder = readBackupFolder()
-        state = state.copy(
-            tab = restoredTab,
-            language = readLanguage(),
-            darkTheme = readDarkTheme(),
-            backupFolderUri = folder.uri,
-            backupFolderName = folder.name,
-            backupFolderUsable = folder.usable,
-        )
+        state = state.copy(tab = restoredTab)
         // Seed the handle so a kill before any SelectTab still restores the same tab.
         ShellTabPersistence.write(savedStateHandle, restoredTab)
         DiskService.initialize(application)
-        // Purge a server answer cached by a previous app version before it can be used.
-        ventoyUpstreamCache.readRelease()
-        // Name is not ownership proof: only old raw-* leftovers are collected here;
-        // anything still present needs a user decision and is reported below.
-        runCatching {
-            ImageStaging.cleanStaleFiles(application.filesDir)
-            val leftovers = ImageStaging.listStagingFiles(application.filesDir)
-            if (leftovers.isNotEmpty()) {
+        // Download results are produced by the foreground service, not this scope.
+        scope.launch {
+            VentoyDownloadService.events.collect { event -> onVentoyDownloadEvent(event) }
+        }
+        // Persisted prefs and SAF binder checks are disk/process work: never on the main thread.
+        scope.launch {
+            val startup = withContext(Dispatchers.IO) { readStartupState(application) }
+            // Re-apply user toggles made while the prefs read was in flight on top of the
+            // loaded value (one flip per pending toggle), instead of dropping them.
+            val pendingThemeToggles = startupPendingThemeToggles
+            val loadedTheme =
+                if (pendingThemeToggles % 2 == 0) startup.darkTheme else !startup.darkTheme
+            state =
+                state.copy(
+                    language = if (startupLanguageDirty) state.language else startup.language,
+                    darkTheme = loadedTheme,
+                    backupFolderUri =
+                        if (startupFolderDirty) state.backupFolderUri else startup.folder.uri,
+                    backupFolderName =
+                        if (startupFolderDirty) state.backupFolderName else startup.folder.name,
+                    backupFolderUsable =
+                        if (startupFolderDirty) state.backupFolderUsable else startup.folder.usable,
+                )
+            languagePrefs.edit().putBoolean(THEME_KEY, loadedTheme).apply()
+            if (startup.leftoverCount > 0) {
                 onIntent(
                     UiIntent.Status(
                         UiMessage.Key(
                             UiMessageKey.StagingLeftovers,
-                            listOf(leftovers.size),
+                            listOf(startup.leftoverCount),
                         ),
                     ),
                 )
             }
+            startupDone = true
         }
         val storeRevision = state.ventoyStoreRevision
         scope.launch {
@@ -567,6 +590,30 @@ class MainViewModel(
         val usable: Boolean,
     )
 
+    private data class StartupState(
+        val folder: StoredBackupFolder,
+        val language: AppLanguage,
+        val darkTheme: Boolean,
+        val leftoverCount: Int,
+    )
+
+    /** Disk/SAF work for [init]; must run off the main thread. */
+    private fun readStartupState(application: Application): StartupState {
+        val folder = readBackupFolder()
+        val language = readLanguage()
+        val darkTheme = readDarkTheme()
+        // Purge a server answer cached by a previous app version before it can be used.
+        ventoyUpstreamCache.readRelease()
+        // Name is not ownership proof: only old raw-* leftovers are collected here;
+        // anything still present needs a user decision and is reported to the UI.
+        val leftoverCount =
+            runCatching {
+                ImageStaging.cleanStaleFiles(application.filesDir)
+                ImageStaging.listStagingFiles(application.filesDir).size
+            }.getOrDefault(0)
+        return StartupState(folder, language, darkTheme, leftoverCount)
+    }
+
     private fun hasPersistedWrite(uriString: String): Boolean =
         runCatching {
             getApplication<Application>().contentResolver.persistedUriPermissions.any {
@@ -582,12 +629,45 @@ class MainViewModel(
         return StoredBackupFolder(uri, name, hasPersistedWrite(uri))
     }
 
+    /** Clear a persisted SAF grant unless a newer pick/clear superseded [operationGeneration]. */
+    private fun releaseBackupFolderGrant(uriString: String?, operationGeneration: Long) {
+        if (uriString == null) return
+        val app = getApplication<Application>()
+        val prefs = languagePrefs
+        // Process-lifetime scope, not the ViewModel scope: onCleared must not cancel the
+        // prefs removal/release after the UI already committed the clear.
+        backupGrantScope.launch {
+            // Same lock as SafBackupCoordinator.onFolderPicked: state/prefs update and the
+            // release cannot interleave with a reselect's take/prefs commit.
+            SafBackupGrantLock.mutex.withLock {
+                // A newer clear/pick (possibly from another ViewModel) superseded this one.
+                if (SafBackupGrantLock.currentGeneration() != operationGeneration) {
+                    return@withLock
+                }
+                if (prefs.getString(BACKUP_FOLDER_URI_KEY, null) != uriString) {
+                    return@withLock
+                }
+                prefs.edit()
+                    .remove(BACKUP_FOLDER_URI_KEY)
+                    .remove(BACKUP_FOLDER_NAME_KEY)
+                    .apply()
+                runCatching {
+                    app.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(uriString),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+            }
+        }
+    }
+
     fun hasUsableBackupFolder(): Boolean = backupActions.hasUsableFolder()
 
     fun startCreateWithBackupFolder(action: BackupFolderAction) =
         backupActions.startCreate(action)
 
-    fun onBackupFolderPicked(uri: Uri): Boolean = backupActions.onFolderPicked(uri)
+    suspend fun onBackupFolderPicked(uri: Uri): Boolean = backupActions.onFolderPicked(uri)
 
     fun requestBackupAction(action: BackupFolderAction) = backupActions.request(action)
 
@@ -618,14 +698,34 @@ class MainViewModel(
             else -> Unit
         }
         val previousTab = state.tab
+        if (!startupDone) {
+            when (intent) {
+                is UiIntent.SetLanguage -> startupLanguageDirty = true
+                is UiIntent.SetBackupFolder -> startupFolderDirty = true
+                else -> Unit
+            }
+        }
         if (intent is UiIntent.SetLanguage) {
             languagePrefs.edit().putString(LANGUAGE_KEY, intent.language.name).apply()
         }
         if (intent is UiIntent.ToggleTheme) {
-            // The reducer flips the same value; persisting the next state keeps a restart
-            // on the theme the user just chose.
-            languagePrefs.edit().putBoolean(THEME_KEY, !state.darkTheme).apply()
+            if (startupDone) {
+                // The reducer flips the same value; persisting the next state keeps a restart
+                // on the theme the user just chose.
+                languagePrefs.edit().putBoolean(THEME_KEY, !state.darkTheme).apply()
+            } else {
+                // Persist after the startup read lands, or the read could observe this write
+                // and the startup apply would invert the toggle twice.
+                startupPendingThemeToggles++
+            }
         }
+        val clearedBackupFolder =
+            (intent as? UiIntent.SetBackupFolder)?.takeIf { it.uri == null }
+        val clearedBackupUri =
+            clearedBackupFolder?.let {
+                state.backupFolderUri
+                    ?: languagePrefs.getString(BACKUP_FOLDER_URI_KEY, null)
+            }
         val filesDir = getApplication<Application>().filesDir
         // Surviving UI staged path after process death is not session-owned — clear label only.
         val staleStaged = state.stagedRawImagePath
@@ -787,6 +887,14 @@ class MainViewModel(
                     }
                 }
         if (completionResult != null && completionGenerationAccepted) state = completionResult.state
+        if (clearedBackupFolder != null) {
+            // Bump even when no previous URI is known: the clear must supersede an initial
+            // folder pick that is still suspended in provider I/O.
+            val generation = SafBackupGrantLock.bump()
+            if (clearedBackupUri != null) {
+                releaseBackupFolderGrant(clearedBackupUri, generation)
+            }
+        }
         if (acceptedOperationIntent && intent is UiIntent.OperationBegan) {
             // Fence background measurement before any effects can start user I/O.
             filesystemUsage.cancel(markWaiting = true)
@@ -891,14 +999,16 @@ class MainViewModel(
                 var preparedImage: Uri? = null
                 submitReadOnlyDiskOperation(
                     OperationTitle.RescueBackup,
-                    beforeOpen = { snapshot ->
-                        backupActions.requirePinned(snapshot)
-                        val folder = requireBackupFolder()
-                        preparedFolder = folder
-                        val folderName = BackupArchive.folderName("${timestamp()}-${System.nanoTime()}")
-                        val archive = folder.createExclusiveSubfolder(folderName)
-                        preparedArchive = archive
+                    // SAF create/probe runs before the USB claim so a slow provider cannot
+                    // hold the stick; only the attachment check stays inside the claimed open.
+                    beforeClaim = {
                         try {
+                            val folder = requireBackupFolder()
+                            preparedFolder = folder
+                            val folderName =
+                                BackupArchive.folderName("${timestamp()}-${System.nanoTime()}")
+                            val archive = folder.createExclusiveSubfolder(folderName)
+                            preparedArchive = archive
                             val imageUri = folder.createExclusiveFile(
                                 archive,
                                 BackupArchive.IMAGE_NAME,
@@ -919,12 +1029,14 @@ class MainViewModel(
                             failure.addSuppressed(
                                 IOException(
                                     "SAF backup retained after setup failure: " +
-                                        "$archive${preparedImage?.let { ", $it" } ?: ""}",
+                                        (preparedArchive?.toString() ?: "(no archive)") +
+                                        (preparedImage?.let { ", $it" } ?: ""),
                                 ),
                             )
                             throw failure
                         }
                     },
+                    beforeOpen = { snapshot -> backupActions.requirePinned(snapshot) },
                     onOpenFailure = { runCatching { prepared?.close() } },
                 ) { disk, operation, _ ->
                     val folder = requireNotNull(preparedFolder)
@@ -3661,156 +3773,69 @@ class MainViewModel(
         }
     }
 
-
     /**
-     * Downloads and verifies a release without opening the USB device. The verified bytes
-     * are published in app-private storage before the UI records the release, so a restart
-     * can reuse exactly what was checked. Failure leaves the previous release untouched.
+     * Hands the up-to-512 MiB download to [VentoyDownloadService]; the ViewModel scope no
+     * longer owns it, so leaving the screen or recreating the Activity cannot cancel it.
      */
     private fun downloadVentoyRelease(requestToken: Long, upstreamVersion: String?) {
-        val app = getApplication<Application>()
-        val filesDir = app.filesDir
-        scope.launch {
-            val outcome = runCatching {
-                withContext(Dispatchers.IO) {
-                    val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
-                    val downloaded =
-                        if (upstreamVersion != null && VentoyDownloader.pinnedSourceOrNull(upstreamVersion) == null) {
-                            VentoyDownloader.downloadUnpinnedRelease(
-                                cacheDir = app.cacheDir,
-                                release = upstreamVersion,
-                                isActive = { job?.isActive == true },
-                            )
-                        } else {
-                            val source = VentoyDownloader.pinnedDownloadSource(upstreamVersion)
-                            VentoyDownloader.downloadRelease(
-                                cacheDir = app.cacheDir,
-                                release = source.release,
-                                isActive = { job?.isActive == true },
-                            )
-                        }
-                    usb.ventoy.VentoyReleaseStore.save(
-                        filesDir = filesDir,
-                        download = downloaded,
-                        syncDirectory = ::fsyncDirectory,
-                    )
-                }
-            }
-            outcome.fold(
-                onSuccess = { stored ->
-                    onIntent(
-                        UiIntent.VentoyReleaseDownloaded(
-                            requestToken = requestToken,
-                            provenance = usb.ventoy.VentoyReleaseProvenance(
-                                release = stored.assets.release,
-                                archiveSha256 = stored.archiveSha256,
-                                sourceUrl = stored.sourceUrl,
-                                independentlyPinned = stored.independentlyPinned,
-                            ),
-                        ),
-                    )
-                },
-                onFailure = { failure ->
-                    usb.ventoy.VentoyReleaseStore.fatalCauseOrNull(failure)?.let { throw it }
-                    when (failure) {
-                        is usb.ventoy.VentoyReleaseStore.PromotionButUnconfirmedException -> {
-                            val stored = failure.stored
-                            onIntent(
-                                UiIntent.VentoyReleaseStoreChanged(
-                                    requestToken = requestToken,
-                                    provenance = usb.ventoy.VentoyReleaseProvenance(
-                                        release = stored.assets.release,
-                                        archiveSha256 = stored.archiveSha256,
-                                        sourceUrl = stored.sourceUrl,
-                                        independentlyPinned = stored.independentlyPinned,
-                                    ),
-                                    message = getApplication<Application>().getString(
-                                        R.string.ventoy_promotion_unconfirmed,
-                                        failure.requestedRelease,
-                                        stored.assets.release,
-                                    ),
-                                ),
-                            )
-                        }
-
-                        is usb.ventoy.VentoyReleaseStore.PublishedButUnconfirmedException -> {
-                            val stored = failure.stored
-                            onIntent(
-                                UiIntent.VentoyReleaseStoreChanged(
-                                    requestToken = requestToken,
-                                    provenance = usb.ventoy.VentoyReleaseProvenance(
-                                        release = stored.assets.release,
-                                        archiveSha256 = stored.archiveSha256,
-                                        sourceUrl = stored.sourceUrl,
-                                        independentlyPinned = stored.independentlyPinned,
-                                    ),
-                                    message = getApplication<Application>().getString(
-                                        R.string.ventoy_download_unconfirmed,
-                                        stored.assets.release,
-                                    ),
-                                ),
-                            )
-                        }
-
-                        is usb.ventoy.VentoyReleaseStore.StoreUnknownException -> {
-                            onIntent(
-                                UiIntent.VentoyReleaseStoreUnknown(
-                                    requestToken = requestToken,
-                                    message = getApplication<Application>().getString(
-                                        R.string.ventoy_download_unknown,
-                                        failure.requestedRelease,
-                                    ),
-                                ),
-                            )
-                        }
-
-                        is usb.ventoy.VentoyReleaseStore.StoreChangedException -> {
-                            val stored = failure.stored
-                            onIntent(
-                                UiIntent.VentoyReleaseStoreChanged(
-                                    requestToken = requestToken,
-                                    provenance = usb.ventoy.VentoyReleaseProvenance(
-                                        release = stored.assets.release,
-                                        archiveSha256 = stored.archiveSha256,
-                                        sourceUrl = stored.sourceUrl,
-                                        independentlyPinned = stored.independentlyPinned,
-                                    ),
-                                    message = getApplication<Application>().getString(
-                                        R.string.ventoy_download_recovered,
-                                        failure.requestedRelease,
-                                        stored.assets.release,
-                                    ),
-                                ),
-                            )
-                        }
-
-                        else -> onIntent(
-                            UiIntent.VentoyReleaseDownloadFailed(
-                                requestToken,
-                                failure.message ?: failure.javaClass.simpleName,
-                            ),
-                        )
-                    }
-                },
-            )
-        }
+        VentoyDownloadService.start(getApplication(), requestToken, upstreamVersion)
     }
 
-    /** Makes a directory-entry change durable; failures abort the download, not hidden. */
-    private fun fsyncDirectory(dir: File) {
-        val fd = android.system.Os.open(
-            dir.path,
-            android.system.OsConstants.O_RDONLY,
-            0,
-        )
-        try {
-            android.system.Os.fsync(fd)
-        } catch (failure: android.system.ErrnoException) {
-            // EINVAL means this filesystem does not fsync directory entries; all file
-            // data was already fsynced. Any other errno is a real failure.
-            if (failure.errno != android.system.OsConstants.EINVAL) throw failure
-        } finally {
-            android.system.Os.close(fd)
+    private fun onVentoyDownloadEvent(
+        event: VentoyDownloadService.VentoyDownloadEvent,
+    ) {
+        val app = getApplication<Application>()
+        when (event) {
+            is VentoyDownloadService.VentoyDownloadEvent.Completed ->
+                onIntent(
+                    UiIntent.VentoyReleaseDownloaded(event.requestToken, event.provenance),
+                )
+            is VentoyDownloadService.VentoyDownloadEvent.StoreChanged -> {
+                val message =
+                    when (event.kind) {
+                        VentoyDownloadService.VentoyStoreChange.PromotionUnconfirmed ->
+                            app.getString(
+                                R.string.ventoy_promotion_unconfirmed,
+                                event.requestedRelease,
+                                event.provenance.release,
+                            )
+                        VentoyDownloadService.VentoyStoreChange.PublishedUnconfirmed ->
+                            app.getString(
+                                R.string.ventoy_download_unconfirmed,
+                                event.provenance.release,
+                            )
+                        VentoyDownloadService.VentoyStoreChange.Recovered ->
+                            app.getString(
+                                R.string.ventoy_download_recovered,
+                                event.requestedRelease,
+                                event.provenance.release,
+                            )
+                    }
+                onIntent(
+                    UiIntent.VentoyReleaseStoreChanged(
+                        event.requestToken,
+                        event.provenance,
+                        message,
+                    ),
+                )
+            }
+            is VentoyDownloadService.VentoyDownloadEvent.StoreUnknown ->
+                onIntent(
+                    UiIntent.VentoyReleaseStoreUnknown(
+                        event.requestToken,
+                        app.getString(
+                            R.string.ventoy_download_unknown,
+                            event.requestedRelease,
+                        ),
+                    ),
+                )
+            is VentoyDownloadService.VentoyDownloadEvent.Failed ->
+                onIntent(
+                    UiIntent.VentoyReleaseDownloadFailed(
+                        event.requestToken,
+                        event.message,
+                    ),
+                )
         }
     }
 
@@ -4539,12 +4564,6 @@ class MainViewModel(
         safPicker.discard(uri)
     }
 
-    private fun deletePickedDownload(uri: Uri) {
-        safPicker.discard(uri)
-    }
-
-
-
     internal fun downloadFile(binding: FilesDownloadBinding, uri: String) {
         filesCoordinator.downloadFile(binding, uri)
     }
@@ -4841,6 +4860,11 @@ class MainViewModel(
         title: OperationTitle,
         cancelable: Boolean = true,
         /**
+         * Runs on the disk thread before any USB claim is taken (SAF create/probe and slow
+         * provider I/O must not hold the claim). Throw to abort; [onOpenFailure] cleans up.
+         */
+        beforeClaim: (() -> Unit)? = null,
+        /**
          * Runs after the files mount is closed and before the raw USB open with the **same**
          * attachment snapshot the open is pinned to: revalidate against this value only, so
          * the check and the open cannot observe two different publishes. Throw to abort; the
@@ -4856,17 +4880,20 @@ class MainViewModel(
             @Volatile var result: String? = null
 
             override suspend fun run() {
-                var beforeOpenAttempted = false
+                var cleanupAttempted = false
                 var beforeOpenSucceeded = false
                 val raw = try {
+                    beforeClaim?.let {
+                        cleanupAttempted = true
+                        it()
+                    }
                     openRawDisk { live ->
-                        beforeOpenAttempted = beforeOpen != null
                         beforeOpen?.invoke(live)
                         beforeOpenSucceeded = true
                         live.device ?: throw DiskException.Disconnected()
                     } ?: throw DiskException.Disconnected()
                 } catch (failure: Throwable) {
-                    if (beforeOpenAttempted || beforeOpenSucceeded) {
+                    if (cleanupAttempted || beforeOpenSucceeded) {
                         runCatching { onOpenFailure?.invoke() }.onFailure(failure::addSuppressed)
                     }
                     throw failure
@@ -5065,9 +5092,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
-        runCatching {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+        // One-off pick: the transient read grant is enough; do not retain it.
         viewModel.onSafImagePicked(uri)
     }
 
@@ -5076,9 +5101,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
-        runCatching {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+        // One-off pick: keep only the transient grant.
         viewModel.onRescueArchiveFolderPicked(uri, quiet = false)
     }
     private val rescueFilePicker = registerForActivityResult(
@@ -5087,9 +5110,7 @@ class MainActivity : ComponentActivity() {
         val mapOnly = rescuePickMapOnly
         rescuePickMapOnly = false
         if (uri == null) return@registerForActivityResult
-        runCatching {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+        // One-off pick: keep only the transient grant.
         viewModel.onRescueFilePicked(uri, mapOnly)
     }
 
@@ -5097,9 +5118,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
-        runCatching {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+        // One-off pick: keep only the transient grant.
         viewModel.onGptBackupPicked(uri)
     }
 
@@ -5116,20 +5135,16 @@ class MainActivity : ComponentActivity() {
     ) { uri: Uri? ->
         // Picker cancel is silent by contract; nothing was chosen, so nothing is claimed.
         if (uri == null) return@registerForActivityResult
-        // The document is only ever read. Asking for WRITE too makes the whole call throw
-        // when a provider granted READ alone, which drops the persistable grant entirely.
-        runCatching {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        // One-off pick: keep only the transient grant; the display-name query is binder I/O.
+        pickerEventsScope.launch {
+            val displayName = withContext(Dispatchers.IO) { documentDisplayName(uri) }
+            viewModel.onIntent(
+                UiIntent.SelectVentoySettingsDocument(
+                    uri = uri.toString(),
+                    displayName = displayName,
+                ),
             )
         }
-        viewModel.onIntent(
-            UiIntent.SelectVentoySettingsDocument(
-                uri = uri.toString(),
-                displayName = documentDisplayName(uri),
-            ),
-        )
     }
 
     private fun documentDisplayName(uri: Uri): String? =
@@ -5163,46 +5178,42 @@ class MainActivity : ComponentActivity() {
             backupFolderLaunches.clearLostAction()
             return@registerForActivityResult
         }
-        // Fail closed before touching the grant/folder: the stick may have been swapped
-        // while the system picker was in front.
-        if (pending != null) {
+        pickerEventsScope.launch {
+            // Fail closed before touching the grant/folder: the stick may have been swapped
+            // while the system picker was in front.
+            if (pending != null) {
+                val check = checkBackupTarget(pending)
+                if (check != BackupTargetCheck.Attached) {
+                    backupFolderLaunches.clearLostAction()
+                    viewModel.onIntent(
+                        UiIntent.Status(UiMessage.Key(backupTargetMessage(check))),
+                    )
+                    return@launch
+                }
+            }
+            // Grant persistence and provider queries are binder I/O (Dispatchers.IO inside).
+            if (!viewModel.onBackupFolderPicked(uri)) {
+                return@launch
+            }
+            if (pending == null) {
+                // The action died with the old process: keep the folder choice but say so.
+                if (backupFolderLaunches.takeLostAction()) {
+                    viewModel.onIntent(
+                        UiIntent.Status(UiMessage.Key(UiMessageKey.BackupFolderActionLost)),
+                    )
+                }
+                return@launch
+            }
+            // Persisting the grant/querying the tree took time; re-check before the write starts.
             val check = checkBackupTarget(pending)
             if (check != BackupTargetCheck.Attached) {
-                backupFolderLaunches.clearLostAction()
                 viewModel.onIntent(
                     UiIntent.Status(UiMessage.Key(backupTargetMessage(check))),
                 )
-                return@registerForActivityResult
+                return@launch
             }
+            viewModel.requestPinnedBackupAction(pending.action, pending)
         }
-        runCatching {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-        }
-        if (!viewModel.onBackupFolderPicked(uri)) {
-            return@registerForActivityResult
-        }
-        if (pending == null) {
-            // The action died with the old process: keep the folder choice but say so.
-            if (backupFolderLaunches.takeLostAction()) {
-                viewModel.onIntent(
-                    UiIntent.Status(UiMessage.Key(UiMessageKey.BackupFolderActionLost)),
-                )
-            }
-            return@registerForActivityResult
-        }
-        // Persisting the grant/querying the tree took time; re-check before the write starts.
-        val check = checkBackupTarget(pending)
-        if (check != BackupTargetCheck.Attached) {
-            viewModel.onIntent(
-                UiIntent.Status(UiMessage.Key(backupTargetMessage(check))),
-            )
-            return@registerForActivityResult
-        }
-        viewModel.requestPinnedBackupAction(pending.action, pending)
     }
 
     private enum class BackupTargetCheck { Attached, Changed, Unverifiable }
@@ -5282,6 +5293,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Request code of the launch handed to the Activity Result callback; fences stale results. */
+    private var windowsImportLaunchCode: Int = -1
+    /** A system picker is still outstanding even if our pending context was invalidated. */
+    private var windowsImportLaunchOutstanding = false
+
     /** Windows SAF picker queue, timeout, recreation state, and result fencing. */
     private val windowsImportCoordinator: WindowsImportPickerCoordinator by lazy {
         WindowsImportPickerCoordinator(
@@ -5314,14 +5330,22 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** SAF document picked for a phone-to-stick import. */
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        val context = windowsImportCoordinator.takeResult(requestCode) ?: return
+    /** SAF document picked for a phone-to-stick import (ActivityResultContracts.OpenDocument). */
+    private val windowsImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? -> onWindowsImportResult(uri) }
+
+    /** Shared by the registered launcher and the recovery test seam. */
+    internal fun onWindowsImportResult(uri: Uri?) {
+        windowsImportLaunchOutstanding = false
+        val expected = windowsImportLaunchCode
+        windowsImportLaunchCode = -1
+        // No launch id means this callback cannot be attributed to a pending launch.
+        if (expected < 0) return
+        val context = windowsImportCoordinator.takePendingResult(expected) ?: return
         val session = context.pickSessionId
-        val uri = data?.data
-        if (resultCode != android.app.Activity.RESULT_OK || uri == null) {
-            viewModel.traceEvent("picker.windows_import.cancel", "requestCode" to requestCode)
+        if (uri == null) {
+            viewModel.traceEvent("picker.windows_import.cancel", "kind" to context.kind.name)
             session?.let {
                 viewModel.onIntent(
                     UiIntent.WindowsImportPickerFinished(
@@ -5356,9 +5380,7 @@ class MainActivity : ComponentActivity() {
             } ?: viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
             return
         }
-        runCatching {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+        // One-off pick: the transient read grant suffices; do not retain it.
         viewModel.onIntent(
             UiIntent.RequestImportWindowsIso(
                 uri = uri.toString(),
@@ -5389,6 +5411,17 @@ class MainActivity : ComponentActivity() {
                 partition.sectorCount == effect.sectorCount
         }
         if (!liveMatches()) return
+        if (windowsImportLaunchOutstanding) {
+            viewModel.onIntent(
+                UiIntent.WindowsImportPickerFinished(
+                    effect.pickSessionId,
+                    cancelled = false,
+                    failure = UiMessageKey.ImportPickerBusy,
+                    launchSource = usb.ui.FilesPickLaunchSource.Phone,
+                ),
+            )
+            return
+        }
         val start = windowsImportCoordinator.begin(
             kind = effect.kind,
             directory = effect.directory,
@@ -5434,10 +5467,11 @@ class MainActivity : ComponentActivity() {
                 )
                 return
             }
-            is usb.ui.WindowsImportLaunch.Starting -> Unit
+            is usb.ui.WindowsImportLaunch.Starting ->
+                windowsImportLaunchCode = start.context.requestCode
         }
-        val context = (start as usb.ui.WindowsImportLaunch.Starting).context
         if (!liveMatches()) {
+            windowsImportLaunchCode = -1
             windowsImportCoordinator.cancelByPickSession(effect.pickSessionId)
             viewModel.onIntent(
                 UiIntent.WindowsImportPickerFinished(
@@ -5449,12 +5483,11 @@ class MainActivity : ComponentActivity() {
             )
             return
         }
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-        }
-        if (runCatching { startActivityForResult(intent, context.requestCode) }.isFailure) {
-            windowsImportCoordinator.launchFailed(context.requestCode)
+        windowsImportLaunchOutstanding = true
+        if (runCatching { windowsImportLauncher.launch(arrayOf("*/*")) }.isFailure) {
+            windowsImportLaunchOutstanding = false
+            windowsImportLaunchCode = -1
+            windowsImportCoordinator.launchFailed()
             viewModel.onIntent(
                 UiIntent.WindowsImportPickerFinished(
                     effect.pickSessionId,
@@ -5472,6 +5505,10 @@ class MainActivity : ComponentActivity() {
         directory: String?,
         pickSessionId: String?,
     ) {
+        if (windowsImportLaunchOutstanding) {
+            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerBusy)))
+            return
+        }
         val start = windowsImportCoordinator.begin(
             kind = kind,
             directory = directory,
@@ -5491,13 +5528,13 @@ class MainActivity : ComponentActivity() {
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)))
             return
         }
-        val context = (start as usb.ui.WindowsImportLaunch.Starting).context
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-        }
-        if (runCatching { startActivityForResult(intent, context.requestCode) }.isFailure) {
-            windowsImportCoordinator.launchFailed(context.requestCode)
+        windowsImportLaunchCode =
+            (start as usb.ui.WindowsImportLaunch.Starting).context.requestCode
+        windowsImportLaunchOutstanding = true
+        if (runCatching { windowsImportLauncher.launch(arrayOf("*/*")) }.isFailure) {
+            windowsImportLaunchOutstanding = false
+            windowsImportLaunchCode = -1
+            windowsImportCoordinator.launchFailed()
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)))
         }
     }
@@ -5520,12 +5557,7 @@ class MainActivity : ComponentActivity() {
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
             return@registerForActivityResult
         }
-        runCatching {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-        }
+        // One-off batch target: transient write grant is enough.
         viewModel.onIntent(UiIntent.DownloadBatch(selection, uri.toString()))
     }
 
@@ -5539,14 +5571,7 @@ class MainActivity : ComponentActivity() {
             )
             return@registerForActivityResult
         }
-        uris.forEach { uri ->
-            runCatching {
-                contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            }
-        }
+        // One-off multi-document pick: transient read grants only.
         if (target == null) {
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
             return@registerForActivityResult
@@ -5685,8 +5710,6 @@ class MainActivity : ComponentActivity() {
     /** Keep system bars edge-to-edge and contrast icons with the active theme. */
     private fun configureSystemBars(darkTheme: Boolean) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = AndroidColor.BLACK
-        window.navigationBarColor = AndroidColor.BLACK
         applySystemBarIconAppearance(darkTheme)
     }
 
@@ -5700,9 +5723,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureSystemBars(viewModel.state.darkTheme)
+        // The map-vs-image choice can be pending while the picker is in front across
+        // Activity recreation; lose it and the result would be applied as the wrong kind.
+        rescuePickMapOnly = savedInstanceState?.getBoolean(STATE_RESCUE_PICK_MAP_ONLY) ?: false
         // Transfer knobs are read once per operation, so persisted values must be live
-        // before the first disk action, not only after visiting Diagnostics.
-        usb.diagnostics.PerformancePreferences.load(applicationContext)
+        // before the first disk action; the SharedPreferences read stays off the main thread.
+        pickerEventsScope.launch(Dispatchers.IO) {
+            usb.diagnostics.PerformancePreferences.load(applicationContext)
+        }
         // A re-delivered CreateDocument result arrives after the activity is recreated
         // (rotation/process death); without this it would find no pending name and drop it.
         if (viewModel.safPicker.restore(savedInstanceState)) {
@@ -5711,7 +5739,8 @@ class MainActivity : ComponentActivity() {
         val savedState = savedInstanceState
         // Windows picker state is restored as one fenced context; coordinator owns its
         // request-code, timeout, and saved-state invariants.
-        when (windowsImportCoordinator.restore(savedInstanceState)) {
+        val windowsImportRestore = windowsImportCoordinator.restore(savedInstanceState)
+        when (windowsImportRestore) {
             WindowsImportPickerCoordinator.RestoreResult.Unavailable ->
                 viewModel.onIntent(
                     UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)),
@@ -5719,6 +5748,13 @@ class MainActivity : ComponentActivity() {
             WindowsImportPickerCoordinator.RestoreResult.Ignored,
             WindowsImportPickerCoordinator.RestoreResult.Restored -> Unit
         }
+        // Restore the outstanding gate even if the coordinator no longer has a pending
+        // context: the old system picker result may still arrive and must clear the gate.
+        windowsImportLaunchCode =
+            savedInstanceState?.getInt(STATE_WINDOWS_IMPORT_LAUNCH_CODE, -1) ?: -1
+        windowsImportLaunchOutstanding =
+            (savedInstanceState?.getBoolean(STATE_WINDOWS_IMPORT_OUTSTANDING, false) ?: false) &&
+                windowsImportLaunchCode >= 0
         pickerEventsScope.launch {
             viewModel.pickerEvents.collect { event ->
                 when (event) {
@@ -5865,8 +5901,11 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         windowsImportCoordinator.saveState(outState)
+        outState.putInt(STATE_WINDOWS_IMPORT_LAUNCH_CODE, windowsImportLaunchCode)
+        outState.putBoolean(STATE_WINDOWS_IMPORT_OUTSTANDING, windowsImportLaunchOutstanding)
         viewModel.safPicker.save(outState)
         backupFolderLaunches.saveState(outState)
+        outState.putBoolean(STATE_RESCUE_PICK_MAP_ONLY, rescuePickMapOnly)
     }
 
     override fun onStart() {
@@ -5901,6 +5940,12 @@ class MainActivity : ComponentActivity() {
         // for it at startup because Ventoy assets and downloads are app-private now.
     }
     companion object {
+        private const val STATE_RESCUE_PICK_MAP_ONLY = "usb.multitool.RESCUE_PICK_MAP_ONLY"
+        private const val STATE_WINDOWS_IMPORT_LAUNCH_CODE =
+            "usb.multitool.WINDOWS_IMPORT_LAUNCH_CODE"
+        private const val STATE_WINDOWS_IMPORT_OUTSTANDING =
+            "usb.multitool.WINDOWS_IMPORT_OUTSTANDING"
+
         // USB permission action/token/counter live on UsbAttachController.
         // Picker STATE_PENDING_* keys live on SafPickerCoordinator.
 

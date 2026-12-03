@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import java.io.OutputStream
+import java.util.concurrent.atomic.AtomicLong
 import usb.saf.SafCleanupPolicy
 import usb.saf.SafOpenPolicy
 import usb.saf.SafOpenResult
@@ -30,12 +31,12 @@ class SafWriter(
     fun write(
         destination: Uri,
         expectedSize: Long,
+        written: AtomicLong = AtomicLong(),
         writer: (OutputStream) -> Long,
     ): Long {
-        var offset = 0L
         var reportedSize: Long? = null
         try {
-            offset = writeSynced(destination) { stream -> writer(stream).also { offset = it } }
+            val offset = writeSynced(destination, written) { stream -> writer(stream) }
             if (offset != expectedSize) {
                 throw SizeMismatchException("download size mismatch: got $offset, expected $expectedSize")
             }
@@ -45,7 +46,9 @@ class SafWriter(
             }
             return offset
         } catch (failure: Throwable) {
-            val emptyDestination = offset == 0L || SafCleanupPolicy.isEmptyDestination(
+            // Count real bytes even when the writer threw mid-stream: a partial write is not empty.
+            val offset = written.get()
+            val emptyDestination = SafCleanupPolicy.isEmptyDestination(
                 offset = offset,
                 reportedSize = reportedSize,
                 hasData = destinationHasData(resolver, destination),
@@ -58,20 +61,22 @@ class SafWriter(
     /**
      * Opens [destination] via [SafOpenPolicy.openDownload].
      * Descriptor path flushes then `fd.sync`; stream fallback flushes only.
-     * Returns the byte count reported by [write].
+     * Counts bytes accepted by the stream into [written] and returns that count.
      */
     fun writeSynced(
         destination: Uri,
+        written: AtomicLong = AtomicLong(),
         write: (OutputStream) -> Long,
     ): Long {
         when (val opened = SafOpenPolicy.openDownload(resolver, destination)) {
             is SafOpenResult.Stream -> {
+                val counting = CountingOutputStream(opened.stream, written)
                 try {
-                    val written = write(opened.stream)
-                    opened.stream.flush()
-                    return written
+                    write(counting)
+                    counting.flush()
+                    return written.get()
                 } finally {
-                    opened.stream.close()
+                    counting.close()
                 }
             }
             is SafOpenResult.Descriptor -> {
@@ -86,21 +91,21 @@ class SafWriter(
                     }
                     throw failure
                 }
-                val written: Long
+                val counting = CountingOutputStream(stream, written)
                 try {
-                    written = write(stream)
-                    stream.flush()
+                    write(counting)
+                    counting.flush()
                     descriptor.fileDescriptor.sync()
                 } catch (failure: Throwable) {
                     try {
-                        stream.close()
+                        counting.close()
                     } catch (closeFailure: Throwable) {
                         failure.addSuppressed(closeFailure)
                     }
                     throw failure
                 }
-                stream.close()
-                return written
+                counting.close()
+                return written.get()
             }
         }
     }
@@ -130,4 +135,24 @@ class SafWriter(
                 .getOrDefault(0) > 0
         }
     }
+}
+
+/** Counts bytes actually accepted by the delegate, including partial writes before a throw. */
+private class CountingOutputStream(
+    private val delegate: OutputStream,
+    private val count: AtomicLong,
+) : OutputStream() {
+    override fun write(b: Int) {
+        delegate.write(b)
+        count.incrementAndGet()
+    }
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        delegate.write(b, off, len)
+        count.addAndGet(len.toLong())
+    }
+
+    override fun flush() = delegate.flush()
+
+    override fun close() = delegate.close()
 }

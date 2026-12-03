@@ -13,27 +13,28 @@ package usb.files
  */
 object FilesOperationPolicy {
     /**
-     * Last path segment of [rawName], or IllegalArgumentException when it is not a
-     * single entry name: blank, leading/trailing whitespace, `.`/`..`, a `\` separator,
-     * or a NUL byte.
-     * Never silently trims — a name that would change under trim is rejected so
-     * recursive delete/upload cannot retarget a distinct sibling (e.g. EXT `victim `).
+     * Returns [rawName] when it is exactly one entry name: not blank, no outer
+     * whitespace, not `.`/`..`, no `/` or `\` separator, and no ASCII control
+     * character `0x00..0x1F`.
+     * Never silently trims or retargets a slash-separated path to its last segment —
+     * a name that would change under trim is rejected so recursive delete/upload
+     * cannot retarget a distinct sibling (e.g. EXT `victim `).
      * Mirrors FilesReducer.validEntryName at the policy boundary (UI gating is not enough
      * for SAF-reported display names).
      */
     fun requireChildName(rawName: String, source: String): String {
-        val name = rawName.substringAfterLast('/')
         require(
-            name.isNotEmpty() &&
-                name == name.trim() &&
-                name != "." &&
-                name != ".." &&
-                '\\' !in name &&
-                '\u0000' !in name,
+            rawName.isNotEmpty() &&
+                rawName == rawName.trim() &&
+                rawName != "." &&
+                rawName != ".." &&
+                '/' !in rawName &&
+                '\\' !in rawName &&
+                rawName.none { it.code in 0x00..0x1F },
         ) {
             "invalid file name \"$rawName\" for $source"
         }
-        return name
+        return rawName
     }
 
     fun duplicateMessage(target: String): String =

@@ -1179,7 +1179,7 @@ class FilesOperationsBatchTest {
      * Output streams register when [MemorySafFolder] creates file URIs; inputs/OpenableColumns
      * come from [BatchOpenableProvider] + stream suppliers.
      */
-    private class RecordingResolver(
+    internal class RecordingResolver(
         contents: Map<Uri, ByteArray> = emptyMap(),
         names: Map<Uri, String> = emptyMap(),
         openFailures: Map<Uri, Throwable> = emptyMap(),

@@ -18,6 +18,9 @@ import usb.operation.SizeMismatchException
 
 /** Single-file and tree upload into a USB volume. */
 object UploadService {
+    /** Refuse hostile/self-referential SAF trees before recursing without bound. */
+    private const val MAX_SAF_TREE_DEPTH = 64
+
     fun upload(
         resolver: ContentResolver,
         uri: Uri,
@@ -322,7 +325,12 @@ object UploadService {
         conflict: (TransferConflict) -> TransferDecision,
         onCleanupFailure: (Throwable) -> Unit,
         onProgress: ((String) -> Unit)?,
+        visited: MutableSet<String> = mutableSetOf(),
+        depth: Int = 0,
     ) {
+        require(depth < MAX_SAF_TREE_DEPTH) {
+            "SAF upload deeper than $MAX_SAF_TREE_DEPTH at $destPath"
+        }
         if (!operation.isActive()) throw CancellationException("Upload cancelled")
         val name = FilesOperationPolicy.requireChildName(
             destPath.trim('/').substringAfterLast('/'),
@@ -338,23 +346,33 @@ object UploadService {
                 operation = operation,
                 conflict = conflict,
             ) ?: return
-            for (child in sourceTree.listChildren(source.uri)) {
-                if (!operation.isActive()) throw CancellationException("Upload cancelled")
-                val childName = FilesOperationPolicy.requireChildName(child.name, destDirReady)
-                uploadSafNode(
-                    resolver = resolver,
-                    source = child,
-                    sourceTree = sourceTree,
-                    destPath = FilesOperationPolicy.resolveInsideTree(destDirReady, childName),
-                    volume = volume,
-                    operation = operation,
-                    chunkBytes = chunkBytes,
-                    conflict = conflict,
-                    onCleanupFailure = onCleanupFailure,
-                    onProgress = onProgress,
-                )
+            // Track only the current recursion path: one directory may legitimately appear
+            // under several parents, while a self/ancestor reference is a real cycle.
+            val dirKey = source.uri.toString()
+            require(visited.add(dirKey)) { "SAF upload cycle at ${source.uri}" }
+            try {
+                for (child in sourceTree.listChildren(source.uri)) {
+                    if (!operation.isActive()) throw CancellationException("Upload cancelled")
+                    val childName = FilesOperationPolicy.requireChildName(child.name, destDirReady)
+                    uploadSafNode(
+                        resolver = resolver,
+                        source = child,
+                        sourceTree = sourceTree,
+                        destPath = FilesOperationPolicy.resolveInsideTree(destDirReady, childName),
+                        volume = volume,
+                        operation = operation,
+                        chunkBytes = chunkBytes,
+                        conflict = conflict,
+                        onCleanupFailure = onCleanupFailure,
+                        onProgress = onProgress,
+                        visited = visited,
+                        depth = depth + 1,
+                    )
+                }
+                onProgress?.invoke(destPath)
+            } finally {
+                visited.remove(dirKey)
             }
-            onProgress?.invoke(destPath)
             return
         }
         if (!resolveUploadFile(

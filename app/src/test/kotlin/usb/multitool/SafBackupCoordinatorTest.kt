@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -99,7 +100,7 @@ class SafBackupCoordinatorTest {
         val coord = coordinator()
         // Robolectric may auto-grant the tree; usability is covered by noWriteGrantMeansUsableFalse.
         // Here only the paired selection clears matter.
-        coord.onFolderPicked(folder)
+        runBlocking { coord.onFolderPicked(folder) }
 
         assertTrue(intents.any { it is UiIntent.SetBackupFolder && it.uri == folder.toString() })
         val clearedBackup = intents.filterIsInstance<UiIntent.SetBackupFile>()
@@ -132,7 +133,7 @@ class SafBackupCoordinatorTest {
 
         val coord = coordinator()
         // Robolectric records takePersistableUriPermission as a write grant.
-        assertTrue(coord.onFolderPicked(folder))
+        assertTrue(runBlocking { coord.onFolderPicked(folder) })
         assertEquals(folder.toString(), prefs.getString("backup_folder_uri", null))
         assertEquals("Backups", prefs.getString("backup_folder_name", null))
 
@@ -216,6 +217,21 @@ class SafBackupCoordinatorTest {
         val backups = intents.filterIsInstance<UiIntent.SetBackupFile>().filter { it.uri != null }
         assertEquals(uriNew.toString(), backups.last().uri)
         assertTrue(backups.none { it.uri == uriOld.toString() })
+    }
+
+    @Test
+    fun supersededFolderPickDoesNotCommitPrefsOrState() {
+        val folder = Uri.parse("content://usb.saf.test/tree/superseded")
+        val coord = coordinator { uri ->
+            // A clear bumps while this pick is suspended on provider I/O.
+            if (uri == folder) SafBackupGrantLock.bump()
+            FakeSafTree(display = "Late")
+        }
+
+        assertFalse(runBlocking { coord.onFolderPicked(folder) })
+
+        assertNull(prefs.getString("backup_folder_uri", null))
+        assertTrue(intents.none { it is UiIntent.SetBackupFolder })
     }
 
     private fun coordinator(

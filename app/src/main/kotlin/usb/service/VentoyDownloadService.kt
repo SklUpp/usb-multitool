@@ -1,0 +1,293 @@
+package usb.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import usb.multitool.R
+import usb.ventoy.VentoyDownloader
+import usb.ventoy.VentoyReleaseProvenance
+import usb.ventoy.VentoyReleaseStore
+
+/**
+ * Foreground `dataSync` owner for the up-to-512 MiB Ventoy archive download and store
+ * publication. The download must not ride a ViewModel scope: it survives Activity
+ * recreation, keeps the process alive while the user leaves the screen, and is stopped
+ * only by its own completion, an explicit stop, or process death.
+ *
+ * One download runs at a time; results are published on [events] for the ViewModel to map
+ * onto UI intents. The service never touches the USB device.
+ */
+class VentoyDownloadService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var job: Job? = null
+    @Volatile
+    private var activeToken: Long? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureChannel(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundInternal()
+        val requestToken = intent?.getLongExtra(EXTRA_REQUEST_TOKEN, -1L) ?: -1L
+        val upstreamVersion = intent?.getStringExtra(EXTRA_UPSTREAM_VERSION)
+        if (requestToken < 0L) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (job?.isActive == true) {
+            // Never leave a second requester waiting forever: reject it explicitly.
+            _events.tryEmit(
+                VentoyDownloadEvent.Failed(
+                    requestToken,
+                    "Another Ventoy download is already in progress.",
+                ),
+            )
+            return START_NOT_STICKY
+        }
+        activeToken = requestToken
+        job = scope.launch { runDownload(requestToken, upstreamVersion) }
+        return START_NOT_STICKY
+    }
+
+    /** API 35+ dataSync timeout: the system is about to stop us; cancel and report. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        val token = activeToken
+        job?.cancel()
+        if (token != null) {
+            _events.tryEmit(
+                VentoyDownloadEvent.Failed(
+                    token,
+                    "Ventoy download timed out; the system stopped the foreground service.",
+                ),
+            )
+        }
+        // Unconditional: a later busy start may have raised the last startId, and must not
+        // keep this already-timed-out service alive into the platform's timeout crash.
+        stopSelf()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private suspend fun runDownload(requestToken: Long, upstreamVersion: String?) {
+        val app = applicationContext
+        val ownJob = currentCoroutineContext()[Job]
+        try {
+            val downloaded =
+                if (upstreamVersion != null &&
+                    VentoyDownloader.pinnedSourceOrNull(upstreamVersion) == null
+                ) {
+                    VentoyDownloader.downloadUnpinnedRelease(
+                        cacheDir = app.cacheDir,
+                        release = upstreamVersion,
+                        isActive = { ownJob?.isActive == true },
+                    )
+                } else {
+                    val source = VentoyDownloader.pinnedDownloadSource(upstreamVersion)
+                    VentoyDownloader.downloadRelease(
+                        cacheDir = app.cacheDir,
+                        release = source.release,
+                        isActive = { ownJob?.isActive == true },
+                    )
+                }
+            val stored =
+                VentoyReleaseStore.save(
+                    filesDir = app.filesDir,
+                    download = downloaded,
+                    syncDirectory = ::fsyncDirectory,
+                )
+            _events.emit(
+                VentoyDownloadEvent.Completed(requestToken, stored.toProvenance()),
+            )
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Throwable) {
+            VentoyReleaseStore.fatalCauseOrNull(failure)?.let { throw it }
+            val event =
+                when (failure) {
+                    is VentoyReleaseStore.PromotionButUnconfirmedException ->
+                        VentoyDownloadEvent.StoreChanged(
+                            requestToken = requestToken,
+                            provenance = failure.stored.toProvenance(),
+                            requestedRelease = failure.requestedRelease,
+                            kind = VentoyStoreChange.PromotionUnconfirmed,
+                        )
+                    is VentoyReleaseStore.PublishedButUnconfirmedException ->
+                        VentoyDownloadEvent.StoreChanged(
+                            requestToken = requestToken,
+                            provenance = failure.stored.toProvenance(),
+                            requestedRelease = failure.requestedRelease,
+                            kind = VentoyStoreChange.PublishedUnconfirmed,
+                        )
+                    is VentoyReleaseStore.StoreUnknownException ->
+                        VentoyDownloadEvent.StoreUnknown(
+                            requestToken = requestToken,
+                            requestedRelease = failure.requestedRelease,
+                        )
+                    is VentoyReleaseStore.StoreChangedException ->
+                        VentoyDownloadEvent.StoreChanged(
+                            requestToken = requestToken,
+                            provenance = failure.stored.toProvenance(),
+                            requestedRelease = failure.requestedRelease,
+                            kind = VentoyStoreChange.Recovered,
+                        )
+                    else ->
+                        VentoyDownloadEvent.Failed(
+                            requestToken = requestToken,
+                            message = failure.message ?: failure.javaClass.simpleName,
+                        )
+                }
+            _events.emit(event)
+        } finally {
+            // Ignored start requests raise the last start id; stopSelf() is authoritative.
+            if (activeToken == requestToken) activeToken = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    /** Makes a directory-entry change durable; failures abort the download, not hidden. */
+    private fun fsyncDirectory(dir: File) {
+        val fd = android.system.Os.open(dir.path, android.system.OsConstants.O_RDONLY, 0)
+        try {
+            android.system.Os.fsync(fd)
+        } catch (failure: android.system.ErrnoException) {
+            // EINVAL means this filesystem does not fsync directory entries; all file
+            // data was already fsynced. Any other errno is a real failure.
+            if (failure.errno != android.system.OsConstants.EINVAL) throw failure
+        } finally {
+            android.system.Os.close(fd)
+        }
+    }
+
+    private fun startForegroundInternal() {
+        val notification =
+            Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle(getString(R.string.app_name))
+                .setContentText(getString(R.string.ventoy_download))
+                .setSmallIcon(R.drawable.ic_stat_usb)
+                .setOngoing(true)
+                .setContentIntent(mainActivityIntent())
+                .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun mainActivityIntent(): PendingIntent {
+        val intent = Intent(this, usb.multitool.MainActivity::class.java)
+        return PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    private fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val channel =
+            NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.notification_channel_operations),
+                NotificationManager.IMPORTANCE_LOW,
+            )
+        manager.createNotificationChannel(channel)
+    }
+
+    /** One-shot result of a download attempt; consumed by the ViewModel. */
+    sealed interface VentoyDownloadEvent {
+        val requestToken: Long
+
+        data class Completed(
+            override val requestToken: Long,
+            val provenance: VentoyReleaseProvenance,
+        ) : VentoyDownloadEvent
+
+        data class StoreChanged(
+            override val requestToken: Long,
+            val provenance: VentoyReleaseProvenance,
+            val requestedRelease: String,
+            val kind: VentoyStoreChange,
+        ) : VentoyDownloadEvent
+
+        data class StoreUnknown(
+            override val requestToken: Long,
+            val requestedRelease: String,
+        ) : VentoyDownloadEvent
+
+        data class Failed(
+            override val requestToken: Long,
+            val message: String,
+        ) : VentoyDownloadEvent
+    }
+
+    enum class VentoyStoreChange { PromotionUnconfirmed, PublishedUnconfirmed, Recovered }
+
+    private fun VentoyReleaseStore.StoredRelease.toProvenance(): VentoyReleaseProvenance =
+        VentoyReleaseProvenance(
+            release = assets.release,
+            archiveSha256 = archiveSha256,
+            sourceUrl = sourceUrl,
+            independentlyPinned = independentlyPinned,
+        )
+
+    companion object {
+        private const val CHANNEL_ID = "usb.ventoy"
+        private const val NOTIFICATION_ID = 43
+        private const val EXTRA_REQUEST_TOKEN = "usb.service.VentoyDownloadService.TOKEN"
+        private const val EXTRA_UPSTREAM_VERSION = "usb.service.VentoyDownloadService.VERSION"
+
+        private val _events =
+            MutableSharedFlow<VentoyDownloadEvent>(extraBufferCapacity = 8)
+        val events: SharedFlow<VentoyDownloadEvent> = _events.asSharedFlow()
+
+        /** Starts the foreground download; a running download keeps its first request. */
+        fun start(context: Context, requestToken: Long, upstreamVersion: String?) {
+            val app = context.applicationContext
+            val intent =
+                Intent(app, VentoyDownloadService::class.java).apply {
+                    putExtra(EXTRA_REQUEST_TOKEN, requestToken)
+                    putExtra(EXTRA_UPSTREAM_VERSION, upstreamVersion)
+                }
+            if (Build.VERSION.SDK_INT >= 26) {
+                app.startForegroundService(intent)
+            } else {
+                @Suppress("DEPRECATION")
+                app.startService(intent)
+            }
+        }
+    }
+}

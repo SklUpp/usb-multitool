@@ -60,7 +60,7 @@ internal class BackupActionCoordinator(
     }
 
     /** Persist the user's tree choice. */
-    fun onFolderPicked(uri: Uri): Boolean = safBackup.onFolderPicked(uri)
+    suspend fun onFolderPicked(uri: Uri): Boolean = safBackup.onFolderPicked(uri)
 
     /**
      * Immediate path (folder already chosen): pin the live attachment now. A serial-less

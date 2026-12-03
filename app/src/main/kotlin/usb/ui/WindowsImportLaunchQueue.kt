@@ -18,7 +18,7 @@ data class PendingWindowsImport(
     val partitionId: String? = null,
     val startLba: ULong? = null,
     val sectorCount: ULong? = null,
-    /** Legacy result code; the system returns it, so duplicates cannot take a newer context. */
+    /** Legacy fencing code kept for saved-state restore; Activity Result callbacks carry none. */
     val requestCode: Int,
 )
 
@@ -101,10 +101,10 @@ internal class InMemoryRequestCodeStorage(
 }
 
 /**
- * Exactly one SAF launch may be pending per Activity. Results carry their
- * [PendingWindowsImport.requestCode], so a duplicate/late result for an older launch cannot
- * consume a newer context. The allocator is shared process-wide so separate Activity
- * instances draw unique codes from the same durable high-water mark.
+ * Exactly one SAF launch may be pending per Activity. Pending is consumed as a whole:
+ * [take] fences a legacy request code, while [takePending] serves ActivityResultContracts
+ * callbacks (which carry no code). The allocator is shared process-wide so separate
+ * Activity instances draw unique codes from the same durable high-water mark.
  */
 class WindowsImportLaunchQueue(
     private val codes: WindowsImportRequestCodes =
@@ -156,6 +156,24 @@ class WindowsImportLaunchQueue(
         if (context.requestCode != requestCode) return null
         pending = null
         return context
+    }
+
+    /**
+     * Activity Result callbacks carry no legacy request code. At most one launch is pending,
+     * so consume it directly; duplicates get null.
+     */
+    fun takePending(expectedRequestCode: Int? = null): PendingWindowsImport? {
+        val context = pending ?: return null
+        if (expectedRequestCode != null && context.requestCode != expectedRequestCode) return null
+        pending = null
+        return context
+    }
+
+    /** Launch failed before the picker opened: retire the single pending context. */
+    fun resetPending(): Boolean {
+        val had = pending != null
+        pending = null
+        return had
     }
 
     /** Timeout path: retire only that request code. */

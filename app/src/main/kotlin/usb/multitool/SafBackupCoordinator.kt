@@ -9,6 +9,8 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import usb.diagnostics.BackupArchive
 import usb.diagnostics.RescueMap
@@ -24,6 +26,17 @@ import usb.ui.UiMessageKey
 import usb.ui.UiReducer
 import usb.ui.normalizeProviderText
 import usb.ui.rescueImageLengthIssue
+
+/** Serializes backup-folder grant take/prefs commit/release across Activity and coordinator. */
+internal object SafBackupGrantLock {
+    val mutex = Mutex()
+    private val generation = AtomicLong(0L)
+
+    /** Record a clear/pick; a holder comparing an older value must not touch grants. */
+    fun bump(): Long = generation.incrementAndGet()
+
+    fun currentGeneration(): Long = generation.get()
+}
 
 /**
  * Owns SAF backup-folder grant checks, GPT/rescue pick inspections, and pick-generation
@@ -54,26 +67,80 @@ class SafBackupCoordinator(
     /**
      * Persist the user's tree choice. Returns false when the grant was not persisted or
      * the provider cannot describe the tree; the caller then keeps the picker flow open.
+     * Grant/queries are binder I/O and run on [Dispatchers.IO].
      */
-    fun onFolderPicked(uri: Uri): Boolean {
-        runCatching {
-            resolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
+    suspend fun onFolderPicked(uri: Uri): Boolean {
+        var previous: String? = null
+        var persisted = false
+        var name: String? = null
+        // One shared lock covers take -> prefs/state commit -> old-grant release, so a
+        // reselect can never slip between the active-URI check and the release.
+        SafBackupGrantLock.mutex.withLock {
+            val operationGeneration = SafBackupGrantLock.bump()
+            previous = liveState().backupFolderUri ?: prefs?.getString(backupFolderUriKey, null)
+            persisted = withContext(Dispatchers.IO) {
+                runCatching {
+                    resolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+                hasPersistedWrite(uri.toString())
+            }
+            name = withContext(Dispatchers.IO) {
+                runCatching {
+                    tree(uri).displayName()
+                }.getOrNull()
+            }
+            // A clear (or a replacement from another ViewModel) may have bumped while we
+            // were suspended on provider I/O. Never overwrite that newer decision.
+            if (SafBackupGrantLock.currentGeneration() != operationGeneration) {
+                val active = prefs?.getString(backupFolderUriKey, null)
+                if (persisted && active != uri.toString()) {
+                    // Newly taken grant belongs to no active folder: drop it rather than leak.
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            resolver.releasePersistableUriPermission(
+                                uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                            )
+                        }
+                    }
+                }
+                return false
+            }
+            if (persisted) {
+                prefs?.edit()
+                    ?.putString(backupFolderUriKey, uri.toString())
+                    ?.putString(backupFolderNameKey, name)
+                    ?.apply()
+            }
+            intents(UiIntent.SetBackupFolder(uri.toString(), name, persisted))
+            val old = previous
+            if (persisted &&
+                old != null &&
+                old != uri.toString() &&
+                SafBackupGrantLock.currentGeneration() == operationGeneration
+            ) {
+                // Release only after the replacement is committed (prefs + state), and only
+                // if no newer clear/pick (possibly from another ViewModel) superseded us.
+                withContext(Dispatchers.IO) {
+                    val active = prefs?.getString(backupFolderUriKey, null)
+                    if (active != old) {
+                        runCatching {
+                            resolver.releasePersistableUriPermission(
+                                Uri.parse(old),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                            )
+                        }
+                    }
+                }
+            }
         }
-        val persisted = hasPersistedWrite(uri.toString())
-        val name = runCatching {
-            tree(uri).displayName()
-        }.getOrNull()
         val usable = persisted
-        if (usable) {
-            prefs?.edit()
-                ?.putString(backupFolderUriKey, uri.toString())
-                ?.putString(backupFolderNameKey, name)
-                ?.apply()
-        }
-        intents(UiIntent.SetBackupFolder(uri.toString(), name, usable))
         log("picker.backup_folder uri=${uri} usable=$usable")
         intents(UiIntent.AppendLog(logLine("Backup folder: ${name ?: "unnamed"}")))
         // Choosing where backups are stored must not pre-arm a restore. Restore sources
