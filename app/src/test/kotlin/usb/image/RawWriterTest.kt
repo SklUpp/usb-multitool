@@ -2,9 +2,12 @@ package usb.image
 
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -191,6 +194,14 @@ class RawWriterTest {
             }
         }
         awaitFreshBudget()
+    }
+
+    private fun awaitFirstWrite(disk: RecordingDisk) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (disk.writeCount == 0L && System.nanoTime() < deadline) {
+            Thread.sleep(5)
+        }
+        assertTrue("writer did not commit the first chunk", disk.writeCount > 0L)
     }
 
     private fun awaitFreshBudget() {
@@ -1059,6 +1070,386 @@ class RawWriterTest {
         assertEquals(1, writeError.suppressed.size)
         assertTrue(writeError.suppressed[0].message!!.contains("close failed"))
         assertTrue(result.readback is ReadbackVerdict.Unverified)
+    }
+
+    @Test fun sourceReadsOverlapDiskWrite() {
+        val chunk = TransferPlan.MAX_CHUNK
+        val payload = ByteArray(chunk * 3) { (it and 0x7F).toByte() }
+        val secondRead = CountDownLatch(1)
+        var opens = 0
+        val source =
+            ImageSource.fromContent(
+                openRaw = {
+                    opens++
+                    LatchingStream(
+                        payload,
+                        readyAfterBytes = if (opens == 1) chunk + 1L else Long.MAX_VALUE,
+                        ready = secondRead,
+                    )
+                },
+                displayName = "pipeline.img",
+                size = payload.size.toLong(),
+            )
+        val disk =
+            object : RecordingDisk(
+                sectorCount = (payload.size / 512).toULong(),
+                sectorSize = 512,
+            ) {
+                private var first = true
+
+                override fun write(lba: ULong, source: ByteBuffer) {
+                    if (first) {
+                        first = false
+                        assertTrue(
+                            "source must read the next chunk while the disk writes",
+                            secondRead.await(2, TimeUnit.SECONDS),
+                        )
+                    }
+                    super.write(lba, source)
+                }
+            }
+        val result =
+            RawWriter.write(
+                source,
+                disk,
+                identity,
+                conf(disk),
+                overwrite = true,
+                range = wholeDisk(disk),
+            )
+        assertEquals(RawWriteStatus.Completed, result.state)
+        assertEquals(ReadbackVerdict.Verified, result.readback)
+    }
+
+    @Test fun diskReadbackOverlapsSourceRead() {
+        val chunk = TransferPlan.MAX_CHUNK
+        val payload = ByteArray(chunk * 2) { (it and 0x7F).toByte() }
+        val secondRead = CountDownLatch(1)
+        var opens = 0
+        val source =
+            ImageSource.fromContent(
+                openRaw = {
+                    opens++
+                    LatchingStream(
+                        payload,
+                        readyAfterBytes = if (opens == 2) chunk + 1L else Long.MAX_VALUE,
+                        ready = secondRead,
+                    )
+                },
+                displayName = "verify-pipeline.img",
+                size = payload.size.toLong(),
+            )
+        val disk =
+            object : RecordingDisk(
+                sectorCount = (payload.size / 512).toULong(),
+                sectorSize = 512,
+            ) {
+                private var first = true
+
+                override fun read(lba: ULong, destination: ByteBuffer) {
+                    if (first) {
+                        first = false
+                        assertTrue(
+                            "verify must read the next source chunk while the disk reads",
+                            secondRead.await(2, TimeUnit.SECONDS),
+                        )
+                    }
+                    super.read(lba, destination)
+                }
+            }
+        val result =
+            RawWriter.write(
+                source,
+                disk,
+                identity,
+                conf(disk),
+                overwrite = true,
+                range = wholeDisk(disk),
+            )
+        assertEquals(RawWriteStatus.Completed, result.state)
+        assertEquals(ReadbackVerdict.Verified, result.readback)
+    }
+
+    @Test fun blockedProducerCancellationClosesSourceWithoutHanging() {
+        awaitFreshBudget()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val active = AtomicBoolean(true)
+        val op = DiskOperation(name = "blocked-source", active = { active.get() })
+        val disk =
+            RecordingDisk(
+                sectorCount = ((TransferPlan.MAX_CHUNK + 512L) / 512L).toULong(),
+                sectorSize = 512,
+            )
+        val source =
+            ImageSource.fromContent(
+                openRaw = { BlockingStream(entered, release) },
+                displayName = "blocked.img",
+                size = TransferPlan.MAX_CHUNK + 512L,
+            )
+        var result: RawWriteResult? = null
+        var failure: Throwable? = null
+        val worker =
+            Thread {
+                try {
+                    result =
+                        RawWriter.write(
+                            source,
+                            disk,
+                            identity,
+                            conf(disk),
+                            overwrite = true,
+                            range =
+                                RawWriteRange(
+                                    0UL,
+                                    ((TransferPlan.MAX_CHUNK + 512L) / 512L).toULong(),
+                                ),
+                            operation = op,
+                        )
+                } catch (t: Throwable) {
+                    failure = t
+                }
+            }
+        worker.start()
+        assertTrue("producer did not start reading", entered.await(2, TimeUnit.SECONDS))
+        awaitFirstWrite(disk)
+        active.set(false)
+        worker.join(5_000)
+        assertFalse("writer hung on a blocked provider read", worker.isAlive)
+        failure?.let { throw it }
+        val written = checkNotNull(result)
+        assertEquals(RawWriteStatus.Partial, written.state)
+        assertTrue(written.failure is ImageCancelledException)
+        assertTrue("the first chunk must be written before the source blocks", disk.writeCount > 0L)
+        awaitFreshBudget()
+    }
+
+    @Test fun blockingProviderCloseDoesNotHoldCancellationAndRetainsAdmission() {
+        awaitFreshBudget()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val closeGate = CountDownLatch(1)
+        val active = AtomicBoolean(true)
+        val op = DiskOperation(name = "blocking-close", active = { active.get() })
+        val disk =
+            RecordingDisk(
+                sectorCount = ((TransferPlan.MAX_CHUNK + 512L) / 512L).toULong(),
+                sectorSize = 512,
+            )
+        val source =
+            ImageSource.fromContent(
+                openRaw = { BlockingStream(entered, release, closeGate) },
+                displayName = "blocking-close.img",
+                size = TransferPlan.MAX_CHUNK + 512L,
+            )
+        var result: RawWriteResult? = null
+        var failure: Throwable? = null
+        val worker =
+            Thread {
+                try {
+                    result =
+                        RawWriter.write(
+                            source,
+                            disk,
+                            identity,
+                            conf(disk),
+                            overwrite = true,
+                            range =
+                                RawWriteRange(
+                                    0UL,
+                                    ((TransferPlan.MAX_CHUNK + 512L) / 512L).toULong(),
+                                ),
+                            operation = op,
+                        )
+                } catch (t: Throwable) {
+                    failure = t
+                }
+            }
+        worker.start()
+        assertTrue("producer did not start reading", entered.await(2, TimeUnit.SECONDS))
+        awaitFirstWrite(disk)
+        active.set(false)
+        worker.join(5_000)
+        assertFalse("writer waited for a provider close() that never returned", worker.isAlive)
+        failure?.let { throw it }
+        val written = checkNotNull(result)
+        assertEquals(RawWriteStatus.Partial, written.state)
+        assertTrue(written.failure is ImageCancelledException)
+        assertTrue("the first chunk must be written before the source blocks", disk.writeCount > 0L)
+        assertTrue(
+            "the bounded closer must keep the admission while close is stuck",
+            MeasurementHandle.availableAdmissions() < 4,
+        )
+        closeGate.countDown()
+        awaitFreshBudget()
+    }
+
+    @Test fun normalCompletionCloseTimeoutDowngradesCompletedToPartial() {
+        awaitFreshBudget()
+        val closeGate = CountDownLatch(1)
+        val disk = RecordingDisk(sectorCount = 1UL, sectorSize = 512)
+        val source =
+            ImageSource.fromContent(
+                openRaw = { CloseBlockingStream(ByteArray(512), closeGate) },
+                displayName = "slow-close.img",
+                size = 512,
+            )
+        val started = System.nanoTime()
+        val result =
+            RawWriter.write(
+                source,
+                disk,
+                identity,
+                conf(disk),
+                overwrite = true,
+                range = RawWriteRange(0UL, 1UL),
+                verifyReadback = false,
+            )
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+        assertTrue("normal close must be bounded, took ${elapsedMs}ms", elapsedMs < 5_000)
+        assertEquals(RawWriteStatus.Partial, result.state)
+        val failure = result.failure
+        assertTrue(failure is java.io.IOException)
+        assertTrue(failure?.message.orEmpty().contains("close timed out"))
+        assertTrue(
+            "the closer must retain the admission while provider close is stuck",
+            MeasurementHandle.availableAdmissions() < 4,
+        )
+        closeGate.countDown()
+        awaitFreshBudget()
+    }
+
+    @Test fun interruptedWriterReturnsPartialInsteadOfCompleted() {
+        awaitFreshBudget()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val op = DiskOperation("interrupted-source")
+        val disk =
+            RecordingDisk(
+                sectorCount = ((TransferPlan.MAX_CHUNK + 512L) / 512L).toULong(),
+                sectorSize = 512,
+            )
+        val source =
+            ImageSource.fromContent(
+                openRaw = { BlockingStream(entered, release) },
+                displayName = "interrupted.img",
+                size = TransferPlan.MAX_CHUNK + 512L,
+            )
+        var result: RawWriteResult? = null
+        var failure: Throwable? = null
+        val worker =
+            Thread {
+                try {
+                    result =
+                        RawWriter.write(
+                            source,
+                            disk,
+                            identity,
+                            conf(disk),
+                            overwrite = true,
+                            range =
+                                RawWriteRange(
+                                    0UL,
+                                    ((TransferPlan.MAX_CHUNK + 512L) / 512L).toULong(),
+                                ),
+                            operation = op,
+                        )
+                } catch (t: Throwable) {
+                    failure = t
+                }
+            }
+        worker.start()
+        assertTrue("producer did not start reading", entered.await(2, TimeUnit.SECONDS))
+        awaitFirstWrite(disk)
+        worker.interrupt()
+        worker.join(5_000)
+        assertFalse("writer hung on an interrupted empty queue", worker.isAlive)
+        failure?.let { throw it }
+        val written = checkNotNull(result)
+        assertEquals(RawWriteStatus.Partial, written.state)
+        assertTrue(written.failure is InterruptedException)
+        assertTrue("the first chunk must be written before the source blocks", disk.writeCount > 0L)
+        awaitFreshBudget()
+    }
+
+    private class CloseBlockingStream(
+        private val data: ByteArray,
+        private val closeGate: CountDownLatch,
+    ) : java.io.InputStream() {
+        private var position = 0
+
+        override fun read(): Int {
+            if (position >= data.size) return -1
+            return data[position++].toInt() and 0xFF
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (position >= data.size) return -1
+            val n = minOf(length, data.size - position)
+            System.arraycopy(data, position, buffer, offset, n)
+            position += n
+            return n
+        }
+
+        override fun close() {
+            closeGate.await()
+        }
+    }
+
+    private class BlockingStream(
+        private val entered: CountDownLatch,
+        private val release: CountDownLatch,
+        private val closeGate: CountDownLatch? = null,
+    ) : java.io.InputStream() {
+        private var remaining = TransferPlan.MAX_CHUNK
+
+        override fun read(): Int = read(ByteArray(1), 0, 1)
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (remaining > 0) {
+                val n = minOf(length, remaining)
+                buffer.fill(0, offset, offset + n)
+                remaining -= n
+                return n
+            }
+            // One full chunk was written; the producer is now blocked in the provider.
+            entered.countDown()
+            release.await()
+            return -1
+        }
+
+        override fun close() {
+            release.countDown()
+            closeGate?.await()
+        }
+    }
+
+    private class LatchingStream(
+        private val data: ByteArray,
+        private val readyAfterBytes: Long,
+        private val ready: CountDownLatch,
+    ) : java.io.InputStream() {
+        private var position = 0
+
+        private fun noteRead(count: Int) {
+            position += count
+            if (position >= readyAfterBytes) ready.countDown()
+        }
+
+        override fun read(): Int {
+            if (position >= data.size) return -1
+            noteRead(1)
+            return data[position - 1].toInt() and 0xFF
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (position >= data.size) return -1
+            if (length == 0) return 0
+            val n = minOf(length, data.size - position)
+            System.arraycopy(data, position, buffer, offset, n)
+            noteRead(n)
+            return n
+        }
     }
 
     private class ClosingStream(

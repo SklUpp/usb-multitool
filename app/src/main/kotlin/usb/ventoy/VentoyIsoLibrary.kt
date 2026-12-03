@@ -42,6 +42,7 @@ data class ImageImportOutcome(
 object VentoyIsoLibrary {
     /** Default destination: the conventional Ventoy image folder. */
     const val ISO_DIR = "/ISO"
+    private const val SHA256_CHUNK_BYTES = 1024 * 1024
 
     /**
      * A picked DISPLAY_NAME is provider-controlled; accept only a plain child name.
@@ -269,6 +270,39 @@ object VentoyIsoLibrary {
             cleanupErrors.forEach(failure::addSuppressed)
             throw failure
         }
+    }
+
+    /**
+     * Stream [path] from [volume] through SHA-256 without loading the whole image.
+     * Cancellation is observed before each chunk and after the final read; progress
+     * receives (bytesHashed, totalBytes). Missing paths and short reads throw.
+     */
+    fun computeSha256(
+        volume: UsbFsVolume,
+        path: String,
+        isCancelled: () -> Boolean = { false },
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): String {
+        val entry = volume.statOrNull(path)
+            ?: throw IOException("$path does not exist")
+        if (entry.isDirectory) throw IOException("$path is a directory, not a file")
+        val total = entry.size
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var offset = 0L
+        onProgress(0L, total)
+        while (offset < total) {
+            if (isCancelled()) throw CancellationException("SHA-256 cancelled at byte $offset")
+            val length = minOf(SHA256_CHUNK_BYTES.toLong(), total - offset).toInt()
+            val bytes = volume.read(path, offset, length)
+            if (bytes.isEmpty() || bytes.size > length) {
+                throw IOException("short read from $path at byte $offset")
+            }
+            digest.update(bytes)
+            offset += bytes.size
+            onProgress(offset, total)
+        }
+        if (isCancelled()) throw CancellationException("SHA-256 cancelled after $offset bytes")
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     internal fun normalizeDirectory(directory: String): String {

@@ -299,6 +299,54 @@ class VentoyImageLibraryTest {
             VentoyIsoLibrary.requireImportName("")
         }
     }
+
+    @Test
+    fun sha256HashesExactFileBytes() {
+        val volume = InMemoryUsbVolume(mapOf("/ISO/a.bin" to "abc".toByteArray()))
+        val progress = mutableListOf<Pair<Long, Long>>()
+        val hash =
+            VentoyIsoLibrary.computeSha256(
+                volume,
+                "/ISO/a.bin",
+                onProgress = { done, total -> progress.add(done to total) },
+            )
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hash)
+        assertEquals(0L to 3L, progress.first())
+        assertEquals(3L to 3L, progress.last())
+    }
+
+    @Test
+    fun sha256MatchesDigestAcrossChunkBoundaries() {
+        val payload = ByteArray(1024 * 1024 + 3) { (it * 31).toByte() }
+        val volume = InMemoryUsbVolume(mapOf("/ISO/big.bin" to payload))
+        val expected =
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(payload)
+                .joinToString("") { "%02x".format(it) }
+        var last = 0L to 0L
+        val hash =
+            VentoyIsoLibrary.computeSha256(
+                volume,
+                "/ISO/big.bin",
+                onProgress = { done, total -> last = done to total },
+            )
+        assertEquals(expected, hash)
+        assertEquals(payload.size.toLong() to payload.size.toLong(), last)
+    }
+
+    @Test
+    fun sha256CancelsAndRejectsMissingOrDirectoryPaths() {
+        val volume = InMemoryUsbVolume(mapOf("/ISO/a.bin" to byteArrayOf(1, 2)))
+        assertThrows(CancellationException::class.java) {
+            VentoyIsoLibrary.computeSha256(volume, "/ISO/a.bin", isCancelled = { true })
+        }
+        assertThrows(IOException::class.java) {
+            VentoyIsoLibrary.computeSha256(volume, "/ISO/missing.bin")
+        }
+        assertThrows(IOException::class.java) {
+            VentoyIsoLibrary.computeSha256(volume, "/ISO")
+        }
+    }
 }
 
 private class FailSyncVolume(

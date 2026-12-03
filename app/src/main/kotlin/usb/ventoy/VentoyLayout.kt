@@ -1524,6 +1524,99 @@ object WindowsSetup {
         return MiniJson.stringify(root)
     }
 
+    /**
+     * Bind [backendPath] to [isoPath] in the Ventoy persistence plugin section.
+     * Every unrelated top-level key and `control` entry is preserved verbatim.
+     * Existing entries for the same (image, backend) pair are collapsed into one
+     * updated entry so repeated calls cannot grow duplicates.
+     */
+    fun applyPersistence(
+        existingJson: String,
+        isoPath: String,
+        backendPath: String,
+        autosel: Int = 1,
+    ): String {
+        require(autosel >= 0) { "autosel must not be negative" }
+        val image = normalizeImagePath(isoPath)
+        val backend = normalizePersistenceBackend(backendPath)
+        val root = parseRootOrThrow(existingJson)
+        val raw = root["persistence"]
+        if (root.containsKey("persistence") && raw !is List<*>) {
+            throw IllegalStateException(
+                "\"persistence\" is not a JSON array; refusing to overwrite it",
+            )
+        }
+        val entries: MutableList<Any?> = ((raw as? List<*>)?.toMutableList()) ?: mutableListOf()
+        val kept = ArrayList<Any?>()
+        var merged: MutableMap<String, Any?>? = null
+        val mergedBackends = ArrayList<String>()
+        for (entry in entries) {
+            val map = entry as? Map<*, *>
+            if (map == null) {
+                kept.add(entry)
+                continue
+            }
+            val storedImage = map["image"]?.toString()
+            val sameImage =
+                storedImage != null &&
+                    runCatching { normalizeImagePath(storedImage) }
+                        .getOrNull()
+                        ?.equals(image, ignoreCase = true) == true
+            if (!sameImage) {
+                kept.add(entry)
+                continue
+            }
+            for (stored in persistenceBackends(map["backend"])) {
+                if (mergedBackends.none { it.equals(stored, ignoreCase = true) }) {
+                    mergedBackends.add(stored)
+                }
+            }
+            if (merged == null) {
+                val updated = linkedMapOf<String, Any?>()
+                for ((key, value) in map) updated[key.toString()] = value
+                merged = updated
+                kept.add(updated)
+            }
+            // Additional entries for the same image are folded into the first one so
+            // their unique backends are not lost and no duplicate image entry remains.
+        }
+        val target =
+            merged
+                ?: linkedMapOf<String, Any?>("image" to image).also { kept.add(it) }
+        if (mergedBackends.none { it.equals(backend, ignoreCase = true) }) {
+            mergedBackends.add(backend)
+        }
+        require(autosel <= mergedBackends.size) {
+            "autosel $autosel exceeds ${mergedBackends.size} persistence backend(s)"
+        }
+        target["image"] = image
+        target["backend"] = mergedBackends
+        target["autosel"] = autosel
+        root["persistence"] = kept
+        return MiniJson.stringify(root)
+    }
+
+    private fun persistenceBackends(raw: Any?): List<String> =
+        when (raw) {
+            is String -> listOf(raw)
+            is List<*> -> raw.mapNotNull { value ->
+                value?.toString()?.takeIf { it.isNotBlank() }
+            }
+            else -> emptyList()
+        }
+
+    private fun normalizePersistenceBackend(path: String): String {
+        val slashed = path.trim().replace('\\', '/')
+        require(slashed.startsWith("/")) { "persistence path must be absolute: $path" }
+        val segments = slashed.split('/').filter { it.isNotEmpty() }
+        require(segments.isNotEmpty()) { "persistence path is empty" }
+        require(segments.none { it == "." || it == ".." }) {
+            "persistence path must not contain . or .. segments: $path"
+        }
+        require(slashed.none { it == '\u0000' }) { "persistence path contains NUL" }
+        return "/" + segments.joinToString("/")
+    }
+
     /** Remove only the entry linking [imagePath] to [templatePath]; other templates stay. */
     fun removeLinkForTemplate(
         existingJson: String?,

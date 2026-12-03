@@ -2,6 +2,11 @@ package usb.image
 
 import java.io.EOFException
 import java.nio.ByteBuffer
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import usb.device.BlockDevice
 import usb.device.TransferPlan
@@ -207,55 +212,22 @@ object RawWriter {
         val stream = input ?: openSource(source, admission)
         val writeStarted = System.nanoTime()
         val result =
-            try {
-                streamToRange(
-                    source = source,
-                    input = stream,
-                    disk = disk,
-                    range = range,
-                    capacity = capacity,
-                    sectorSize = sectorSize,
-                    chunkBytes = chunkBytes,
-                    known = known,
-                    digest = writeDigest,
-                    verifyReadback = verifyReadback,
-                    operation = operation,
-                )
-            } catch (primary: Throwable) {
-                // No committed result exists; keep the original failure and only note close.
-                try {
-                    stream.close()
-                } catch (closeFailure: Throwable) {
-                    primary.addSuppressed(closeFailure)
-                }
-                throw primary
-            }
-
-        val closeFailure =
-            try {
-                stream.close()
-                null
-            } catch (e: Throwable) {
-                e
-            }
-        if (closeFailure == null) {
-            return finishWithDigest(result, writeDigest, expectedSha256, operation)
-                .withAverageSpeed(writeStarted)
-        }
-
-        val primaryFailure = result.failure
-        if (primaryFailure != null) {
-            primaryFailure.addSuppressed(closeFailure)
-        }
-        val failure = primaryFailure ?: closeFailure
-        operation.state = OperationState.Partial
-        operation.failureCause = failure
-        return finishWithDigest(
-            result.copy(state = RawWriteStatus.Partial, failure = failure),
-            writeDigest,
-            expectedSha256,
-            operation,
-        ).withAverageSpeed(writeStarted)
+            streamToRange(
+                source = source,
+                input = stream,
+                disk = disk,
+                range = range,
+                capacity = capacity,
+                sectorSize = sectorSize,
+                chunkBytes = chunkBytes,
+                known = known,
+                digest = writeDigest,
+                verifyReadback = verifyReadback,
+                operation = operation,
+                admission = admission,
+            )
+        return finishWithDigest(result, writeDigest, expectedSha256, operation)
+            .withAverageSpeed(writeStarted)
     }
 
     /**
@@ -340,7 +312,11 @@ object RawWriter {
         digest: java.security.MessageDigest? = null,
         verifyReadback: Boolean,
         operation: DiskOperation,
+        admission: WriteAdmission,
     ): RawWriteResult {
+        val streamClose = CloseOnce { input.close() }
+        var chunks: SourceReader? = null
+        try {
         // A provider's SIZE hint is untrusted; preflight already measured the decoded bytes.
         val expected = known
         if (expected != null && (expected < 0L || expected.toULong() > capacity)) {
@@ -349,7 +325,6 @@ object RawWriter {
         // beginPhase resets counters then publishes Write under one lock.
         operation.beginPhase(DiskOperationPhase.Write, expected ?: -1L)
 
-        val chunk = ByteArray(chunkBytes)
         var local = 0UL
         var total = 0L
         var stop: Throwable? = null
@@ -357,7 +332,23 @@ object RawWriter {
         var attemptedBlocks = 0UL
         var attemptedDecoded = 0L
         var attemptedWriteFailed = false
-        try {
+        // Decode into pooled buffers on a bounded producer while this thread writes.
+        val reader =
+            startSourcePipeline(
+                input = input,
+                limitBytes = capacity.toLong(),
+                chunkBytes = chunkBytes,
+                probeExtra = true,
+                operation = operation,
+                checkActive = true,
+                threadName = "raw-write-source",
+                isCancelled = { !operation.isActive() },
+                operationActive = { operation.isActive() },
+                admission = admission.take(),
+                closeInput = streamClose::close,
+            )
+        chunks = reader
+        fun runBody(chunks: SourceReader): RawWriteResult {
             while (true) {
                 if (!operation.isActive()) {
                     stop = ImageCancelledException("raw write cancelled after $total bytes")
@@ -368,7 +359,7 @@ object RawWriter {
                     // A source larger than its confirmed size must not spill into the
                     // sector-rounded remainder of the selected range.
                     val extra = try {
-                        readFully(input, ByteArray(1), 1)
+                        chunks.readOneByte()
                     } catch (e: Exception) {
                         stop = e
                         break
@@ -384,7 +375,7 @@ object RawWriter {
                 if (remaining == 0UL) {
                     // The range is full. Any further source byte is refused, never written.
                     val extra = try {
-                        input.read(ByteArray(1))
+                        chunks.readOneByte()
                     } catch (e: Exception) {
                         stop = e
                         break
@@ -399,61 +390,89 @@ object RawWriter {
                 // Never read past the range end. If the source yields more than its
                 // confirmed length, write only the confirmed prefix and fail afterwards.
                 val readLimit = minOf(chunkBytes.toULong(), remaining).toInt()
-                val n = try {
-                    readFully(input, chunk, readLimit)
+                val piece = try {
+                    chunks.take()
                 } catch (e: Exception) {
                     stop = e
                     break
                 }
-                if (n <= 0) break
-                val allowed =
-                    if (expected == null) n
-                    else minOf(n.toLong(), expected - total).toInt()
-                if (allowed < n) {
-                    stop = ImageTooLargeException(
-                        "source exceeds confirmed size $expected at byte ${total + n}",
-                    )
-                }
-                digest?.update(chunk, 0, allowed)
-                val padded =
-                    if (allowed % sectorSize == 0) {
-                        allowed
-                    } else {
-                        // Pad the final partial sector with zeros, inside the range only.
-                        val pad = ((allowed + sectorSize - 1) / sectorSize) * sectorSize
-                        check(pad.toULong() <= remaining) {
-                            "padded final sector exceeds the selected range"
-                        }
-                        chunk.fill(0, allowed, pad)
-                        pad
-                    }
-                operation.mutationAttempted = true
                 try {
-                    disk.write(range.startLba + local, ByteBuffer.wrap(chunk, 0, padded))
-                } catch (e: Exception) {
-                    // The transport may have transferred part or all of this request before
-                    // failing; the whole attempted range is potentially modified.
-                    stop = e
-                    attemptedLocal = local
-                    attemptedBlocks = (padded / sectorSize).toULong()
-                    attemptedDecoded = allowed.toLong()
-                    attemptedWriteFailed = true
-                    break
+                    if (piece.cancelled) {
+                        stop = ImageCancelledException("raw write cancelled after $total bytes")
+                        break
+                    }
+                    if (piece.end) {
+                        // The producer may stop at the same moment the operation is
+                        // cancelled; never report that race as a clean EOF.
+                        if (!operation.isActive()) {
+                            stop = ImageCancelledException(
+                                "raw write cancelled after $total bytes",
+                            )
+                        }
+                        break
+                    }
+                    val n = piece.length
+                    if (n <= 0) break
+                    check(n <= readLimit) {
+                        "source chunk $n exceeds requested $readLimit"
+                    }
+                    val chunk = piece.bytes
+                        ?: throw IllegalStateException("source chunk has no buffer")
+                    val allowed =
+                        if (expected == null) n
+                        else minOf(n.toLong(), expected - total).toInt()
+                    if (allowed < n) {
+                        stop = ImageTooLargeException(
+                            "source exceeds confirmed size $expected at byte ${total + n}",
+                        )
+                    }
+                    digest?.update(chunk, 0, allowed)
+                    val padded =
+                        if (allowed % sectorSize == 0) {
+                            allowed
+                        } else {
+                            // Pad the final partial sector with zeros, inside the range only.
+                            val pad = ((allowed + sectorSize - 1) / sectorSize) * sectorSize
+                            check(pad.toULong() <= remaining) {
+                                "padded final sector exceeds the selected range"
+                            }
+                            chunk.fill(0, allowed, pad)
+                            pad
+                        }
+                    operation.mutationAttempted = true
+                    try {
+                        disk.write(
+                            range.startLba + local,
+                            ByteBuffer.wrap(chunk, 0, padded),
+                        )
+                    } catch (e: Exception) {
+                        // The transport may have transferred part or all of this request
+                        // before failing; the whole attempted range may be modified.
+                        stop = e
+                        attemptedLocal = local
+                        attemptedBlocks = (padded / sectorSize).toULong()
+                        attemptedDecoded = allowed.toLong()
+                        attemptedWriteFailed = true
+                        break
+                    }
+                    local += (padded / sectorSize).toULong()
+                    total += allowed
+                    operation.report(total)
+                    if (stop != null || n < readLimit) break
+                } finally {
+                    chunks.recycle(piece)
                 }
-                local += (padded / sectorSize).toULong()
-                total += allowed
-                operation.report(total)
-                if (stop != null || n < readLimit) break
             }
 
             if (expected != null && stop == null && total in 1L until expected) {
                 stop = EOFException("Premature EOF: wrote $total of $expected bytes")
             }
             if (!operation.mutationAttempted && total == 0L) {
-                if (stop != null) {
-                    if (stop is CancellationException) throw stop
-                    operation.state = OperationState.Failed(stop)
-                    throw stop
+                val failure = stop
+                if (failure != null) {
+                    if (failure is CancellationException) throw failure
+                    operation.state = OperationState.Failed(failure)
+                    throw failure
                 }
                 val ex = IllegalArgumentException("image is empty")
                 operation.state = OperationState.Failed(ex)
@@ -591,9 +610,36 @@ object RawWriter {
                 readback = verdict,
                 state = RawWriteStatus.Completed,
             )
+        }
+        val result = runBody(reader)
+        val aborted =
+            stop != null || !operation.isActive() ||
+                Thread.currentThread().isInterrupted
+        return applyCloseFailure(operation, result, reader.close(aborted))
+        } catch (primary: Throwable) {
+            val closeFailure =
+                chunks?.close(aborted = true) ?: streamClose.close()
+            closeFailure?.let(primary::addSuppressed)
+            throw primary
         } finally {
             operation.phase = null
         }
+    }
+
+    private fun applyCloseFailure(
+        operation: DiskOperation,
+        result: RawWriteResult,
+        closeFailure: Throwable?,
+    ): RawWriteResult {
+        if (closeFailure == null) return result
+        val primary = result.failure
+        if (primary != null) {
+            primary.addSuppressed(closeFailure)
+            return result
+        }
+        operation.state = OperationState.Partial
+        operation.failureCause = closeFailure
+        return result.copy(state = RawWriteStatus.Partial, failure = closeFailure)
     }
 
     /**
@@ -630,16 +676,30 @@ object RawWriter {
                         "readback skipped: too many provider streams are still closing",
                     ),
                 )
-        val verifyHandle = MeasurementHandle(verifyAdmission)
         val input =
             try {
                 source.open()
             } catch (failure: Throwable) {
-                verifyHandle.abandon()
+                verifyAdmission.release()
                 throw failure
             }
-        verifyHandle.attach(input)
         var readbackFailure: Throwable? = null
+        // The source is decoded on a bounded producer while this thread reads the disk,
+        // compares, and advances progress.
+        val chunks =
+            startSourcePipeline(
+                input = input,
+                limitBytes = totalDecoded,
+                chunkBytes = chunkBytes,
+                probeExtra = requireSourceExhausted,
+                operation = operation,
+                checkActive = checkActive,
+                threadName = "raw-verify-source",
+                isCancelled = { checkActive && !operation.isActive() },
+                operationActive = { operation.isActive() },
+                admission = verifyAdmission,
+                closeInput = { runCatching { input.close() }.exceptionOrNull() },
+            )
         try {
             var offset = 0L
             while (offset < expectedDiskBytes) {
@@ -648,60 +708,86 @@ object RawWriter {
                 }
                 val want = minOf(chunkBytes.toLong(), expectedDiskBytes - offset).toInt()
                 check(want % sectorSize == 0) { "readback chunk is not sector aligned" }
-                val fromSource =
+                val piece =
                     if (offset < totalDecoded) {
-                        val need = minOf(want.toLong(), totalDecoded - offset).toInt()
-                        val n = readFully(input, srcChunk, need)
-                        if (n < need) {
+                        chunks.take()
+                    } else {
+                        null
+                    }
+                try {
+                    val source: ByteArray
+                    if (piece != null) {
+                        if (piece.cancelled) {
+                            throw ImageCancelledException("readback cancelled at byte $offset")
+                        }
+                        if (piece.end) {
+                            if (checkActive && !operation.isActive()) {
+                                throw ImageCancelledException(
+                                    "readback cancelled at byte $offset",
+                                )
+                            }
+                            val need = minOf(want.toLong(), totalDecoded - offset).toInt()
                             throw ImageVerifyException(
-                                "readback source short at byte ${offset + n}: got $n of $need",
+                                "readback source short at byte ${offset}: got 0 of $need",
                             )
                         }
-                        if (need < want) srcChunk.fill(0, need, want)
-                        want
+                        val need = minOf(want.toLong(), totalDecoded - offset).toInt()
+                        if (piece.length < need) {
+                            throw ImageVerifyException(
+                                "readback source short at byte ${offset + piece.length}: " +
+                                    "got ${piece.length} of $need",
+                            )
+                        }
+                        source = piece.bytes
+                            ?: throw IllegalStateException("source chunk has no buffer")
+                        if (need < want) source.fill(0, need, want)
                     } else {
                         // Past the decoded payload the disk must still hold the zero pad.
                         srcChunk.fill(0, 0, want)
-                        want
+                        source = srcChunk
                     }
-                val lba = startLba + (offset / sectorSize).toULong()
-                disk.read(lba, ByteBuffer.wrap(diskChunk, 0, fromSource))
-                var inChunk = 0
-                while (inChunk < fromSource) {
-                    val sectorLen = minOf(sectorSize, fromSource - inChunk)
-                    var differs = false
-                    for (i in 0 until sectorLen) {
-                        if (srcChunk[inChunk + i] != diskChunk[inChunk + i]) {
-                            differs = true
-                            break
+                    val lba = startLba + (offset / sectorSize).toULong()
+                    disk.read(lba, ByteBuffer.wrap(diskChunk, 0, want))
+                    var inChunk = 0
+                    while (inChunk < want) {
+                        val sectorLen = minOf(sectorSize, want - inChunk)
+                        var differs = false
+                        for (i in 0 until sectorLen) {
+                            if (source[inChunk + i] != diskChunk[inChunk + i]) {
+                                differs = true
+                                break
+                            }
                         }
-                    }
-                    if (differs) {
-                        mismatched++
-                        if (firstMismatchLba == null) {
-                            firstMismatchLba = lba + (inChunk / sectorSize).toULong()
+                        if (differs) {
+                            mismatched++
+                            if (firstMismatchLba == null) {
+                                firstMismatchLba = lba + (inChunk / sectorSize).toULong()
+                            }
                         }
+                        inChunk += sectorLen
                     }
-                    inChunk += sectorLen
+                    offset += want
+                    operation.report(offset)
+                } finally {
+                    if (piece != null) chunks.recycle(piece)
                 }
-                offset += fromSource
-                operation.report(offset)
             }
-            if (requireSourceExhausted) {
-                val extra = input.read(ByteArray(1))
-                if (extra > 0) {
-                    throw ImageVerifyException(
-                        "source contains bytes beyond the written range",
-                    )
-                }
+            if (requireSourceExhausted && chunks.readOneByte() > 0) {
+                throw ImageVerifyException(
+                    "source contains bytes beyond the written range",
+                )
             }
         } catch (failure: Throwable) {
             readbackFailure = failure
             throw failure
         } finally {
-            try {
-                verifyHandle.releaseOrThrow(input)
-            } catch (closeFailure: Throwable) {
+            val closeFailure =
+                chunks.close(
+                    aborted =
+                        !operation.isActive() ||
+                            Thread.currentThread().isInterrupted,
+                )
+            if (closeFailure != null) {
                 val primary = readbackFailure
                 if (primary != null) {
                     primary.addSuppressed(closeFailure)
@@ -716,8 +802,326 @@ object RawWriter {
         )
     }
 
-    private fun readFully(input: CountedInputStream, buffer: ByteArray): Int =
-        readFully(input, buffer, buffer.size)
+    /**
+     * Starts a bounded producer that decodes [input] into pooled 64 KiB buffers while the
+     * caller consumes them (write pass) or compares them with disk reads (verify pass).
+     * The producer never reads past [limitBytes]; with [probeExtra] it performs one extra
+     * byte probe at the limit so the caller can refuse an oversized source. Cancellation
+     * still flows through [operation] on both sides.
+     */
+    private fun startSourcePipeline(
+        input: CountedInputStream,
+        limitBytes: Long,
+        chunkBytes: Int,
+        probeExtra: Boolean,
+        operation: DiskOperation,
+        checkActive: Boolean,
+        threadName: String,
+        isCancelled: () -> Boolean,
+        operationActive: () -> Boolean,
+        admission: CloseAdmission,
+        closeInput: () -> Throwable?,
+    ): SourceReader {
+        val pool = ChunkPool(chunkBytes)
+        val queue = ArrayBlockingQueue<SourceChunk>(SOURCE_QUEUE_DEPTH)
+        val stop = AtomicBoolean(false)
+        val producer =
+            Thread({
+                produceSource(
+                    input = input,
+                    limitBytes = limitBytes,
+                    chunkBytes = chunkBytes,
+                    probeExtra = probeExtra,
+                    operation = operation,
+                    checkActive = checkActive,
+                    pool = pool,
+                    queue = queue,
+                    stop = stop,
+                )
+            }, threadName)
+        producer.isDaemon = true
+        producer.start()
+        return SourceReader(
+            queue,
+            pool,
+            stop,
+            producer,
+            isCancelled,
+            operationActive,
+            admission,
+            closeInput,
+        )
+    }
+
+    private fun produceSource(
+        input: CountedInputStream,
+        limitBytes: Long,
+        chunkBytes: Int,
+        probeExtra: Boolean,
+        operation: DiskOperation,
+        checkActive: Boolean,
+        pool: ChunkPool,
+        queue: ArrayBlockingQueue<SourceChunk>,
+        stop: AtomicBoolean,
+    ) {
+        fun enqueue(chunk: SourceChunk): Boolean {
+            while (!stop.get()) {
+                try {
+                    if (queue.offer(chunk, 12, TimeUnit.MILLISECONDS)) return true
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return false
+                }
+            }
+            return false
+        }
+        try {
+            var produced = 0L
+            val one = ByteArray(1)
+            while (!stop.get()) {
+                if (checkActive && !operation.isActive()) {
+                    enqueue(SourceChunk(cancelled = true))
+                    return
+                }
+                val remaining = limitBytes - produced
+                if (remaining <= 0L) {
+                    if (!probeExtra) {
+                        enqueue(SourceChunk(end = true))
+                        return
+                    }
+                    val extra =
+                        try {
+                            input.read(one)
+                        } catch (failure: Throwable) {
+                            enqueue(SourceChunk(failure = failure))
+                            return
+                        }
+                    enqueue(
+                        if (extra > 0) {
+                            SourceChunk(overflow = true)
+                        } else {
+                            SourceChunk(end = true)
+                        },
+                    )
+                    return
+                }
+                val want = minOf(chunkBytes.toLong(), remaining).toInt()
+                val buffer = pool.borrow()
+                val n =
+                    try {
+                        readFully(input, buffer, want)
+                    } catch (failure: Throwable) {
+                        pool.recycle(buffer)
+                        enqueue(SourceChunk(failure = failure))
+                        return
+                    }
+                if (n <= 0) {
+                    pool.recycle(buffer)
+                    enqueue(SourceChunk(end = true))
+                    return
+                }
+                if (!enqueue(SourceChunk(bytes = buffer, length = n))) {
+                    pool.recycle(buffer)
+                    return
+                }
+                produced += n
+                if (n < want) {
+                    enqueue(SourceChunk(end = true))
+                    return
+                }
+            }
+            enqueue(SourceChunk(end = true))
+        } catch (failure: Throwable) {
+            enqueue(SourceChunk(failure = failure))
+        }
+    }
+
+    private class ChunkPool(private val chunkBytes: Int) {
+        private val free = ConcurrentLinkedQueue<ByteArray>()
+
+        fun borrow(): ByteArray = free.poll() ?: ByteArray(chunkBytes)
+
+        fun recycle(buffer: ByteArray) {
+            free.offer(buffer)
+        }
+    }
+
+    /**
+     * Closes exactly once and remembers the failure. The pipeline closes early to
+     * unblock a producer stuck in `read()`; the caller closes again without touching
+     * the underlying stream and gets the same failure for normal Partial handling.
+     */
+    private class CloseOnce(private val close: () -> Unit) {
+        private val closed = AtomicBoolean(false)
+
+        @Volatile
+        private var failure: Throwable? = null
+
+        fun close(): Throwable? {
+            if (closed.compareAndSet(false, true)) {
+                try {
+                    close()
+                } catch (error: Throwable) {
+                    failure = error
+                }
+            }
+            return failure
+        }
+    }
+
+    private class SourceChunk(
+        val bytes: ByteArray? = null,
+        val length: Int = 0,
+        val end: Boolean = false,
+        val overflow: Boolean = false,
+        val cancelled: Boolean = false,
+        val failure: Throwable? = null,
+    )
+
+    /**
+     * Consumer side of [startSourcePipeline]: a terminal [SourceChunk] ends the stream,
+     * [SourceChunk.overflow] proves one byte exists past the read limit, and a producer
+     * failure is rethrown on the consuming thread.
+     */
+    private class SourceReader(
+        private val queue: ArrayBlockingQueue<SourceChunk>,
+        private val pool: ChunkPool,
+        private val stop: AtomicBoolean,
+        private val producer: Thread,
+        private val isCancelled: () -> Boolean,
+        private val operationActive: () -> Boolean,
+        private val admission: CloseAdmission,
+        private val closeInput: () -> Throwable?,
+    ) {
+        private val closed = AtomicBoolean(false)
+
+        @Volatile
+        private var closeFailure: Throwable? = null
+
+        fun take(): SourceChunk {
+            while (true) {
+                if (isCancelled()) {
+                    throw ImageCancelledException("raw source read cancelled")
+                }
+                if (stop.get()) throw ImageCancelledException("raw source pipeline closed")
+                val chunk =
+                    try {
+                        queue.poll(SOURCE_POLL_MILLIS, TimeUnit.MILLISECONDS)
+                    } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw InterruptedException("raw source read interrupted")
+                    } ?: continue
+                chunk.failure?.let { throw it }
+                return chunk
+            }
+        }
+
+        fun recycle(chunk: SourceChunk) {
+            chunk.bytes?.let(pool::recycle)
+        }
+
+        /** Mirrors a one-byte read at a boundary: 1 means the source has more bytes. */
+        fun readOneByte(): Int {
+            val chunk = take()
+            if (chunk.cancelled) throw ImageCancelledException("raw source read cancelled")
+            if (chunk.end) return 0
+            if (chunk.overflow) return 1
+            val hasByte = chunk.length > 0
+            recycle(chunk)
+            return if (hasByte) 1 else 0
+        }
+
+        /**
+         * Unblock a producer stuck inside the provider: cancel, interrupt, then hand the
+         * close and join to the bounded closer so a broken provider cannot stall cleanup.
+         * The admission stays reserved until that worker finishes. Normal completion
+         * closes on this thread and returns any close failure.
+         */
+        fun close(aborted: Boolean): Throwable? {
+            if (!closed.compareAndSet(false, true)) return closeFailure
+            // Always close off-thread: a provider close() or producer join may hang.
+            // The admission stays with the closer until it finishes.
+            val closer =
+                PipelineCloseStream(
+                    closeInput = closeInput,
+                    awaitProducer = {
+                        while (producer.isAlive) {
+                            try {
+                                producer.join()
+                            } catch (_: InterruptedException) {
+                                // Cancellation still owns the close worker; keep waiting.
+                            }
+                        }
+                        while (true) {
+                            val chunk = queue.poll() ?: break
+                            recycle(chunk)
+                        }
+                    },
+                )
+            val handle = MeasurementHandle(admission)
+            handle.attach(closer)
+            val nonBlockingAbort =
+                aborted || !operationActive() ||
+                    Thread.currentThread().isInterrupted
+            if (nonBlockingAbort) {
+                stop.set(true)
+                producer.interrupt()
+                handle.cancel()
+                return null
+            }
+            // The consumer is done; stop a still-running producer so a full queue
+            // cannot make the closer's join time out on a healthy stream.
+            stop.set(true)
+            handle.cancel()
+            val completed =
+                try {
+                    closer.awaitDone(SOURCE_CLOSE_WAIT_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    false
+                }
+            val failure =
+                if (completed) {
+                    closer.closeError
+                } else {
+                    java.io.IOException("source stream close timed out")
+                }
+            closeFailure = failure
+            return failure
+        }
+    }
+
+    /**
+     * A close-only stream whose [close] also joins the producer, so [MeasurementHandle]
+     * can bound how long a cancelled provider or join may occupy a caller thread.
+     */
+    private class PipelineCloseStream(
+        private val closeInput: () -> Throwable?,
+        private val awaitProducer: () -> Unit,
+    ) : java.io.InputStream() {
+        private val done = CountDownLatch(1)
+
+        @Volatile
+        var closeError: Throwable? = null
+            private set
+
+        override fun read(): Int =
+            throw java.io.IOException("raw source pipeline is closed")
+
+        override fun close() {
+            try {
+                closeError = closeInput()
+                awaitProducer()
+            } catch (failure: Throwable) {
+                if (closeError == null) closeError = failure
+            } finally {
+                done.countDown()
+            }
+        }
+
+        fun awaitDone(timeoutMs: Long): Boolean =
+            done.await(timeoutMs, TimeUnit.MILLISECONDS)
+    }
 
     private fun readFully(input: CountedInputStream, buffer: ByteArray, length: Int): Int {
         var offset = 0
@@ -739,6 +1143,9 @@ object RawWriter {
 }
 
 private const val WRITER_ZERO_READ_LIMIT = 3
+private const val SOURCE_QUEUE_DEPTH = 3
+private const val SOURCE_POLL_MILLIS = 50L
+private const val SOURCE_CLOSE_WAIT_MS = 2_000L
 
 private fun ByteArray.digestHex(): String {
     val digits = "0123456789abcdef"

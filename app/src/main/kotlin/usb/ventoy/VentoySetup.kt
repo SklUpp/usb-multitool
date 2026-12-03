@@ -1175,7 +1175,7 @@ object VentoySetup {
     }
 
     /** Write [bytes] through a hidden temp file; restore the previous file on failure. */
-    private fun replaceFile(volume: UsbFsVolume, path: String, bytes: ByteArray) {
+    internal fun replaceFile(volume: UsbFsVolume, path: String, bytes: ByteArray) {
         val parent = path.substringBeforeLast('/', "/")
         val temp = uniqueShortSibling(volume, parent, "t")
         val backup = uniqueShortSibling(volume, parent, "b")
