@@ -183,6 +183,9 @@ jobs:
     permissions:
       actions: read
       contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Download verified debug APK
         env:
