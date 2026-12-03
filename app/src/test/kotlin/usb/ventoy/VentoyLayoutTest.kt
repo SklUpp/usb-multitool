@@ -1249,10 +1249,14 @@ class VentoyLayoutTest {
 
     /** Drops one mid-Part2 sector at flush time: neither head nor last payload sector. */
     private fun corruptPart2OnSync(disk: RecordingDisk, part2Start: ULong) {
+        var corrupted = false
         disk.syncHook = {
-            val lost = part2Start + 20_000UL
-            val sector = checkNotNull(disk.bytes[lost]) { "Part2 sector $lost was never written" }
-            sector[100] = (sector[100].toInt() xor 0xFF).toByte()
+            if (!corrupted) {
+                corrupted = true
+                val lost = part2Start + 20_000UL
+                val sector = checkNotNull(disk.bytes[lost]) { "Part2 sector $lost was never written" }
+                sector[100] = (sector[100].toInt() xor 0xFF).toByte()
+            }
         }
     }
 
