@@ -25,6 +25,63 @@ internal object VentoyReducer {
         is UiIntent.SetVtoyLocalAccount ->
             VentoyTransitions.setVtoyLocalAccount(state, intent)
 
+        is UiIntent.RequestCreateVentoyPersistence -> {
+            val draft = intent.draft
+            when {
+                !state.actionsEnabled ->
+                    ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
+                state.ventoyDataPartition() == null ->
+                    ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.VentoyDataPartitionMissing)))
+                draft.datPath.isBlank() || draft.label.isBlank() ||
+                    draft.sizeMiB <= 0 ->
+                    ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.PersistenceInvalid)))
+                draft.preset.needsPersistenceConf && !draft.createPersistenceConf ->
+                    ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.PersistenceNeedsConf)))
+                draft.sizeMiB >= 4096 ->
+                    ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.PersistenceTooLarge)))
+                else ->
+                    ReduceResult(
+                        state,
+                        effects = listOf(UiEffect.CreateVentoyPersistence(draft)),
+                    )
+            }
+        }
+
+        is UiIntent.ComputeVentoyIsoSha256 -> {
+            val path = intent.path
+            when {
+                !state.actionsEnabled ->
+                    ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
+                path.isBlank() ->
+                    ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.IsoHashFailed)))
+                state.ventoyIsoHashingPath == path -> ReduceResult(state)
+                else ->
+                    ReduceResult(
+                        state.copy(ventoyIsoHashingPath = path),
+                        effects = listOf(UiEffect.ComputeVentoyIsoSha256(path)),
+                    )
+            }
+        }
+
+        is UiIntent.VentoyIsoSha256Resulted -> {
+            if (state.ventoyIsoHashingPath != intent.path) {
+                ReduceResult(state)
+            } else {
+                val digest = intent.sha256?.takeIf { it.isNotBlank() }?.uppercase()
+                val hashes = if (digest == null) {
+                    state.ventoyIsoSha256 - intent.path
+                } else {
+                    state.ventoyIsoSha256 + (intent.path to digest)
+                }
+                ReduceResult(
+                    state.copy(
+                        ventoyIsoHashingPath = null,
+                        ventoyIsoSha256 = hashes,
+                    ),
+                )
+            }
+        }
+
         UiIntent.DismissLinkOverwrite ->
             ReduceResult(
                 state.copy(

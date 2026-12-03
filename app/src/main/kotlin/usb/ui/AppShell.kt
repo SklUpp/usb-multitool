@@ -73,6 +73,7 @@ import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,6 +125,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import usb.fs.FilesystemSpace
 import usb.fs.FilesystemUsage
@@ -193,8 +195,21 @@ fun AppShell(
     backupFolderGrantValid: () -> Boolean,
     /** Writes the redacted on-device trace to a user-chosen document (SAF). */
     onExportTrace: () -> Unit = {},
+    /**
+     * Optional high-frequency operation ticker. When supplied, the shell renders status
+     * from this flow instead of [AppUiState.operation], so a 120 ms progress tick does not
+     * have to rebuild the root state. Null keeps the plain state-driven behaviour.
+     */
+    progressFlow: StateFlow<OperationProgress?>? = null,
+    /** Android USB permission request; the Activity owns the real claim. */
+    onRequestUsbPermission: () -> Unit = {},
 ) {
     val isDark = state.darkTheme
+    val liveOperation = if (progressFlow != null) {
+        progressFlow.collectAsState(initial = null).value
+    } else {
+        state.operation
+    }
     val colors = if (isDark) darkDesignColors() else lightDesignColors()
     val baseContext = LocalContext.current
     // One PackageManager read per composition scope, not one per Settings recomposition.
@@ -494,7 +509,7 @@ fun AppShell(
                         }
                         if (!panels.journalScreenOpen) {
                             OperationStatusHost(
-                                operation = state.operation,
+                                operation = liveOperation,
                                 diskSectorSize = state.diskSectorSize,
                                 statusMessage = state.statusMessage,
                                 statusSequence = state.statusSequence,
@@ -562,6 +577,7 @@ fun AppShell(
                         backupFolderGrantValid = backupFolderGrantValid,
                         onOpenBackupSettings = openBackupSettings,
                         onBackFromSettings = backFromSettings,
+                        onRequestUsbPermission = onRequestUsbPermission,
                         versionName = installedVersion,
                         journalOpen = panels.journalScreenOpen,
                         modifier = Modifier
@@ -637,7 +653,7 @@ fun AppShell(
         }
 
         if (runningExitDialog) {
-            val cancelable = state.operation?.cancelable == true
+            val cancelable = liveOperation?.cancelable == true
             AlertDialog(
                 onDismissRequest = { runningExitDialog = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -658,7 +674,7 @@ fun AppShell(
                         TextButton(
                             onClick = {
                                 runningExitDialog = false
-                                state.operation?.let { onIntent(UiIntent.CancelOperation(it.token)) }
+                                liveOperation?.let { onIntent(UiIntent.CancelOperation(it.token)) }
                             },
                         ) { Text(stringResource(R.string.cancel_operation_confirm)) }
                     } else {
@@ -1738,6 +1754,8 @@ internal fun EmptyHint(text: String, modifier: Modifier = Modifier) {
 internal fun UsbEmptyState(
     presence: DevicePresence,
     modifier: Modifier = Modifier,
+    onRequestPermission: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     Column(
         modifier = modifier,
@@ -1745,7 +1763,10 @@ internal fun UsbEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         GlyphIcon(Glyph.Usb, size = 48.dp)
-        Text(stringResource(R.string.usb_empty_title), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.usb_empty_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
         Text(
             stringResource(
                 if (presence == DevicePresence.PermissionRequired) R.string.usb_empty_permission
@@ -1753,6 +1774,57 @@ internal fun UsbEmptyState(
             ),
             style = MaterialTheme.typography.bodyMedium,
         )
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.usb_empty_checklist_title),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                listOf(
+                    R.string.usb_empty_checklist_otg,
+                    R.string.usb_empty_checklist_power,
+                    R.string.usb_empty_checklist_android,
+                ).forEach { line ->
+                    Text(
+                        text = "• " + stringResource(line),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.usb_empty_filesystems),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = stringResource(R.string.usb_empty_bot_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (presence == DevicePresence.PermissionRequired) {
+            Button(
+                onClick = onRequestPermission,
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
+                Text(stringResource(R.string.usb_empty_grant))
+            }
+        } else {
+            Button(
+                onClick = onOpenSettings,
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
+                Text(stringResource(R.string.usb_empty_open_settings))
+            }
+        }
     }
 }
 
@@ -1894,6 +1966,8 @@ internal enum class Glyph {
     /** Downward transfer: fetch bytes or copy from the phone into the volume. */
     Download,
     Pencil,
+    /** Pencil over a line: rename or edit a label. */
+    Edit,
     Trash,
     ChevronDown,
     ChevronUp,
@@ -2072,6 +2146,17 @@ internal fun GlyphIcon(
                     )
                 }
                 Glyph.Pencil -> {
+                    drawPath(
+                        Path().apply {
+                            moveTo(4f, 20f); lineTo(5.5f, 15f); lineTo(15f, 5.5f)
+                            lineTo(18.5f, 9f); lineTo(9f, 18.5f); close()
+                        },
+                        tint,
+                        style = stroke,
+                    )
+                    drawLine(tint, androidx.compose.ui.geometry.Offset(13f, 7.5f), androidx.compose.ui.geometry.Offset(16.5f, 11f), 1.8f)
+                }
+                Glyph.Edit -> {
                     drawPath(
                         Path().apply {
                             moveTo(4f, 20f); lineTo(5.5f, 15f); lineTo(15f, 5.5f)

@@ -127,6 +127,21 @@ sealed interface OperationTitle {
         override val logLabel: String get() = "Eject device"
     }
 
+    /** Read-only exFAT filesystem check; repair is a separate destructive confirmation. */
+    data object ExfatCheck : OperationTitle {
+        override val logLabel: String get() = "exFAT check"
+    }
+
+    /** Persistence `.dat` creation next to [datPath] on the Ventoy data partition. */
+    data class CreateVentoyPersistence(val datPath: String) : OperationTitle {
+        override val logLabel: String get() = "Create persistence $datPath"
+    }
+
+    /** Read-only SHA-256 of one ISO file on the stick. */
+    data class ComputeIsoSha256(val path: String) : OperationTitle {
+        override val logLabel: String get() = "SHA-256 $path"
+    }
+
     data class ListPath(val path: String) : OperationTitle {
         override val logLabel: String get() = "List $path"
     }
@@ -195,6 +210,8 @@ fun OperationTitle.originTab(): ShellTab? =
         -> ShellTab.Files
 
         OperationTitle.AutounattendXmlLink,
+        is OperationTitle.CreateVentoyPersistence,
+        is OperationTitle.ComputeIsoSha256,
         OperationTitle.ReadXmlBindings,
         OperationTitle.RemoveXmlBindings,
         OperationTitle.SaveGlobalWindowsControls,
@@ -211,6 +228,7 @@ fun OperationTitle.originTab(): ShellTab? =
 
         OperationTitle.ReadScan,
         OperationTitle.SmartRead,
+        OperationTitle.ExfatCheck,
         OperationTitle.RescueBackup,
         OperationTitle.GptCriticalBackup,
         OperationTitle.SelfTest,
@@ -236,6 +254,8 @@ fun OperationTitle.originTab(): ShellTab? =
 
                 DestructiveAction.GPT_RESTORE,
                 DestructiveAction.RESCUE_RESTORE,
+                DestructiveAction.F3_CAPACITY_PROBE,
+                DestructiveAction.EXFAT_REPAIR,
                 -> ShellTab.Diagnostics
 
                 DestructiveAction.WIPE,
@@ -334,6 +354,71 @@ data class ReadScanOutcome(
             )
     }
 }
+
+/**
+ * UI-facing exFAT fsck result. Pure primitives: the host maps
+ * [usb.fs.ExfatFsck.Result] and never leaks engine text into the UI.
+ */
+data class ExfatCheckOutcome(
+    val partitionId: String,
+    /** Check reported no errors at all. */
+    val clean: Boolean,
+    /** Repair actually ran and returned a corrected/clean result. */
+    val repaired: Boolean,
+    /** Short host summary; shown as-is only after [normalizeProviderText]. */
+    val summary: String,
+)
+
+/** F3-style counterfeit verdict, independent of the native probe API. */
+enum class F3FakeTypeUi {
+    GOOD,
+    BAD,
+    LIMBO,
+    WRAPAROUND,
+    CHAIN,
+}
+
+/**
+ * Counterfeit/capacity probe result. [realSizeBytes] is what the probe actually addressed;
+ * [announcedSizeBytes] is what the controller claimed. [restoredOk] proves the probe's
+ * backup blocks were written back before the stick was released.
+ */
+data class F3ProbeOutcome(
+    val fakeType: F3FakeTypeUi,
+    val realSizeBytes: Long,
+    val announcedSizeBytes: Long,
+    val wrap: Int = 0,
+    val cacheSizeBytes: Long = 0L,
+    val blockOrder: Int = 0,
+    val restoredOk: Boolean,
+) {
+    /** Never treat a non-GOOD verdict as full capacity. */
+    val capacityTrusted: Boolean get() = fakeType == F3FakeTypeUi.GOOD && restoredOk
+}
+
+/** Boot menu preset for a Ventoy persistence `.dat` file. */
+enum class PersistencePresetUi(
+    val id: String,
+    val defaultLabel: String,
+    val needsPersistenceConf: Boolean,
+) {
+    UBUNTU_WRITABLE("ubuntu_writable", "writable", false),
+    UBUNTU_CASPER("ubuntu_casper", "casper-rw", false),
+    DEBIAN_KALI("debian_kali", "persistence", true),
+    MX_LINUX("mx_linux", "MX-Persist", false),
+    CUSTOM("custom", "persistence", false),
+}
+
+/** Everything the persistence card needs to request one `.dat` creation. */
+data class VentoyPersistenceDraft(
+    val isoPath: String,
+    val datPath: String,
+    val sizeMiB: Int,
+    val preset: PersistencePresetUi,
+    val label: String,
+    val createPersistenceConf: Boolean,
+    val autosel: Int = 1,
+)
 
 /**
  * UI-facing SMART probe numbers/strings. Never invents temperature/wear/health.

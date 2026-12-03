@@ -25,8 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -34,12 +32,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,6 +84,7 @@ fun VentoyScreen(
     modifier: Modifier = Modifier,
     onPickWindowsFile: (WindowsImportKind, String?) -> Unit = { _, _ -> },
     onPickVentoySettingsFile: () -> Unit = {},
+    onRequestUsbPermission: () -> Unit = {},
 ) {
     // Absent/Disconnected hides device-gated actions; Busy keeps them with enabled guards.
     val usbGone = state.presence == DevicePresence.Absent || state.presence == DevicePresence.Disconnected
@@ -221,6 +223,8 @@ fun VentoyScreen(
                     UsbEmptyState(
                         presence = state.presence,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        onRequestPermission = onRequestUsbPermission,
+                        onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
                     )
                 }
             }
@@ -290,6 +294,8 @@ fun VentoyScreen(
                 onIntent = onIntent,
                 onPickVentoySettingsFile = onPickVentoySettingsFile,
             )
+
+            VentoyPersistenceCard(state = state, onIntent = onIntent)
 
             AutounattendSection(
                 state = state,
@@ -634,18 +640,16 @@ private fun RefreshingIcon(busy: Boolean) {
             ),
             label = "ventoyUpstreamRefreshRotation",
         )
-        Icon(
-            imageVector = Icons.Rounded.Refresh,
-            contentDescription = null,
+        GlyphIcon(
+            glyph = Glyph.Refresh,
             modifier = Modifier
                 .size(22.dp)
                 .rotate(rotation),
             tint = MaterialTheme.colorScheme.primary,
         )
     } else {
-        Icon(
-            imageVector = Icons.Rounded.Refresh,
-            contentDescription = null,
+        GlyphIcon(
+            glyph = Glyph.Refresh,
             modifier = Modifier.size(22.dp),
             tint = MaterialTheme.colorScheme.primary,
         )
@@ -738,6 +742,36 @@ private fun WindowsImageBlock(
                     .semantics { contentDescription = chooseDescription },
             ) {
                 GlyphIcon(Glyph.File, size = 20.dp)
+            }
+        }
+
+        selectedImage?.path?.let { path ->
+            val digest = state.ventoyIsoSha256[path]
+            val hashing = state.ventoyIsoHashingPath == path
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = if (hashing) {
+                        stringResource(R.string.ventoy_iso_sha256_busy)
+                    } else if (digest != null) {
+                        stringResource(R.string.ventoy_iso_sha256_value, digest)
+                    } else {
+                        stringResource(R.string.ventoy_iso_sha256_missing)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { onIntent(UiIntent.ComputeVentoyIsoSha256(path)) },
+                    enabled = state.actionsEnabled && !hashing,
+                ) {
+                    Text(stringResource(R.string.ventoy_iso_sha256))
+                }
             }
         }
 
@@ -1106,3 +1140,199 @@ internal fun ImportOverwriteDialog(
         }
     }
 }
+
+/** Persistence `.dat` creator: preset, label and a FAT32-safe size bound. */
+@Composable
+private fun VentoyPersistenceCard(
+    state: AppUiState,
+    onIntent: (UiIntent) -> Unit,
+) {
+    val candidates = state.windowsIsoCandidates.orEmpty()
+    val pickedImage = state.filesPickSelections[FilesPickPurpose.WindowsImage]?.path
+    val initialIso = pickedImage
+        ?: candidates.firstOrNull()?.path
+        ?: ""
+    var isoPath by remember(state.device?.identity, state.device?.attachGeneration) {
+        mutableStateOf(initialIso)
+    }
+    var preset by remember { mutableStateOf(PersistencePresetUi.UBUNTU_CASPER) }
+    var label by remember(preset) { mutableStateOf(preset.defaultLabel) }
+    var sizeText by remember { mutableStateOf("1024") }
+    var createConf by remember(preset) { mutableStateOf(false) }
+    var datPath by remember(isoPath) {
+        mutableStateOf(persistenceDatPath(isoPath))
+    }
+    var presetMenu by remember { mutableStateOf(false) }
+    var isoMenu by remember { mutableStateOf(false) }
+
+    val size = sizeText.toIntOrNull()
+    val digest = state.ventoyIsoSha256[isoPath]
+    val hashing = state.ventoyIsoHashingPath == isoPath
+    val canCreate = state.actionsEnabled &&
+        isoPath.isNotBlank() &&
+        datPath.isNotBlank() &&
+        label.isNotBlank() &&
+        size != null && size in 1 until 4096 &&
+        (!preset.needsPersistenceConf || createConf)
+
+    SectionCard(
+        title = stringResource(R.string.ventoy_persistence_title),
+        subtitle = stringResource(R.string.ventoy_persistence_subtitle),
+    ) {
+        Text(
+            text = stringResource(R.string.ventoy_persistence_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = isoPath,
+            onValueChange = { isoPath = it },
+            label = { Text(stringResource(R.string.ventoy_persistence_iso)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (candidates.isNotEmpty()) {
+            Box {
+                TextButton(onClick = { isoMenu = true }) {
+                    Text(isoPath.substringAfterLast('/'))
+                }
+                DropdownMenu(expanded = isoMenu, onDismissRequest = { isoMenu = false }) {
+                    candidates.forEach { candidate ->
+                        DropdownMenuItem(
+                            text = { Text(candidate.name) },
+                            onClick = {
+                                isoPath = candidate.path
+                                isoMenu = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = if (hashing) {
+                    stringResource(R.string.ventoy_iso_sha256_busy)
+                } else if (digest != null) {
+                    stringResource(R.string.ventoy_iso_sha256_value, digest)
+                } else {
+                    stringResource(R.string.ventoy_iso_sha256_missing)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { onIntent(UiIntent.ComputeVentoyIsoSha256(isoPath)) },
+                enabled = state.actionsEnabled && isoPath.isNotBlank() && !hashing,
+            ) {
+                Text(stringResource(R.string.ventoy_iso_sha256))
+            }
+        }
+        OutlinedTextField(
+            value = datPath,
+            onValueChange = { datPath = it },
+            label = { Text(stringResource(R.string.ventoy_persistence_dat)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Box {
+            Button(onClick = { presetMenu = true }) {
+                Text(persistencePresetLabel(preset))
+            }
+            DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
+                PersistencePresetUi.entries.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(persistencePresetLabel(option)) },
+                        onClick = {
+                            preset = option
+                            presetMenu = false
+                        },
+                    )
+                }
+            }
+        }
+        OutlinedTextField(
+            value = label,
+            onValueChange = { label = it },
+            label = { Text(stringResource(R.string.ventoy_persistence_label)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = sizeText,
+            onValueChange = { value -> sizeText = value.filter(Char::isDigit) },
+            label = { Text(stringResource(R.string.ventoy_persistence_size)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (preset.needsPersistenceConf) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = createConf,
+                        role = Role.Checkbox,
+                        onValueChange = { createConf = it },
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = createConf, onCheckedChange = null)
+                Text(
+                    text = stringResource(R.string.ventoy_persistence_conf),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.ventoy_persistence_size_guard),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(
+            onClick = {
+                val value = size ?: return@Button
+                onIntent(
+                    UiIntent.RequestCreateVentoyPersistence(
+                        VentoyPersistenceDraft(
+                            isoPath = isoPath,
+                            datPath = datPath,
+                            sizeMiB = value,
+                            preset = preset,
+                            label = label,
+                            createPersistenceConf = createConf,
+                        ),
+                    ),
+                )
+            },
+            enabled = canCreate,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.ventoy_persistence_create))
+        }
+    }
+}
+
+private fun persistenceDatPath(isoPath: String): String {
+    if (isoPath.isBlank()) return ""
+    val name = isoPath.substringAfterLast('/')
+        .substringBeforeLast('.', missingDelimiterValue = isoPath.substringAfterLast('/'))
+    return "/ventoy/$name.dat"
+}
+
+@Composable
+private fun persistencePresetLabel(preset: PersistencePresetUi): String =
+    stringResource(
+        when (preset) {
+            PersistencePresetUi.UBUNTU_WRITABLE -> R.string.ventoy_preset_ubuntu_writable
+            PersistencePresetUi.UBUNTU_CASPER -> R.string.ventoy_preset_ubuntu_casper
+            PersistencePresetUi.DEBIAN_KALI -> R.string.ventoy_preset_debian_kali
+            PersistencePresetUi.MX_LINUX -> R.string.ventoy_preset_mx
+            PersistencePresetUi.CUSTOM -> R.string.ventoy_preset_custom
+        },
+    )

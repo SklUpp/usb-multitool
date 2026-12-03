@@ -40,9 +40,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
@@ -280,12 +277,19 @@ fun FilesScreen(
                 color = MaterialTheme.colorScheme.tertiaryContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = blockedRelease!!.localized(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = blockedRelease!!.localized(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    Button(onClick = { onIntent(UiIntent.ReconnectUsbVolume) }) {
+                        Text(stringResource(R.string.files_reconnect_usb))
+                    }
+                }
             }
         }
         return
@@ -1555,9 +1559,8 @@ internal fun PartitionDropdown(
                     },
                     trailingIcon = if (isSelected) {
                         {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
+                            GlyphIcon(
+                                glyph = Glyph.Check,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }

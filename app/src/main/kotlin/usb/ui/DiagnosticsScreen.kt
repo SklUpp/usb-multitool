@@ -247,6 +247,136 @@ fun DiagnosticsScreen(
                     OperationAction(state = state, onIntent = onIntent, ownerTab = ShellTab.Diagnostics)
                 }
             }
+
+            val selectedPartition = state.selectedPartition()
+            val exfatPartition = selectedPartition
+                ?.takeIf { it.filesystemId == usb.fs.FilesystemId.EXFAT }
+            SectionCard(
+                title = stringResource(R.string.diagnostics_exfat_title),
+                subtitle = stringResource(R.string.diagnostics_exfat_subtitle),
+            ) {
+                Text(
+                    text = stringResource(R.string.diagnostics_exfat_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (exfatPartition == null) {
+                    Text(
+                        text = stringResource(R.string.diagnostics_exfat_no_partition),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    Text(
+                        text = exfatPartition.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = { onIntent(UiIntent.RunExfatCheck(exfatPartition.id)) },
+                            enabled = state.actionsEnabled,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.diagnostics_exfat_check))
+                        }
+                        Button(
+                            onClick = { onIntent(UiIntent.RequestExfatRepair(exfatPartition.id)) },
+                            enabled = state.actionsEnabled,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError,
+                            ),
+                        ) {
+                            Text(stringResource(R.string.diagnostics_exfat_repair))
+                        }
+                    }
+                    state.exfatCheckOutcome
+                        ?.takeIf { it.partitionId == exfatPartition.id }
+                        ?.let { outcome ->
+                            Text(
+                                text = if (outcome.repaired) {
+                                    stringResource(
+                                        R.string.diagnostics_exfat_repaired,
+                                        normalizeProviderText(outcome.summary),
+                                    )
+                                } else if (outcome.clean) {
+                                    stringResource(R.string.diagnostics_exfat_clean)
+                                } else {
+                                    stringResource(R.string.diagnostics_exfat_errors)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (outcome.clean || outcome.repaired) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                            )
+                        }
+                }
+            }
+
+            SectionCard(
+                title = stringResource(R.string.diagnostics_f3_title),
+                subtitle = stringResource(R.string.diagnostics_f3_subtitle),
+            ) {
+                Text(
+                    text = stringResource(R.string.diagnostics_f3_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = { onIntent(UiIntent.RequestF3Probe) },
+                    enabled = state.actionsEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.diagnostics_f3_run))
+                }
+                state.f3Result?.let { result ->
+                    val numberLocale = LocalAppNumberLocale.current
+                    Text(
+                        text = stringResource(R.string.diagnostics_f3_announced) + ": " +
+                            usb.formatBinarySize(result.announcedSizeBytes, numberLocale),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.diagnostics_f3_real) + ": " +
+                            usb.formatBinarySize(result.realSizeBytes, numberLocale),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.diagnostics_f3_type) + ": " +
+                            f3TypeLabel(result.fakeType),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (result.capacityTrusted) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                    )
+                    val restoreLabel = stringResource(
+                        if (result.restoredOk) R.string.diagnostics_f3_restored_ok
+                        else R.string.diagnostics_f3_restored_failed,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.diagnostics_f3_restored,
+                            restoreLabel,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (result.restoredOk) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                    )
+                }
+            }
         }
 
         SectionCard(
@@ -875,4 +1005,16 @@ private fun InspectionText(lines: List<String>) {
         }
     }
 }
+
+@Composable
+private fun f3TypeLabel(type: F3FakeTypeUi): String =
+    stringResource(
+        when (type) {
+            F3FakeTypeUi.GOOD -> R.string.diagnostics_f3_good
+            F3FakeTypeUi.BAD -> R.string.diagnostics_f3_bad
+            F3FakeTypeUi.LIMBO -> R.string.diagnostics_f3_limbo
+            F3FakeTypeUi.WRAPAROUND -> R.string.diagnostics_f3_wraparound
+            F3FakeTypeUi.CHAIN -> R.string.diagnostics_f3_chain
+        },
+    )
 

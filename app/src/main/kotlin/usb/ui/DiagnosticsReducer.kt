@@ -1,9 +1,37 @@
 package usb.ui
 
+import usb.service.OperationToken
+
 /**
  * Feature reducer extracted from [UiReducer]; behavior preserved verbatim.
  */
 internal object DiagnosticsReducer {
+    /** Blocking reason for a check/repair target, or null when the request is valid. */
+    private fun exfatCheckProblem(state: AppUiState, partitionId: String): UiMessage? {
+        if (!state.actionsEnabled) return UiReducer.presenceMessage(state.presence)
+        val partition = state.partitions.firstOrNull { it.id == partitionId }
+            ?: return UiMessage.Key(UiMessageKey.SelectPartitionFirst)
+        if (partition.filesystemId != usb.fs.FilesystemId.EXFAT) {
+            return UiMessage.Key(UiMessageKey.ExfatPartitionRequired)
+        }
+        return null
+    }
+
+    /** Outcomes from a previous attachment or a different operation are never applied. */
+    private fun resultBelongsToActiveOperation(
+        state: AppUiState,
+        attachGeneration: Long,
+        deviceIdentity: String?,
+        operationToken: OperationToken,
+    ): Boolean {
+        val device = state.device ?: return false
+        if (device.attachGeneration != attachGeneration) return false
+        if (device.identity != deviceIdentity) return false
+        // A dismissed operation must never accept its late result: require the exact token.
+        val operation = state.operation ?: return false
+        return operation.token == operationToken
+    }
+
     fun reduce(state: AppUiState, intent: UiIntent): ReduceResult? = when (intent) {
         is UiIntent.SetBackupFolder ->
             RescueBackupTransitions.setBackupFolder(state, intent)
@@ -11,6 +39,90 @@ internal object DiagnosticsReducer {
             RescueBackupTransitions.setBackupFile(state, intent)
         UiIntent.StartReadScan -> RescueBackupTransitions.startReadScan(state)
         UiIntent.StartSmartRead -> RescueBackupTransitions.startSmartRead(state)
+
+        is UiIntent.RunExfatCheck ->
+            exfatCheckProblem(state, intent.partitionId)?.let { ReduceResult(state.withStatus(it)) }
+                ?: ReduceResult(
+                    state.copy(exfatCheckOutcome = null),
+                    effects = listOf(UiEffect.RunExfatCheck(intent.partitionId)),
+                )
+
+        is UiIntent.ExfatCheckResulted ->
+            if (!resultBelongsToActiveOperation(
+                    state,
+                    intent.attachGeneration,
+                    intent.deviceIdentity,
+                    intent.operationToken,
+                )
+            ) {
+                ReduceResult(state)
+            } else {
+                ReduceResult(state.copy(exfatCheckOutcome = intent.outcome))
+            }
+
+        is UiIntent.RequestExfatRepair -> {
+            val device = state.device
+            val problem = exfatCheckProblem(state, intent.partitionId)
+            if (device == null || !state.actionsEnabled) {
+                ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
+            } else if (problem != null) {
+                ReduceResult(state.withStatus(problem))
+            } else {
+                val target = state.partitions.first { it.id == intent.partitionId }
+                val protection = when {
+                    state.partitionTableAmbiguous ->
+                        UiMessage.Key(UiMessageKey.PartitionTableAmbiguous)
+                    !state.isEfiWriteAllowed(target) ->
+                        UiReducer.message(UiMessageKey.ReadOnlyPartition, target.name)
+                    else -> null
+                }
+                if (protection != null) {
+                    ReduceResult(state.withStatus(protection))
+                } else {
+                    ReduceResult(
+                        state.copy(
+                            exfatCheckOutcome = null,
+                            pendingConfirmation = DestructiveConfirmation.request(
+                                device = device,
+                                action = DestructiveAction.EXFAT_REPAIR,
+                                targetPartitionName = target.name,
+                                target = target,
+                            ),
+                        ).withStatus(null),
+                    )
+                }
+            }
+        }
+
+        UiIntent.RequestF3Probe -> {
+            val device = state.device
+            if (device == null || !state.actionsEnabled) {
+                ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
+            } else {
+                ReduceResult(
+                    state.copy(
+                        f3Result = null,
+                        pendingConfirmation = DestructiveConfirmation.request(
+                            device = device,
+                            action = DestructiveAction.F3_CAPACITY_PROBE,
+                        ),
+                    ).withStatus(null),
+                )
+            }
+        }
+
+        is UiIntent.F3ProbeResulted ->
+            if (!resultBelongsToActiveOperation(
+                    state,
+                    intent.attachGeneration,
+                    intent.deviceIdentity,
+                    intent.operationToken,
+                )
+            ) {
+                ReduceResult(state)
+            } else {
+                ReduceResult(state.copy(f3Result = intent.outcome))
+            }
 
         UiIntent.StartRescueBackup -> RescueBackupTransitions.startRescueBackup(state)
         UiIntent.CaptureGptBackup -> RescueBackupTransitions.captureGptBackup(state)

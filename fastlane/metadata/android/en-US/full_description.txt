@@ -1,0 +1,37 @@
+USB Multitool turns an Android phone or tablet into a rootless USB drive workstation over USB OTG. It talks to the drive through the Android USB Host API, so it needs no root, no FUSE and no system mount.
+
+FORMAT, PARTITION, REPAIR
+• Files on FAT32, exFAT, NTFS and ext4: browse, copy, rename, delete, create folders.
+• Read ISO9660/Joliet images directly, including whole-disk images without a partition table.
+• View and edit MBR and GPT layouts, create and delete partitions, set EFI/data type and boot flag, restore a damaged GPT from its backup.
+• Format FAT32, exFAT, NTFS or journal-less ext4. Every destructive action shows the drive model, serial and capacity first.
+• Check exFAT read-only with exfatprogs, then repair only after a separate confirmation warning.
+
+WRITE IMAGES
+• Write ISO and IMG files, including XZ and GZ compressed images, with boundary checks and optional verify-after-write.
+• Build a SectorForge rescue image with a map of unreadable sectors and restore it with verification.
+• Back up critical GPT sectors, zero-fill a drive and read SMART health data where the bridge supports it.
+
+VENTOY, WINDOWS 11 AND PERSISTENCE
+• Install Ventoy on GPT drives (installation formats/erases the drive) and update an existing installation non-destructively, keeping existing images.
+• Prepare Windows 11 installs: hardware-check bypass, local account and a generated autounattend.xml with backups of previous settings.
+• Create a non-sparse ext4 persistence .dat for Ubuntu, Debian, Kali or MX Linux, including /persistence.conf where the preset needs it.
+
+CAPACITY AND COUNTERFEIT CHECKS
+• F3-style capacity probe writes test blocks, restores every saved sector and reports the announced size versus the real probed size plus a fake-type verdict.
+• No root, no ADB, no desktop tool required.
+
+USB OTG TROUBLESHOOTING
+• Use a data-capable OTG adapter or cable, not a charge-only one.
+• Bus-powered hard drives may need a powered USB hub.
+• Allow the Android USB permission prompt for this app.
+• The app supports USB BOT (bulk-only transport). UAS-only bridges are not supported.
+• Ventoy installation requires GPT and does not support 4K-native 4096-byte-sector drives.
+
+PRIVACY
+No telemetry. Network access is used only to check and download Ventoy releases from GitHub. Notifications and foreground service work are used only while long operations run.
+
+REQUIREMENTS
+Android 9 (API 28) or newer, arm64-v8a, USB Host/OTG support and a USB mass-storage drive using Bulk-Only Transport.
+
+USB Multitool is alpha software. Write operations are irreversible; test with an empty drive first. Source code, build instructions and issue tracker: https://github.com/SklUpp/usb-multitool

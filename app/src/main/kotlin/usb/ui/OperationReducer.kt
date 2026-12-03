@@ -231,6 +231,9 @@ internal object OperationReducer {
             ventoyFoldersLoading = false,
             ventoyFoldersPending = false,
             ventoyCacheEpoch = state.ventoyCacheEpoch + 1,
+            // ISO bytes can change through files writes on the stick; digests are stale.
+            ventoyIsoSha256 = emptyMap(),
+            ventoyIsoHashingPath = null,
 
             linkOverwriteCandidatePaths = emptyList(),
             linkOverwriteCandidateTemplatePath = null,
@@ -306,6 +309,8 @@ private fun OperationTitle.invalidatesVentoyStickCaches(): Boolean =
                 DestructiveAction.VENTOY_UNATTEND_XML_WRITE,
                 DestructiveAction.VENTOY_UNATTEND_DISK_LAYOUT,
                 DestructiveAction.VENTOY_LINK_XML,
+                DestructiveAction.F3_CAPACITY_PROBE,
+                DestructiveAction.EXFAT_REPAIR,
                 -> true
             }
         is OperationTitle.ImportTarget,

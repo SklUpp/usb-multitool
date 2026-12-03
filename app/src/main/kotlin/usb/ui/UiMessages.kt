@@ -249,6 +249,18 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.msg_settings_source_stale)
             UiMessageKey.SettingsSourceUnavailable ->
                 stringResource(R.string.msg_settings_source_unavailable)
+            UiMessageKey.ExfatPartitionRequired ->
+                stringResource(R.string.msg_exfat_partition_required)
+            UiMessageKey.PersistenceInvalid ->
+                stringResource(R.string.msg_persistence_invalid)
+            UiMessageKey.PersistenceNeedsConf ->
+                stringResource(R.string.msg_persistence_needs_conf)
+            UiMessageKey.PersistenceTooLarge ->
+                stringResource(R.string.msg_persistence_too_large)
+            UiMessageKey.IsoHashFailed ->
+                stringResource(R.string.msg_iso_hash_failed)
+            UiMessageKey.ReconnectUsbRequested ->
+                stringResource(R.string.msg_reconnect_usb_requested)
             }
         }
     }
@@ -412,6 +424,16 @@ internal fun DestructiveAction.presentation(): DestructivePresentation =
             action = R.string.action_ventoy_unattend_layout,
             statusTitle = R.string.status_title_ventoy_unattend_layout,
         )
+        DestructiveAction.F3_CAPACITY_PROBE -> DestructivePresentation(
+            action = R.string.action_f3_probe,
+            statusTitle = R.string.status_title_f3_probe,
+            confirmTitle = R.string.confirm_title_f3_probe,
+        )
+        DestructiveAction.EXFAT_REPAIR -> DestructivePresentation(
+            action = R.string.action_exfat_repair,
+            statusTitle = R.string.status_title_exfat_repair,
+            confirmTitle = R.string.confirm_title_exfat_repair,
+        )
     }
 
 @Composable
@@ -503,22 +525,32 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
             confirmation.identity.displayName(LocalAppNumberLocale.current),
         ),
     )
-    // Backup-GPT repair preserves every partition and a Ventoy update keeps the data
-    // partition: saying "cannot be undone" for either would misstate what is at risk.
+    // Backup-GPT repair preserves every partition, a Ventoy update keeps the data
+    // partition, and the F3 probe restores every block it touched: saying "cannot be
+    // undone" for any of these would misstate what is at risk.
     if (confirmation.action != DestructiveAction.GPT_REPAIR &&
-        confirmation.action != DestructiveAction.VENTOY_UPDATE
+        confirmation.action != DestructiveAction.VENTOY_UPDATE &&
+        confirmation.action != DestructiveAction.F3_CAPACITY_PROBE &&
+        confirmation.action != DestructiveAction.EXFAT_REPAIR
     ) {
         lines += stringResource(R.string.confirm_irreversible)
         if (confirmation.action == DestructiveAction.FORMAT_PARTITION) {
             lines += stringResource(R.string.confirm_format_not_cancelable)
         }
-    } else if (confirmation.action == DestructiveAction.GPT_REPAIR) {
-        lines += stringResource(R.string.confirm_repair_keeps)
-        if (confirmation.initialPartitionNames.size == confirmation.initialPartitions.size) {
-            confirmation.initialPartitionNames.forEach { name ->
-                lines += stringResource(R.string.confirm_repair_kept_partition, name)
+    } else when (confirmation.action) {
+        DestructiveAction.GPT_REPAIR -> {
+            lines += stringResource(R.string.confirm_repair_keeps)
+            if (confirmation.initialPartitionNames.size == confirmation.initialPartitions.size) {
+                confirmation.initialPartitionNames.forEach { name ->
+                    lines += stringResource(R.string.confirm_repair_kept_partition, name)
+                }
             }
         }
+        DestructiveAction.F3_CAPACITY_PROBE ->
+            lines += stringResource(R.string.confirm_f3_probe_note)
+        DestructiveAction.EXFAT_REPAIR ->
+            lines += stringResource(R.string.confirm_exfat_repair_note)
+        else -> Unit
     }
     // One dialog serves both Ventoy actions, so each states its own data effect: only
     // install erases data, and update promises preservation without claiming atomicity.

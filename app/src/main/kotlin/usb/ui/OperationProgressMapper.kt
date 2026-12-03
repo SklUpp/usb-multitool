@@ -136,6 +136,11 @@ object OperationPresentation {
             OperationTitle.ProbeDevice -> stringResource(R.string.op_probe)
             OperationTitle.ReadScan -> stringResource(R.string.op_read_scan)
             OperationTitle.SmartRead -> stringResource(R.string.op_smart_read)
+            OperationTitle.ExfatCheck -> stringResource(R.string.op_exfat_check)
+            is OperationTitle.CreateVentoyPersistence ->
+                stringResource(R.string.op_create_persistence, title.datPath)
+            is OperationTitle.ComputeIsoSha256 ->
+                stringResource(R.string.op_iso_sha256, title.path)
 
             OperationTitle.RescueBackup -> stringResource(R.string.op_rescue_backup)
             OperationTitle.GptCriticalBackup -> stringResource(R.string.op_gpt_backup)

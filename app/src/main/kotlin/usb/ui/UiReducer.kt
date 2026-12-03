@@ -158,6 +158,38 @@ sealed class UiIntent {
     data class RequestRangeProbe(val startLba: ULong, val sectorCount: ULong) : UiIntent()
     data class RangeProbeResulted(val result: usb.image.RangeProbeResult) : UiIntent()
 
+    /** Read-only exFAT check for exactly [partitionId]; no filesystem write. */
+    data class RunExfatCheck(val partitionId: String) : UiIntent()
+    /** Result must echo the exact attach generation/identity/operation it belongs to. */
+    data class ExfatCheckResulted(
+        val attachGeneration: Long,
+        val deviceIdentity: String?,
+        val operationToken: OperationToken,
+        val outcome: ExfatCheckOutcome,
+    ) : UiIntent()
+    /** Ask for an explicit EXFAT_REPAIR confirmation on [partitionId]. */
+    data class RequestExfatRepair(val partitionId: String) : UiIntent()
+
+    /** Ask for the F3 capacity/counterfeit confirmation; probe restores touched blocks. */
+    data object RequestF3Probe : UiIntent()
+    /** Result must echo the exact attach generation/identity/operation it belongs to. */
+    data class F3ProbeResulted(
+        val attachGeneration: Long,
+        val deviceIdentity: String?,
+        val operationToken: OperationToken,
+        val outcome: F3ProbeOutcome,
+    ) : UiIntent()
+
+    /** Create one persistence `.dat` from [draft] on the Ventoy data partition. */
+    data class RequestCreateVentoyPersistence(val draft: VentoyPersistenceDraft) : UiIntent()
+    /** Read-only SHA-256 of one ISO path on the stick. */
+    data class ComputeVentoyIsoSha256(val path: String) : UiIntent()
+    /** Host answer; null means the hash could not be computed. */
+    data class VentoyIsoSha256Resulted(val path: String, val sha256: String?) : UiIntent()
+
+    /** Ask the host to reopen an unconfirmed volume; never a data operation. */
+    data object ReconnectUsbVolume : UiIntent()
+
     data object ConfirmDestructive : UiIntent()
 
     data object DismissConfirmation : UiIntent()
@@ -981,6 +1013,16 @@ sealed interface UiEffect {
 
     data object SmartRead : UiEffect
 
+    /** Read-only exFAT fsck; host must not write. Repair uses the destructive confirmation. */
+    data class RunExfatCheck(val partitionId: String) : UiEffect
+
+    /** Create a persistence `.dat`; host maps the draft to usb.ventoy. */
+    data class CreateVentoyPersistence(val draft: VentoyPersistenceDraft) : UiEffect
+    /** Read-only SHA-256 of one ISO; answer via VentoyIsoSha256Resulted. */
+    data class ComputeVentoyIsoSha256(val path: String) : UiEffect
+    /** Host reopens the volume after a VolumeSyncUnconfirmed release. */
+    data object ReconnectUsbVolume : UiEffect
+
 
     data object RescueBackup : UiEffect
 
@@ -1590,6 +1632,11 @@ object UiReducer {
             ReduceResult(
                 state.copy(
                     operation = state.operation?.takeIf { sameStick },
+                    // Probe and fsck facts belong to one attachment; never carry them over.
+                    f3Result = state.f3Result?.takeIf { sameStick },
+                    exfatCheckOutcome = state.exfatCheckOutcome?.takeIf { sameStick },
+                    ventoyIsoSha256 = emptyMap(),
+                    ventoyIsoHashingPath = null,
                     // A different stick must not inherit the previous operation's
                     // scoped log in the status dialog.
                     operationLogLines =
@@ -1973,6 +2020,10 @@ object UiReducer {
                     (intent.action == DestructiveAction.DELETE_PARTITION || intent.action == DestructiveAction.FORMAT_PARTITION) &&
                         state.selectedPartitionId == null ->
                         UiMessage.Key(UiMessageKey.SelectPartitionFirst)
+                    intent.action == DestructiveAction.EXFAT_REPAIR &&
+                        (state.selectedPartitionId == null ||
+                            state.selectedPartition()?.filesystemId != FilesystemId.EXFAT) ->
+                        UiMessage.Key(UiMessageKey.ExfatPartitionRequired)
                     (intent.action == DestructiveAction.DELETE_PARTITION || intent.action == DestructiveAction.FORMAT_PARTITION) ->
                         writeBlockMessage(state)
                     intent.action == DestructiveAction.CREATE_PARTITION && !state.tableValid ->
@@ -2005,7 +2056,8 @@ object UiReducer {
                 )
             } else {
                 val targetPart = if (intent.action == DestructiveAction.DELETE_PARTITION ||
-                    intent.action == DestructiveAction.FORMAT_PARTITION
+                    intent.action == DestructiveAction.FORMAT_PARTITION ||
+                    intent.action == DestructiveAction.EXFAT_REPAIR
                 ) {
                     state.selectedPartition()?.name ?: state.selectedPartitionId
                 } else {
@@ -2172,7 +2224,10 @@ object UiReducer {
                     DestructiveAction.SET_PARTITION_BOOTABLE,
                     DestructiveAction.RENAME_PARTITION,
                     DestructiveAction.RENAME_VOLUME_LABEL,
+                    DestructiveAction.EXFAT_REPAIR,
                 ) && state.selectedPartitionId == null -> true
+                action == DestructiveAction.EXFAT_REPAIR &&
+                    state.selectedPartition()?.filesystemId != FilesystemId.EXFAT -> true
                 pending.partitionId != null &&
                     (state.selectedPartitionId != pending.partitionId ||
                         state.partitions.none { it.id == pending.partitionId }) -> true
@@ -2490,6 +2545,11 @@ object UiReducer {
             ReduceResult(state.copy(darkTheme = !state.darkTheme))
 
         UiIntent.RequestEject -> requestEject(state)
+        UiIntent.ReconnectUsbVolume ->
+            ReduceResult(
+                state.withStatus(UiMessage.Key(UiMessageKey.ReconnectUsbRequested)),
+                effects = listOf(UiEffect.ReconnectUsbVolume),
+            )
         is UiIntent.EjectResulted -> ejectResulted(state, intent)
         UiIntent.RequestEjectRescan -> requestEjectRescan(state)
 

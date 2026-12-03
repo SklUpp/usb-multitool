@@ -269,6 +269,7 @@ internal fun ShellTabs(
     backupFolderGrantValid: () -> Boolean,
     onOpenBackupSettings: () -> Unit,
     onBackFromSettings: () -> Unit,
+    onRequestUsbPermission: () -> Unit = {},
     versionName: String?,
     journalOpen: Boolean,
     modifier: Modifier = Modifier,
@@ -358,6 +359,8 @@ internal fun ShellTabs(
                         UsbEmptyState(
                             presence = state.presence,
                             modifier = Modifier.fillMaxSize(),
+                            onRequestPermission = onRequestUsbPermission,
+                            onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
                         )
                     } else {
                         tabStateHolder.SaveableStateProvider(target.name) {
@@ -378,6 +381,7 @@ internal fun ShellTabs(
                                 modifier = Modifier.fillMaxSize(),
                                 onPickWindowsFile = onPickWindowsFile,
                                 onPickVentoySettingsFile = onPickVentoySettingsFile,
+                                onRequestUsbPermission = onRequestUsbPermission,
                             )
                             ShellTab.Partitions -> PartitionsScreen(
                                 state = state,

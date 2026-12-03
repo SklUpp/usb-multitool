@@ -319,6 +319,18 @@ enum class UiMessageKey {
     SettingsSourceStale,
     /** The chosen file disappeared or cannot be read; Update is refused. */
     SettingsSourceUnavailable,
+    /** exFAT check/repair requires an attached exFAT partition selected on Partitions. */
+    ExfatPartitionRequired,
+    /** Persistence draft is incomplete: path, label and positive size are mandatory. */
+    PersistenceInvalid,
+    /** Debian/Kali needs the extra `/persistence.conf` acknowledgement. */
+    PersistenceNeedsConf,
+    /** FAT32 on the Ventoy partition cannot hold a file of 4 GiB or more. */
+    PersistenceTooLarge,
+    /** ISO SHA-256 could not be computed; no digest is shown. */
+    IsoHashFailed,
+    /** Host was asked to reopen a volume whose close/sync is unconfirmed. */
+    ReconnectUsbRequested,
 }
 
 /**
@@ -354,6 +366,10 @@ enum class DestructiveAction {
     INITIALIZE_PARTITION_TABLE,
     VENTOY_UNATTEND_XML_WRITE,
     VENTOY_UNATTEND_DISK_LAYOUT,
+    /** Non-destructive in intent, but the block probe writes and restores sectors. */
+    F3_CAPACITY_PROBE,
+    /** exFAT repair writes filesystem metadata after an explicit warning. */
+    EXFAT_REPAIR,
     ;
 
     /**
@@ -617,6 +633,8 @@ fun DestructiveAction.displayName(): String =
         DestructiveAction.INITIALIZE_PARTITION_TABLE -> "initialize partition table"
         DestructiveAction.VENTOY_UNATTEND_XML_WRITE -> "write generated unattend XML"
         DestructiveAction.VENTOY_UNATTEND_DISK_LAYOUT -> "wipe/partition target PC disk via unattend"
+        DestructiveAction.F3_CAPACITY_PROBE -> "F3 capacity probe"
+        DestructiveAction.EXFAT_REPAIR -> "exFAT repair"
     }
 
 /** Persisted UI language. [System] follows the device locale. */
@@ -1020,6 +1038,15 @@ data class AppUiState(
      * Never auto-started.
      */
     val smartResult: SmartOutcome? = null,
+
+    /** Last capacity/counterfeit probe for the current attachment; null until run. */
+    val f3Result: F3ProbeOutcome? = null,
+    /** Last exFAT check (and optional repair) result for [ExfatCheckOutcome.partitionId]. */
+    val exfatCheckOutcome: ExfatCheckOutcome? = null,
+    /** Upper-case SHA-256 by absolute ISO path; absent until that file was hashed. */
+    val ventoyIsoSha256: Map<String, String> = emptyMap(),
+    /** Absolute ISO path whose SHA-256 is currently being computed; null when idle. */
+    val ventoyIsoHashingPath: String? = null,
 
     /** User-selected target FS for the next Format action (picker). */
     val selectedFormatId: FilesystemId = FilesystemId.FAT,

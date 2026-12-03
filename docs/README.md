@@ -2,8 +2,9 @@
 
 Android-приложение для работы с внешними USB-накопителями без root: просмотр
 диска и разделов, создание и изменение MBR/GPT, файловые операции на
-FAT/exFAT/NTFS/ext4, запись raw-образов, установка Ventoy и подготовка
-Windows-носителя, rescue/backup и диагностика.
+FAT/exFAT/NTFS/ext4, запись raw-образов, установка Ventoy, Windows-носитель,
+persistence `.dat`, проверка ёмкости F3, fsck exFAT, rescue/backup и
+диагностика.
 
 ## Документы
 

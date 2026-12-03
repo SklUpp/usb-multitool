@@ -39,9 +39,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,7 +52,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -1415,9 +1411,8 @@ private fun FactRow(
         },
         trailingContent = if (interactive && onClick != null) {
             {
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = null,
+                GlyphIcon(
+                    glyph = Glyph.Edit,
                     modifier = Modifier.size(18.dp),
                     tint = if (!enabled) {
                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -1633,10 +1628,7 @@ private fun RawWriteSection(
                             state.operation?.state != OperationState.Queued,
                         modifier = Modifier.semantics { contentDescription = clearA11y },
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = null,
-                        )
+                        GlyphIcon(glyph = Glyph.Close)
                     }
                 }
 

@@ -30,8 +30,9 @@ Native: `libusb_native.so`; статические upstream-архивы `fatfs_
 `scripts/fetch-third-party.sh` — только для CI/Linux. Скрипт
 скачивает pinned-версии, проверяет commit/digest и идемпотентно применяет патчи:
 FatFs `ff16p1..p4`, ntfs-3g mkntfs-library, lwext4 teardown/O_EXCL, SectorForge
-progress map. exfatprogs vendored 1.4.3. F3 и ddrescue скачиваются, но в
-`libusb_native.so` не компилируются.
+progress map. exfatprogs vendored 1.4.3. F3 скачивается pinned-версией и
+прогоняется host-тестом `app/src/main/cpp/host/f3_host_test.c`; ddrescue
+скачивается, но в `libusb_native.so` не компилируется.
 
 SectorForge bridge собирается Gradle-задачей `buildSfBridge`:
 `cargo +1.99.1 build --locked --release --target aarch64-linux-android`.
@@ -58,6 +59,7 @@ Host-тесты:
 ```bash
 make -C native-tests/fatfs test
 ./scripts/run-exfat-fsck-host-test.sh
+./scripts/run-f3-host-test.sh
 ./scripts/run-ntfs-host-test.sh
 ./scripts/run-ext-host-test.sh
 ./scripts/run-usb-block-host-test.sh
@@ -65,7 +67,8 @@ cargo +1.99.1 test --locked --manifest-path app/src/main/rust/sf-bridge/Cargo.to
 ```
 
 Host-тесты используют file-backed образы и fake block callbacks; реальный USB,
-FUSE и root не нужны.
+FUSE и root не нужны. F3 host test собирает
+`app/src/main/cpp/host/f3_host_test.c` против pinned `third_party/f3`.
 
 ## CI
 
@@ -81,7 +84,7 @@ Workflow `.github/workflows/android-debug.yml`, ветка
   1. fetch + Rust cache (`Cargo.lock`) + Rust 1.99.1 + `cargo test` для sf-bridge;
   2. JDK 21, `setup-gradle`, кэш NDK/CMake/SDK по `libs.versions.toml`;
   3. SDK install (platform-tools, android-36, build-tools, NDK, CMake);
-  4. exFAT fsck host, NTFS host, EXT host, FAT streaming, usb_block host;
+  4. exFAT fsck host, F3 probe host, NTFS host, EXT host, FAT streaming, usb_block host;
   5. `:app:assembleDebug`;
   6. `check-16kb-alignment.sh`;
   7. `:app:lintDebug`;
@@ -136,6 +139,11 @@ Fallback версии — `defaultConfig` в `app/build.gradle.kts` (`versionCod
 - EXT host: mkfs → mount → CRUD, dirty refuse, failed-umount teardown, UTF-8
   names, usage bounds.
 - exFAT host: corrupted image check, repair, re-check, zero writes on read-only.
+- F3 host: `app/src/main/cpp/host/f3_host_test.c` compiles against
+  `third_party/f3` and checks fake/capacity geometry on a file-backed image;
+  probe writes test blocks, restore returns every saved sector, and a failed
+  restore is reported as failure rather than a trusted capacity. It does not
+  touch real USB and uses fake block callbacks.
 - usb_block host: slot ownership `-EBUSY`, dispatch/range checks, unregister with
   concurrent reader.
 

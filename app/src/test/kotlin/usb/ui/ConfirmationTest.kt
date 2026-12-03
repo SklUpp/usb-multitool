@@ -935,6 +935,10 @@ class UiStateMachineTest {
     @Test
     fun fakeCapacityActionIsNoLongerOffered() {
         assertFalse(DestructiveAction.entries.any { it.name.contains("FAKE") })
+        assertTrue(DestructiveAction.entries.contains(DestructiveAction.F3_CAPACITY_PROBE))
+        assertTrue(DestructiveAction.entries.contains(DestructiveAction.EXFAT_REPAIR))
+        assertEquals("F3 capacity probe", DestructiveAction.F3_CAPACITY_PROBE.displayName())
+        assertEquals("exFAT repair", DestructiveAction.EXFAT_REPAIR.displayName())
         assertEquals("restore GPT backup", DestructiveAction.GPT_RESTORE.displayName())
     }
 
@@ -1373,4 +1377,80 @@ class UiStateMachineTest {
         assertTrue(op.commitReached)
     }
 
+}
+
+/** New probe/repair gates must stay confirmations with a real device and partition pin. */
+class ProbeRepairConfirmationTest {
+    private val device =
+        DeviceIdentity(
+            label = "Kingston DataTraveler (USB 0001:0002)",
+            capacityBytes = 15_728_640_000uL,
+        )
+
+    private fun exfatReady(): AppUiState =
+        AppUiState(
+            presence = DevicePresence.Ready,
+            device = device,
+            partitions =
+                listOf(
+                    PartitionTab(
+                        id = "1",
+                        name = "DATA",
+                        readOnly = false,
+                        filesystemId = usb.fs.FilesystemId.EXFAT,
+                        startLba = 2048uL,
+                        sectorCount = 4096uL,
+                    ),
+                ),
+            selectedPartitionId = "1",
+            partitionSelectionInitialized = true,
+        )
+
+    @Test
+    fun f3ProbeRequiresExplicitConfirmation() {
+        val pending = UiReducer.reduce(exfatReady(), UiIntent.RequestF3Probe)
+        assertEquals(
+            DestructiveAction.F3_CAPACITY_PROBE,
+            pending.state.pendingConfirmation?.action,
+        )
+        val effect =
+            UiReducer.reduce(pending.state, UiIntent.ConfirmDestructive).effects.single()
+                as UiEffect.SubmitDestructive
+        assertEquals(DestructiveAction.F3_CAPACITY_PROBE, effect.action)
+        assertEquals(device, effect.confirmation.identity)
+    }
+
+    @Test
+    fun exfatRepairPinsTheSelectedPartition() {
+        val pending = UiReducer.reduce(exfatReady(), UiIntent.RequestExfatRepair("1"))
+        val confirmation = pending.state.pendingConfirmation
+        assertNotNull(confirmation)
+        assertEquals(DestructiveAction.EXFAT_REPAIR, confirmation!!.action)
+        assertEquals("1", confirmation.partitionId)
+        val effect =
+            UiReducer.reduce(pending.state, UiIntent.ConfirmDestructive).effects.single()
+                as UiEffect.SubmitDestructive
+        assertEquals(DestructiveAction.EXFAT_REPAIR, effect.action)
+        assertEquals("1", effect.confirmation.partitionId)
+    }
+
+    @Test
+    fun exfatRepairRefusesNonExfatTarget() {
+        val fat = exfatReady().copy(
+            partitions =
+                listOf(
+                    PartitionTab(
+                        id = "1",
+                        name = "DATA",
+                        readOnly = false,
+                        filesystemId = usb.fs.FilesystemId.FAT,
+                        startLba = 2048uL,
+                        sectorCount = 4096uL,
+                    ),
+                ),
+        )
+        val result = UiReducer.reduce(fat, UiIntent.RequestExfatRepair("1"))
+        assertNull(result.state.pendingConfirmation)
+        assertEquals(UiMessage.Key(UiMessageKey.ExfatPartitionRequired), result.state.statusMessage)
+    }
 }

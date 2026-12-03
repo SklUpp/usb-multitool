@@ -1,0 +1,1 @@
+USB OTG без root: FAT32/exFAT/NTFS/ext4, Ventoy, F3, восстановление.
