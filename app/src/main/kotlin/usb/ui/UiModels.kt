@@ -1092,7 +1092,7 @@ data class AppUiState(
     val numberLocale: Locale
         get() = when (language) {
             AppLanguage.System -> Locale.getDefault()
-            AppLanguage.Russian -> Locale("ru")
+            AppLanguage.Russian -> Locale.forLanguageTag("ru")
             AppLanguage.English -> Locale.US
         }
 

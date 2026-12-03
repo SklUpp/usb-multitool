@@ -1119,7 +1119,7 @@ class FilesOperationsBatchTest {
         override fun close() = Unit
     }
 
-    private open class MemorySafFolder(
+    internal open class MemorySafFolder(
         private val onFileCreated: ((Uri) -> Unit)? = null,
     ) : BatchSafFolder {
         private data class Node(val name: String, val isDirectory: Boolean, val parent: Uri?)
