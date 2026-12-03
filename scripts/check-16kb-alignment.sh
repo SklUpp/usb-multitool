@@ -70,6 +70,18 @@ for apk in "$@"; do
     echo "::error::$name: zipalign -c -P 16 failed; uncompressed native libraries are not 16 KB aligned" >&2
     rc=1
   fi
+  if ! python3 - "$apk" <<'PY'; then
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as zf:
+    bad = [i.filename for i in zf.infolist()
+           if i.filename.startswith("lib/") and i.filename.endswith(".so")
+           and i.compress_type != zipfile.ZIP_STORED]
+if bad:
+    sys.stderr.write("::error::compressed .so entries (must be STORED for 16 KB alignment): " + ", ".join(bad) + "\n")
+    sys.exit(1)
+PY
+    rc=1
+  fi
 
   out="$tmp/$name-$RANDOM"
   mkdir -p "$out"
