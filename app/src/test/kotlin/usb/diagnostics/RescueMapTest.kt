@@ -35,6 +35,43 @@ class RescueMapTest {
         assertEquals(listOf(0UL until 16UL), map.copied)
     }
 
+    @Test fun decodeRejectsZeroSectorCount() {
+        try {
+            RescueMap.decode("usb-rescue-map 2\nkind=COPY\nsectorCount=0\n")
+            fail("expected zero sectorCount to be rejected")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("sectorCount"))
+        }
+    }
+
+    @Test fun decodeRejectsZeroLengthRun() {
+        try {
+            RescueMap.decode("usb-rescue-map 2\nkind=COPY\nsectorCount=4\n0 0 COPIED\n")
+            fail("expected zero-length run to be rejected")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("zero"))
+        }
+    }
+
+    @Test fun decodeRejectsOverlongRunLineBeforeSplitting() {
+        val line = "0 " + "1".repeat(200) + " COPIED"
+        try {
+            RescueMap.decode("usb-rescue-map 2\nkind=COPY\nsectorCount=4\n$line\n")
+            fail("expected overlong run line to be rejected")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("max"))
+        }
+    }
+
+    @Test fun identityWithLineBreakIsRejected() {
+        try {
+            RescueMap.forRestore(4UL, sectorSize = 512, identity = "A\nsectorCount=999")
+            fail("expected newline identity to be rejected")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("CR or LF"))
+        }
+    }
+
     @Test fun encodeDecodeRoundTrip() {
         val map = RescueMap.whole(32UL)
         map.markCopied(0UL, 8UL)
@@ -145,13 +182,16 @@ class RescueMapTest {
         }
         assertEquals(0, disk.bytesWritten)
 
+        val operation = DiskOperation("bench")
         val report = Diagnostics.writeBenchmark(
             disk,
             identity = identity,
             confirmation = DestructiveConfirmation(identity, disk.geometry.capacityBytes),
             startLba = 2048UL,
             sectors = 4UL,
+            operation = operation,
         )
+        assertTrue(operation.mutationAttempted)
         assertEquals(4 * 512L, report.bytesWritten)
         assertEquals(2048UL, report.startLba)
         assertEquals(listOf(2048UL, 2049UL, 2050UL, 2051UL), disk.writes)

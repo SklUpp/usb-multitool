@@ -119,20 +119,8 @@ data class VentoyAssets(
             strict: Boolean = true,
         ): VentoyAssets {
             val boot = assetManager.open("$basePath/boot.img").use { it.readBytes() }
-            val core = runCatching {
-                assetManager.open("$basePath/core.img.xz").use { it.readBytes() }
-            }.getOrElse {
-                assetManager.open("$basePath/core.img").use { it.readBytes() }
-            }
-            val disk = runCatching {
-                assetManager.open("$basePath/ventoy.disk.img.xz").use { it.readBytes() }
-            }.getOrElse {
-                runCatching {
-                    assetManager.open("$basePath/ventoy.disk.img").use { it.readBytes() }
-                }.getOrElse {
-                    assetManager.open("$basePath/efi_part.img").use { it.readBytes() }
-                }
-            }
+            val core = assetManager.open("$basePath/core.img.xz").use { it.readBytes() }
+            val disk = assetManager.open("$basePath/ventoy.disk.img.xz").use { it.readBytes() }
 
             var rel = PINNED_RELEASE
             var com = PINNED_COMMIT
@@ -199,15 +187,9 @@ data class VentoyAssets(
             dir: java.io.File,
             strict: Boolean = true,
         ): VentoyAssets {
-            val boot = java.io.File(dir, "boot.img").readBytes()
-            val coreFile = java.io.File(dir, "core.img.xz").takeIf { it.exists() }
-                ?: java.io.File(dir, "core.img")
-            val core = coreFile.readBytes()
-
-            val diskFile = java.io.File(dir, "ventoy.disk.img.xz").takeIf { it.exists() }
-                ?: java.io.File(dir, "ventoy.disk.img").takeIf { it.exists() }
-                ?: java.io.File(dir, "efi_part.img")
-            val disk = diskFile.readBytes()
+            val boot = readAssetFile(java.io.File(dir, "boot.img"), "boot.img")
+            val core = readAssetFile(java.io.File(dir, "core.img.xz"), "core.img.xz")
+            val disk = readAssetFile(java.io.File(dir, "ventoy.disk.img.xz"), "ventoy.disk.img.xz")
 
             var rel = PINNED_RELEASE
             val verFile = java.io.File(dir, "version")
@@ -260,6 +242,15 @@ data class VentoyAssets(
             return assets
         }
 
+        /** Read one release member, refusing an oversized file before allocating its bytes. */
+        private fun readAssetFile(file: java.io.File, label: String): ByteArray {
+            require(file.isFile) { "$label is missing from ${file.parentFile}" }
+            require(file.length() <= MAX_COMPRESSED_ASSET_BYTES) {
+                "$label is ${file.length()} bytes; limit is $MAX_COMPRESSED_ASSET_BYTES"
+            }
+            return file.readBytes()
+        }
+
         fun isXz(data: ByteArray): Boolean {
             if (data.size < 6) return false
             return data[0] == 0xFD.toByte() &&
@@ -280,7 +271,11 @@ data class VentoyAssets(
             require(maxBytes >= 0) { "maxBytes must be non-negative, was $maxBytes" }
             try {
                 val bais = java.io.ByteArrayInputStream(data)
-                val xzIn = org.apache.commons.compress.compressors.xz.XZCompressorInputStream(bais)
+                val xzIn = org.apache.commons.compress.compressors.xz.XZCompressorInputStream(
+                    bais,
+                    false,
+                    XZ_MEMORY_LIMIT_KB,
+                )
                 val baos = java.io.ByteArrayOutputStream()
                 val buf = ByteArray(65536)
                 var total = 0L
@@ -303,6 +298,10 @@ data class VentoyAssets(
 
         /** Upper bound for one decompressed Ventoy asset (64 MiB). */
         const val MAX_DECOMPRESSED_ASSET_BYTES: Long = 64L * 1024 * 1024
+
+        /** Upper bound for one on-disk release member; also the decoder memory ceiling. */
+        const val MAX_COMPRESSED_ASSET_BYTES: Long = 64L * 1024 * 1024
+        private const val XZ_MEMORY_LIMIT_KB = 64 * 1024
 
         private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
     }

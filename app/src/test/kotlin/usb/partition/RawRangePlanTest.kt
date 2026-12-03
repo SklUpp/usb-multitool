@@ -1,6 +1,7 @@
 package usb.partition
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -267,6 +268,45 @@ class RawRangePlanTest {
         val hit = geometry.overlaps(2007UL, 1UL).single()
         assertEquals(RawObjectKind.TableArea, hit.target.kind)
         assertTrue(hit.fullyCovered)
+    }
+
+    @Test fun truncatedCopyWithKnownOffMediumBackupAreaIsComplete() {
+        val header = gptHeader().copy(backupLba = 5000UL)
+        val table = gptTable().copy(
+            gptHeader = header,
+            gptBackupHeaderLba = null,
+            gptBackupEntriesLba = 4968UL,
+            diskSectorCount = 1000UL,
+        )
+        val geometry = RawRangeGeometry.from(table, 1000UL, sectorSize)
+        assertTrue(geometry.metadataComplete)
+        assertEquals(null, geometry.metadataProblem)
+    }
+
+    @Test fun truncatedCopyWithUnknownBackupArrayIsUnknown() {
+        val header = gptHeader().copy(backupLba = 5000UL)
+        val table = gptTable().copy(
+            gptHeader = header,
+            gptBackupHeaderLba = null,
+            gptBackupEntriesLba = null,
+            diskSectorCount = 1000UL,
+        )
+        val geometry = RawRangeGeometry.from(table, 1000UL, sectorSize)
+        assertFalse(geometry.metadataComplete)
+        assertEquals(RawSchemeProblem.GptBackupMetadataUnknown, geometry.metadataProblem)
+    }
+
+    @Test fun truncatedCopyWhoseBackupArrayOverlapsMediumIsUnknown() {
+        val header = gptHeader().copy(backupLba = 1005UL)
+        val table = gptTable().copy(
+            gptHeader = header,
+            gptBackupHeaderLba = null,
+            gptBackupEntriesLba = 995UL,
+            diskSectorCount = 1000UL,
+        )
+        val geometry = RawRangeGeometry.from(table, 1000UL, sectorSize)
+        assertFalse(geometry.metadataComplete)
+        assertEquals(RawSchemeProblem.GptBackupMetadataUnknown, geometry.metadataProblem)
     }
 
     @Test fun unknownBackupArrayLocationFailsClosed() {

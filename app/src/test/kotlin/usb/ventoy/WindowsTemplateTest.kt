@@ -97,6 +97,16 @@ class WindowsTemplateTest {
     }
 
     @Test
+    fun doctypeIsRejectedInUtf32() {
+        val xml = """<?xml version="1.0" encoding="UTF-32"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><unattend/>"""
+        for (charset in listOf(Charsets.UTF_32LE, Charsets.UTF_32BE)) {
+            assertThrows(InvalidTemplateException::class.java) {
+                WindowsTemplate.inspect(xml.toByteArray(charset))
+            }
+        }
+    }
+
+    @Test
     fun bindRootCheckRequiresUnattendNamespace() {
         assertThrows(InvalidTemplateException::class.java) {
             WindowsTemplate.inspect("<root/>".toByteArray(), requireUnattendRoot = true)

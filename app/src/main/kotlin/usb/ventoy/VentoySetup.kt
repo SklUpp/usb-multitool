@@ -700,15 +700,8 @@ object VentoySetup {
                 )
             if (entry.isDirectory) throw NotOnVentoyPartitionException("\"$image\" is a directory")
         }
-        val existingJsonBytes: ByteArray?
-        val existingJson: String?
-        if (imagePaths.isEmpty()) {
-            existingJsonBytes = null
-            existingJson = readText(volume, CONFIG_PATH)
-        } else {
-            existingJsonBytes = readTextBytes(volume, CONFIG_PATH)
-            existingJson = existingJsonBytes?.let { String(it, Charsets.UTF_8) }
-        }
+        val existingJsonBytes = readTextBytes(volume, CONFIG_PATH)
+        val existingJson = existingJsonBytes?.let { strictUtf8(it) }
         val renamedJson = renameFromXmlName?.let { WindowsSetup.renameTemplateReferences(existingJson, it, path) }
         val configJson = renamedJson ?: existingJson
         val mergedJson = if (imagePaths.isEmpty()) configJson else WindowsSetup.mergeAutoInstall(configJson, imagePaths, path, options, false)
@@ -757,6 +750,7 @@ object VentoySetup {
             existingXml = existing,
             imagePaths = imagePaths,
             existingJsonBytes = existingJsonBytes,
+            renameOnlyConfigRewrite = renamedJson != null && imagePaths.isEmpty(),
         )
         if (existing == null) {
             createNewFile(volume, path, generated)
@@ -1314,9 +1308,10 @@ object VentoySetup {
         existingXml: ByteArray?,
         imagePaths: List<String>,
         existingJsonBytes: ByteArray?,
+        renameOnlyConfigRewrite: Boolean = false,
     ) {
         if (existingXml != null) backupBeforeReplace(volume, xmlPath, existingXml)
-        if (imagePaths.isNotEmpty()) {
+        if (imagePaths.isNotEmpty() || renameOnlyConfigRewrite) {
             existingJsonBytes?.let { backupBeforeReplace(volume, CONFIG_PATH, it) }
         }
     }

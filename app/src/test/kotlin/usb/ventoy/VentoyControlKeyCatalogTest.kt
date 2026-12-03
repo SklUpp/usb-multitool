@@ -207,6 +207,18 @@ class VentoyControlKeyCatalogTest {
     }
 
     @Test
+    fun readBoundedFailsInsteadOfSpinningOnZeroByteReads() {
+        val stalled =
+            object : InputStream() {
+                override fun read(): Int = 0
+                override fun read(b: ByteArray, off: Int, len: Int): Int = 0
+            }
+        assertThrows(VentoyControlKeyCatalogException::class.java) {
+            VentoyControlKeyCatalogClient.readBounded(stalled)
+        }
+    }
+
+    @Test
     fun catalogUrlIsPinnedHttpsRawGithub() {
         assertEquals(
             "https://raw.githubusercontent.com/ventoy/Ventoy/v1.1.18/Plugson/www/plugson_control.html",

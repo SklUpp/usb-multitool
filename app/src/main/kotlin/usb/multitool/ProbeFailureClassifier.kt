@@ -12,10 +12,11 @@ import usb.ui.DevicePresence
  * BusyException/EjectedException → Busy;
  * SecurityException → PermissionRequired;
  * Disconnected/CSW/InvalidCsw/NonMeaningfulCsw/Closed → Disconnected;
- * after the whole chain, Sense/Unsupported/IoFailure/other DiskException/unknown → Ready.
+ * a cause-less IoFailure (direct transport/protocol failure, e.g. short capacity data)
+ * → Disconnected; after the whole chain, Sense/Unsupported/other DiskException/unknown → Ready.
  *
  * [DiskException.IoFailure] wrappers must not short-circuit: OperationExecutor wraps
- * non-DiskException failures as IoFailure(message, cause).
+ * non-DiskException failures as IoFailure(message, cause), so only walk their causes.
  */
 internal object ProbeFailureClassifier {
     fun presenceOf(failure: Throwable?): DevicePresence {
@@ -30,8 +31,12 @@ internal object ProbeFailureClassifier {
                 is DiskException.InvalidCsw,
                 is DiskException.NonMeaningfulCsw,
                 is DiskException.Closed -> return DevicePresence.Disconnected
-                // Sense / Unsupported / IoFailure / other DiskException / unknown:
-                // keep walking so a wrapped Busy/Disconnected cause still wins.
+                is DiskException.IoFailure -> {
+                    // A bare transport failure must not become Ready-without-partitions.
+                    if (t.cause == null) return DevicePresence.Disconnected
+                }
+                // Sense / Unsupported / other DiskException / unknown: keep walking so a
+                // wrapped Busy/Disconnected cause still wins.
                 else -> Unit
             }
             t = t.cause

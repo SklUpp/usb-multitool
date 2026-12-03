@@ -58,7 +58,7 @@ class ProbeFailureClassifierTest {
     }
 
     @Test
-    fun senseUnsupportedAndIoStayReady() {
+    fun senseAndUnsupportedStayReadyWhileBareIoIsTransport() {
         assertEquals(
             DevicePresence.Ready,
             ProbeFailureClassifier.presenceOf(DiskException.SenseError(0x70, 0x02, 0x3A, 0x00)),
@@ -68,8 +68,13 @@ class ProbeFailureClassifierTest {
             ProbeFailureClassifier.presenceOf(DiskException.UnsupportedCommand("no")),
         )
         assertEquals(
-            DevicePresence.Ready,
+            DevicePresence.Disconnected,
             ProbeFailureClassifier.presenceOf(DiskException.IoFailure("READ CAPACITY(16) failed")),
+        )
+        assertTrue(
+            ProbeFailureClassifier.isTransportDisconnect(
+                DiskException.IoFailure("READ CAPACITY(10) delivered 0 of 8 bytes"),
+            ),
         )
         assertFalse(
             ProbeFailureClassifier.isTransportDisconnect(

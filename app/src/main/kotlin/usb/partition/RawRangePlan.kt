@@ -147,12 +147,23 @@ data class RawRangeGeometry(
                 addZone(objects, 0UL, primaryEnd, RawObjectKind.TableArea, diskSectorCount)
                 val backupHeaderLba = table.gptBackupHeaderLba
                 val backupEntriesLba = table.gptBackupEntriesLba
+                // GPT permits a displaced backup entry array, so an unknown array location
+                // cannot be inferred from the header. Only a known array start and header
+                // both past the medium prove the whole backup area absent.
+                fun backupEntirelyOffMedium(headerLba: ULong, arrayLba: ULong?): Boolean =
+                    arrayLba != null && headerLba >= diskSectorCount && arrayLba >= diskSectorCount
                 when {
+                    // A truncated copy may declare its backup beyond the medium, but the
+                    // read path clears gptBackupHeaderLba in that case; consult the header.
+                    backupEntirelyOffMedium(header.backupLba, backupEntriesLba) -> Unit
                     backupHeaderLba == null ->
                         metadataProblem = RawSchemeProblem.GptBackupMetadataUnknown
-                    // A truncated copy declares its backup beyond the medium: there is no
-                    // backup metadata here to hide, so nothing is claimed incomplete.
-                    backupHeaderLba >= diskSectorCount -> Unit
+                    // A directly constructed table may retain an off-medium backup header.
+                    backupHeaderLba >= diskSectorCount -> {
+                        if (!backupEntirelyOffMedium(backupHeaderLba, backupEntriesLba)) {
+                            metadataProblem = RawSchemeProblem.GptBackupMetadataUnknown
+                        }
+                    }
                     backupEntriesLba == null ->
                         // The validated backup header did not describe its entry array, so
                         // its location is unknown; never predict or hide it.

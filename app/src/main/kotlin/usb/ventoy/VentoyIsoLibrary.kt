@@ -110,8 +110,6 @@ object VentoyIsoLibrary {
             )
         }
 
-        operation.mutationAttempted = true
-
         // Fixed-length temps: never embed [name] so near-255 LFN stems stay valid.
         val temp = uniqueShortChild(volume, directory, "i")
         val backup = uniqueShortChild(volume, directory, "b")
@@ -165,6 +163,8 @@ object VentoyIsoLibrary {
                     }
                     if (!created) {
                         // Phase 1: exclusive empty create — ownership only after success.
+                        // First disk mutation: mark it only now, not before the read begins.
+                        operation.mutationAttempted = true
                         volume.write(
                             path = temp,
                             data = ByteArray(0),
@@ -186,6 +186,7 @@ object VentoyIsoLibrary {
                     operation.report(written)
                 }
                 if (!created) {
+                    operation.mutationAttempted = true
                     volume.write(
                         path = temp,
                         data = ByteArray(0),
@@ -242,8 +243,26 @@ object VentoyIsoLibrary {
             )
         } catch (failure: Throwable) {
             if (!committed) {
-                if (targetMoved) safe(cleanupErrors, onCleanupFailure) { removeIfPresent(volume, target) }
-                if (backupMoved) safe(cleanupErrors, onCleanupFailure) { volume.rename(backup, target) }
+                if (backupMoved) {
+                    if (targetMoved) {
+                        // Verify the backup can be restored before deleting the only other copy.
+                        var restorable = false
+                        safe(cleanupErrors, onCleanupFailure) {
+                            restorable = volume.statOrNull(backup) != null
+                        }
+                        if (restorable) {
+                            safe(cleanupErrors, onCleanupFailure) { removeIfPresent(volume, target) }
+                            safe(cleanupErrors, onCleanupFailure) { volume.rename(backup, target) }
+                        }
+                        // Missing backup: keep the new target rather than risk losing both.
+                    } else {
+                        // Target rename never happened: restore directly even if a
+                        // transient stat failed; rename is the authoritative operation.
+                        safe(cleanupErrors, onCleanupFailure) { volume.rename(backup, target) }
+                    }
+                } else if (targetMoved) {
+                    safe(cleanupErrors, onCleanupFailure) { removeIfPresent(volume, target) }
+                }
                 if (tempOwned) safe(cleanupErrors, onCleanupFailure) { removeIfPresent(volume, temp) }
                 safe(cleanupErrors, onCleanupFailure) { volume.sync() }
             }

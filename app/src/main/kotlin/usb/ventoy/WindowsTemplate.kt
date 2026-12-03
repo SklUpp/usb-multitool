@@ -75,14 +75,16 @@ object WindowsTemplate {
 
     internal fun containsDoctypeOrEntity(bytes: ByteArray): Boolean {
         if (bytes.isEmpty()) return false
-        // XML entity declarations require a DOCTYPE. Check UTF-8 and both UTF-16 byte
-        // orders; rejecting before parse is the fail-closed path on Android, whose parser
-        // does not support every standard JAXP hardening feature.
+        // XML entity declarations require a DOCTYPE. Check UTF-8, both UTF-16 byte orders
+        // and both UTF-32 byte orders; rejecting before parse is the fail-closed path on
+        // Android, whose parser does not support every standard JAXP hardening feature.
         val texts =
             listOf(
                 String(bytes, Charsets.UTF_8),
                 String(bytes, Charsets.UTF_16LE),
                 String(bytes, Charsets.UTF_16BE),
+                String(bytes, Charsets.UTF_32LE),
+                String(bytes, Charsets.UTF_32BE),
             )
         return texts.any { text ->
             val lower = text.lowercase()

@@ -306,6 +306,46 @@ class UsbDiskTest {
     }
 
     @Test
+    fun probeCapacityRejectsShortCapacity10Data() {
+        val op = ScsiCommand.OP_READ_CAPACITY10
+        val session = object : FakeBotSession() {
+            override fun transfer(cdb: ScsiCdb, data: ByteBuffer?, timeoutMs: Int): CswResult {
+                if ((cdb.bytes[0].toInt() and 0xFF) == op) {
+                    data!!.put(1)
+                    return CswResult(CswStatus.PASSED, 0, cdb.transferLength - 1)
+                }
+                return super.transfer(cdb, data, timeoutMs)
+            }
+        }
+        val failure = assertThrows(DiskException.IoFailure::class.java) {
+            UsbDisk.probeCapacity(session)
+        }
+        assertTrue(failure.message!!.contains("READ CAPACITY(10)"))
+    }
+
+    @Test
+    fun probeCapacityRejectsShortCapacity16Data() {
+        val op = ScsiCommand.OP_READ_CAPACITY16
+        val session = object : FakeBotSession(
+            capacityLastLba10 = 0xFFFF_FFFFUL,
+            capacity16LastLba = 2047UL,
+        ) {
+            override fun transfer(cdb: ScsiCdb, data: ByteBuffer?, timeoutMs: Int): CswResult {
+                if ((cdb.bytes[0].toInt() and 0xFF) == op) {
+                    data!!.put(1)
+                    data.put(2)
+                    return CswResult(CswStatus.PASSED, 0, cdb.transferLength - 2)
+                }
+                return super.transfer(cdb, data, timeoutMs)
+            }
+        }
+        val failure = assertThrows(DiskException.IoFailure::class.java) {
+            UsbDisk.probeCapacity(session)
+        }
+        assertTrue(failure.message!!.contains("READ CAPACITY(16)"))
+    }
+
+    @Test
     fun geometryRejectsCapacityOverflow() {
         assertThrows(IllegalArgumentException::class.java) {
             BlockGeometry(4096, ULong.MAX_VALUE)

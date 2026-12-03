@@ -135,6 +135,7 @@ object Diagnostics {
         while (lba < end) {
             if (!operation.isActive()) break
             buf.clear()
+            operation.mutationAttempted = true
             disk.write(lba, buf)
             written += disk.geometry.sectorSize.toLong()
             lba++
@@ -293,6 +294,9 @@ object Rescue {
             "COPY map sectorCount ${map.sectorCount} != disk ${disk.geometry.sectorCount}"
         }
         val sectorSize = disk.geometry.sectorSize
+        require(disk.geometry.capacityBytes <= Long.MAX_VALUE.toULong()) {
+            "Disk capacity exceeds supported progress range"
+        }
         if (map.sectorSize != null) {
             require(map.sectorSize == sectorSize) {
                 "COPY map sectorSize ${map.sectorSize} != disk $sectorSize"

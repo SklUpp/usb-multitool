@@ -603,6 +603,11 @@ open class UsbDisk(
                     return readCapacity16(session)
                 }
                 buf10.flip()
+                if (buf10.remaining() != 8) {
+                    throw DiskException.IoFailure(
+                        "READ CAPACITY(10) delivered ${buf10.remaining()} bytes, expected 8",
+                    )
+                }
                 buf10.order(ByteOrder.BIG_ENDIAN)
                 val lastLba = buf10.int.toUInt().toULong()
                 val blockLength = buf10.int
@@ -637,6 +642,11 @@ open class UsbDisk(
                 when (status.status) {
                     CswStatus.PASSED -> {
                         buf.flip()
+                        if (buf.remaining() != 32) {
+                            throw DiskException.IoFailure(
+                                "READ CAPACITY(16) delivered ${buf.remaining()} bytes, expected 32",
+                            )
+                        }
                         buf.order(ByteOrder.BIG_ENDIAN)
                         val lastLba = buf.long.toULong()
                         require(lastLba != ULong.MAX_VALUE) {

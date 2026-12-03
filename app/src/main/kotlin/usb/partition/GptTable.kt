@@ -223,6 +223,9 @@ object GptTable {
             val start = leULong(rawEntries, off + 32)
             val end = leULong(rawEntries, off + 40)
             require(end >= start) { "GPT entry end < start" }
+            require(end < disk.sectorCount) {
+                "GPT entry ends at LBA $end past disk capacity ${disk.sectorCount}"
+            }
             val count = end - start + 1UL
             require(start >= firstUsable && end <= lastUsable) {
                 "GPT entry outside usable range"

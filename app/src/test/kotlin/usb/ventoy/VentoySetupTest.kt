@@ -598,6 +598,37 @@ class VentoySetupTest {
     }
 
     @Test
+    fun generateRenameOnlyRewriteBacksUpVentoyJson() {
+        val originalXml =
+            """
+            <unattend xmlns="urn:schemas-microsoft-com:unattend"/>
+            """.trimIndent().toByteArray()
+        val originalJson =
+            """{"auto_install":[{"image":"/ISO/a.iso","template":"/ventoy/old.xml"}]}"""
+                .toByteArray()
+        val volume =
+            InMemoryUsbVolume(
+                mapOf(
+                    "/ventoy/old.xml" to originalXml,
+                    VentoySetup.CONFIG_PATH to originalJson,
+                ),
+            )
+
+        VentoySetup.generateAutounattend(
+            volume = volume,
+            xmlName = "new.xml",
+            params = AutounattendParams(computerName = "PC-ONE"),
+            overwriteXml = true,
+            renameFromXmlName = "/ventoy/old.xml",
+        )
+
+        val backup = volume.paths().single { it.startsWith(VentoySetup.CONFIG_BACKUP_PATH) }
+        assertArrayEquals(originalJson, requireNotNull(volume.fileBytes(backup)))
+        val rewritten = requireNotNull(volume.fileBytes(VentoySetup.CONFIG_PATH)).decodeToString()
+        assertTrue(rewritten.contains("/ventoy/new.xml"))
+    }
+
+    @Test
     fun rawWriteRenamesXmlAndRejectsStaleSourceDigest() {
         val original =
             """

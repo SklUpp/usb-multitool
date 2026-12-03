@@ -12,6 +12,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import usb.operation.DiskOperation
+import usb.fs.UsbFsVolume
 import usb.testutil.InMemoryUsbVolume
 
 class VentoyImageLibraryTest {
@@ -180,6 +181,25 @@ class VentoyImageLibraryTest {
     }
 
     @Test
+    fun syncFailureAfterTargetRenameRestoresBackupBeforeDeletingTarget() {
+        val delegate = InMemoryUsbVolume(mapOf("/ISO/win.img" to byteArrayOf(9, 9)))
+        val volume = FailSyncVolume(delegate, failAt = 2)
+
+        assertThrows(IOException::class.java) {
+            VentoyIsoLibrary.import(
+                volume,
+                ByteArrayInputStream(byteArrayOf(1, 2, 3)),
+                "win.img",
+                DiskOperation("import"),
+                overwrite = true,
+            )
+        }
+
+        assertArrayEquals(byteArrayOf(9, 9), delegate.fileBytes("/ISO/win.img"))
+        assertTrue(delegate.paths().none { it.contains(".xi-") || it.contains(".xb-") })
+    }
+
+    @Test
     fun providerSizeMismatchAbortsWithoutReplacing() {
         val volume = InMemoryUsbVolume(mapOf("/ISO/win.img" to byteArrayOf(9, 9)))
         assertThrows(ImageSizeMismatchException::class.java) {
@@ -210,7 +230,7 @@ class VentoyImageLibraryTest {
             )
         }
         assertArrayEquals(byteArrayOf(9, 9), volume.fileBytes("/ISO/win.img"))
-        assertTrue(operation.mutationAttempted)
+        assertFalse("rejected before the first write", operation.mutationAttempted)
     }
 
     @Test
@@ -278,5 +298,18 @@ class VentoyImageLibraryTest {
         assertThrows(InvalidImageNameException::class.java) {
             VentoyIsoLibrary.requireImportName("")
         }
+    }
+}
+
+private class FailSyncVolume(
+    private val delegate: InMemoryUsbVolume,
+    private val failAt: Int,
+) : UsbFsVolume by delegate {
+    private var syncs = 0
+
+    override fun sync() {
+        syncs++
+        if (syncs == failAt) throw IOException("sync failed")
+        delegate.sync()
     }
 }

@@ -117,6 +117,7 @@ internal object VentoyReleaseArchive {
         while (read < buffer.size) {
             val n = input.read(buffer, read, buffer.size - read)
             if (n < 0) return false
+            if (n == 0) throw VentoyReleaseArchiveException("Archive stream made no progress")
             read += n
         }
         return true
@@ -128,6 +129,7 @@ internal object VentoyReleaseArchive {
         while (remaining > 0L) {
             val n = input.read(sink, 0, minOf(remaining, BLOCK.toLong()).toInt())
             if (n < 0) throw VentoyReleaseArchiveException("Truncated archive payload")
+            if (n == 0) throw VentoyReleaseArchiveException("Archive stream made no progress")
             remaining -= n
         }
     }

@@ -40,6 +40,58 @@ class RawSourceChooserTest {
     }
 
     @Test
+    fun boundedSelectionMatchesFullSortRegardlessOfListOrder() {
+        val names = (1..20).map { "f%02d.bin".format(it) }
+        val volume = InMemoryUsbVolume(names.associate { "/$it" to byteArrayOf(1) })
+        val reversed =
+            object : usb.fs.UsbFsVolume by volume {
+                override fun list(path: String) = volume.list(path).reversed()
+            }
+        val forward = RawSourceChooser.list(volume, "/", maxEntries = 6, maxDepth = 0)
+        val backward = RawSourceChooser.list(reversed, "/", maxEntries = 6, maxDepth = 0)
+        assertEquals(forward.candidates.map { it.path }, backward.candidates.map { it.path })
+        assertEquals(
+            listOf("/f01.bin", "/f02.bin", "/f03.bin", "/f04.bin", "/f05.bin"),
+            forward.candidates.map { it.path },
+        )
+    }
+
+    @Test
+    fun caseOnlyNameTiesAreDeterministic() {
+        val volume =
+            InMemoryUsbVolume(
+                mapOf("/A.img" to byteArrayOf(1), "/a.img" to byteArrayOf(2)),
+            )
+        val reversed =
+            object : usb.fs.UsbFsVolume by volume {
+                override fun list(path: String) = volume.list(path).reversed()
+            }
+        val forward = RawSourceChooser.list(volume, "/", maxEntries = 4, maxDepth = 0)
+        val backward = RawSourceChooser.list(reversed, "/", maxEntries = 4, maxDepth = 0)
+        assertEquals(listOf("A.img", "a.img"), forward.candidates.map { it.name })
+        assertEquals(forward.candidates.map { it.path }, backward.candidates.map { it.path })
+    }
+
+    @Test
+    fun dotEntriesDoNotConsumeSelectionBudget() {
+        val volume = InMemoryUsbVolume((1..5).associate { "/f$it.bin" to byteArrayOf(1) })
+        val withDots =
+            object : usb.fs.UsbFsVolume by volume {
+                override fun list(path: String): List<usb.fs.UsbFsDirEntry> =
+                    if (path == "/") {
+                        listOf(
+                            usb.fs.UsbFsDirEntry(".", isDirectory = true, size = 0L),
+                            usb.fs.UsbFsDirEntry("..", isDirectory = true, size = 0L),
+                        ) + volume.list(path)
+                    } else {
+                        volume.list(path)
+                    }
+            }
+        val listing = RawSourceChooser.list(withDots, "/", maxEntries = 2, maxDepth = 0)
+        assertEquals(listOf("/f1.bin"), listing.candidates.map { it.path })
+    }
+
+    @Test
     fun unreadableSubdirectoryDoesNotHideOtherFiles() {
         val volume =
             InMemoryUsbVolume(

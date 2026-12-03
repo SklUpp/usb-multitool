@@ -119,6 +119,11 @@ object VentoyControlKeyCatalogClient {
         while (true) {
             val read = input.read(buffer)
             if (read < 0) break
+            if (read == 0) {
+                throw VentoyControlKeyCatalogException(
+                    "Plugson control HTML stream returned no bytes; aborting to avoid a read spin",
+                )
+            }
             total += read
             if (total > maxBytes) {
                 throw VentoyControlKeyCatalogException(

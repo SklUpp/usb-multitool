@@ -120,6 +120,25 @@ class BotSessionImplTest {
         assertEquals(listOf(96, BotConstants.CSW_SIZE), channel.inCalls)
     }
 
+
+    @Test
+    fun capacityCommandsRejectShortDataAfterReadingCsw() {
+        for (cdb in listOf(ScsiCommand.readCapacity10(), ScsiCommand.readCapacity16(32))) {
+            val channel = ScriptedBulkChannel()
+            val session = BotSessionImpl(channel)
+            val short = ByteArray(4)
+            channel.queueIn(short)
+            channel.queueCsw(tag = 1, residue = cdb.transferLength - short.size, status = CswStatus.PASSED)
+
+            val failure = assertThrows(DiskException.IoFailure::class.java) {
+                session.transfer(cdb, ByteBuffer.allocate(cdb.transferLength))
+            }
+            assertTrue(failure.message!!.contains("READ CAPACITY"))
+            // CSW must still be consumed before failing so the pipe stays aligned.
+            assertEquals(listOf(cdb.transferLength, BotConstants.CSW_SIZE), channel.inCalls)
+        }
+    }
+
     @Test
     fun bulkInFailureClearsHaltThenReadsCswWithoutReset() {
         val channel = ScriptedBulkChannel()

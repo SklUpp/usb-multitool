@@ -132,40 +132,45 @@ object RawWriter {
             "TransferPlan.MAX_CHUNK must be a multiple of sectorSize"
         }
 
-        var input = openSource(source, admission)
-        fun closeQuietly() {
-            try {
-                input.close()
-            } catch (_: Throwable) {
-            }
-        }
         // Opening resolves magic. An uncompressed image may use its declared length; a
-        // compressed or unknown stream is decoded once here to get the real length without
-        // a temporary file, then reopened for the streaming write.
+        // compressed or unknown stream is decoded once to get the real length without a
+        // temporary file. A probe stream is opened only when the declared size can be
+        // trusted; an unknown-size source goes straight to measurement.
         val measureLimit =
             if (capacity > Long.MAX_VALUE.toULong()) Long.MAX_VALUE else capacity.toLong()
-        var measuredSha: String? = null
+        var input: CountedInputStream? = null
+        fun closeProbe() {
+            val probe = input ?: return
+            input = null
+            // A blocking provider close must not stall measurement or cancellation:
+            // route the probe through the bounded closer and take a fresh admission.
+            val handle = MeasurementHandle(admission.take())
+            handle.attach(probe)
+            handle.cancel()
+            admission.acquire()
+        }
+        val needsDigestPass = !source.snapshot && expectedSha256 != null
         var knownRaw = source.decodedSizeForRawWrite
-        if (knownRaw == null || (!source.snapshot && expectedSha256 != null)) {
+        if (knownRaw != null && !needsDigestPass) {
+            // The declared length is only a hint until magic is read: a mislabeled
+            // compressed file clears knownRaw, so it is remeasured below.
+            input = openSource(source, admission)
+            knownRaw = source.decodedSizeForRawWrite
+        }
+        var measuredSha: String? = null
+        if (knownRaw == null || needsDigestPass) {
             // Unknown size or a provider that may return different bytes: one bounded pass
             // serves both the decoded length and the confirmation digest. A provider SIZE
             // is only authoritative for an immutable snapshot or when no confirmed decoded
             // length exists; expectedDecodedBytes is checked below instead.
-            // A provider close can block; hand the stale stream to the bounded closer so
-            // cancellation can still reach the measurement pass.
-            val staleHandle = MeasurementHandle(admission.take())
-            staleHandle.attach(input)
-            staleHandle.cancel()
-            admission.acquire()
+            closeProbe()
             val checked =
                 measureWithCancellation(source, operation, measureLimit, admission.take())
-            input = openSource(source, admission)
             measuredSha = checked.sha256
             if (knownRaw != null &&
                 (source.snapshot || expectedDecodedBytes == null) &&
                 checked.bytes != knownRaw
             ) {
-                closeQuietly()
                 throw SourceChangedException(
                     "decoded source is ${checked.bytes} bytes but expected $knownRaw",
                 )
@@ -173,7 +178,6 @@ object RawWriter {
             knownRaw = checked.bytes
         }
         if (!source.snapshot && expectedSha256 != null && measuredSha != expectedSha256) {
-            closeQuietly()
             throw SourceChangedException(
                 "source digest changed after confirmation; refusing to write",
             )
@@ -186,26 +190,27 @@ object RawWriter {
                 null
             }
         if (known <= 0L) {
-            closeQuietly()
+            closeProbe()
             throw EmptyImageException()
         }
         if (expectedDecodedBytes != null && known != expectedDecodedBytes) {
-            closeQuietly()
+            closeProbe()
             throw SourceChangedException(
                 "decoded source is $known bytes but the confirmed range expected " +
                     "$expectedDecodedBytes; refusing to write",
             )
         }
         if (known.toULong() > capacity) {
-            closeQuietly()
+            closeProbe()
             throw ImageTooLargeException("image $known exceeds selected range $capacity bytes")
         }
+        val stream = input ?: openSource(source, admission)
         val writeStarted = System.nanoTime()
         val result =
             try {
                 streamToRange(
                     source = source,
-                    input = input,
+                    input = stream,
                     disk = disk,
                     range = range,
                     capacity = capacity,
@@ -219,7 +224,7 @@ object RawWriter {
             } catch (primary: Throwable) {
                 // No committed result exists; keep the original failure and only note close.
                 try {
-                    input.close()
+                    stream.close()
                 } catch (closeFailure: Throwable) {
                     primary.addSuppressed(closeFailure)
                 }
@@ -228,7 +233,7 @@ object RawWriter {
 
         val closeFailure =
             try {
-                input.close()
+                stream.close()
                 null
             } catch (e: Throwable) {
                 e

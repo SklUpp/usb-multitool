@@ -64,7 +64,11 @@ object VentoyLayout {
     const val MBR_CORE_MAX_SECTORS = 2047L
     const val GPT_CORE_MAX_SECTORS = 2014L
 
-    /** Ventoy reserved-data window restored after core writes (upstream LBA 2040..2047). */
+    /**
+     * Ventoy reserved-data window restored after core writes (upstream LBA 2040..2047).
+     * Core.img may span it only with zero bytes: update restores the saved RSV data over
+     * this range, so non-zero bootloader bytes here would be silently overwritten and are refused.
+     */
     const val RSV_LBA = 2040L
     const val RSV_SECTORS = 8L
 
@@ -551,12 +555,13 @@ object VentoyInstaller {
             mbr[510] = 0x55.toByte()
             mbr[511] = 0xAA.toByte()
 
-            // Write structures
+            // Write structures — backup copy first and durable, then the primary.
             disk.write(0L, ByteBuffer.wrap(mbr))
-            disk.write(1L, ByteBuffer.wrap(pHdrArr))
-            disk.write(2L, ByteBuffer.wrap(tbl))
             disk.write(diskSectors - 33L, ByteBuffer.wrap(tbl))
             disk.write(diskSectors - 1L, ByteBuffer.wrap(bHdrArr))
+            disk.sync()
+            disk.write(2L, ByteBuffer.wrap(tbl))
+            disk.write(1L, ByteBuffer.wrap(pHdrArr))
 
             // Flush before read-back: verifying the page cache proves nothing about the medium.
             disk.sync()
@@ -755,6 +760,20 @@ object VentoyInstaller {
                 "core.img size ${decompressedCore.size} is not a multiple of ${VentoyLayout.SECTOR_SIZE}",
             )
         }
+        // The RSV restore at LBA 2040..2047 overwrites whatever core bytes landed there.
+        // Zero padding is harmless; non-zero bootloader bytes must fail before writing.
+        val coreStartSector = if (probe.scheme == TableScheme.GPT) 34L else 1L
+        val rsvLimitBytes = ((VentoyLayout.RSV_LBA - coreStartSector) * VentoyLayout.SECTOR_SIZE).toInt()
+        val coreWrittenBytes = minOf(decompressedCore.size, coreLimit.toInt())
+        if (decompressedCore.size > rsvLimitBytes &&
+            !isAllZero(decompressedCore, rsvLimitBytes, coreWrittenBytes)
+        ) {
+            throw VentoyPayloadTooLargeException(
+                "core.img carries non-zero bytes inside the reserved window at LBA " +
+                    "${VentoyLayout.RSV_LBA}..${VentoyLayout.RSV_LBA + VentoyLayout.RSV_SECTORS - 1}; " +
+                    "restoring RSV would overwrite bootloader code",
+            )
+        }
         if (decompressedEfi.size % VentoyLayout.SECTOR_SIZE != 0) {
             throw VentoyPayloadTooLargeException(
                 "EFI payload size ${decompressedEfi.size} is not a multiple of ${VentoyLayout.SECTOR_SIZE}",
@@ -843,10 +862,12 @@ object VentoyInstaller {
                 val backCrc = crc32(bHdrArr, 0, 92)
                 ByteBuffer.wrap(bHdrArr, 16, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(backCrc)
 
-                disk.write(2L, ByteBuffer.wrap(tbl))
-                disk.write(1L, ByteBuffer.wrap(pHdrArr))
+                // Backup copy first and durable, then the primary.
                 disk.write(diskSectors - 33L, ByteBuffer.wrap(tbl))
                 disk.write(diskSectors - 1L, ByteBuffer.wrap(bHdrArr))
+                disk.sync()
+                disk.write(2L, ByteBuffer.wrap(tbl))
+                disk.write(1L, ByteBuffer.wrap(pHdrArr))
 
                 disk.sync()
                 requireReadBack(disk, 2L, tbl)

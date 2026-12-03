@@ -228,6 +228,27 @@ class GptFallbackTest {
     }
 
     @Test
+    fun truncatedCopyRejectsEntryPastMedium() {
+        val disk = SyntheticGpt.build(sectorCount = 128UL)
+        val bytes = disk.snapshot()
+        // Primary describes the original larger disk; its backup is not on this medium.
+        patchU64(bytes, sectorSize, offset = 32, value = 300UL)
+        patchU64(bytes, sectorSize, offset = 48, value = 299UL)
+        // Entry 0 ends at LBA 200: inside the declared usable range but past the medium.
+        patchU64(bytes, sectorSize * 2, offset = 40, value = 200UL)
+        val entriesCrc = CRC32().apply { update(bytes, sectorSize * 2, 32 * sectorSize) }
+        patchU32(bytes, sectorSize, offset = 88, value = entriesCrc.value.toInt())
+        rewriteHeaderCrc(bytes, 1UL)
+        // Remove the stale on-medium backup so the primary failure is surfaced.
+        bytes.fill(0.toByte(), 127 * sectorSize, 128 * sectorSize)
+
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            PartitionTable.read(ImageBlockDevice(bytes, sectorSize, 128UL))
+        }
+        assertTrue(ex.message!!.contains("past disk capacity"))
+    }
+
+    @Test
     fun malformedMbrWithValidGptStaysAmbiguousAndUnwritable() {
         val disk = SyntheticGpt.build(sectorCount = 2048UL)
         val bytes = disk.snapshot()

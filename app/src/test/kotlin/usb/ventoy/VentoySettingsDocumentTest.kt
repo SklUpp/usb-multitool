@@ -3,6 +3,7 @@ package usb.ventoy
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,6 +36,18 @@ class VentoySettingsDocumentTest {
         val bytes = ByteArray(9) { 'a'.code.toByte() }
         assertThrows(VentoySettingsDocumentException::class.java) {
             VentoySettingsDocument.read(ByteArrayInputStream(bytes), maxBytes = 8)
+        }
+    }
+
+    @Test
+    fun readFailsInsteadOfSpinningOnZeroByteReads() {
+        val stalled =
+            object : InputStream() {
+                override fun read(): Int = 0
+                override fun read(b: ByteArray, off: Int, len: Int): Int = 0
+            }
+        assertThrows(VentoySettingsDocumentException::class.java) {
+            VentoySettingsDocument.readBytes(stalled)
         }
     }
 

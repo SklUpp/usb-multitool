@@ -218,6 +218,8 @@ class RescueMap private constructor(
         const val MAX_ENCODED_CHARS: Int = 8 * 1024 * 1024
         /** Cap run lines so decode cannot paint millions of fragments. */
         const val MAX_RUN_LINES: Int = 10_000
+        /** ULong max render is 20 digits per token; 128 leaves ample header margin. */
+        private const val MAX_RUN_LINE_CHARS: Int = 128
 
         /** @deprecated Prefer [forCopy]; kept for SelfTestRunner / older call sites. */
         fun whole(sectorCount: ULong): RescueMap = forCopy(sectorCount)
@@ -229,6 +231,7 @@ class RescueMap private constructor(
         ): RescueMap {
             require(sectorCount > 0UL)
             if (sectorSize != null) requireValidSectorSize(sectorSize)
+            requireValidIdentity(identity)
             return RescueMap(
                 sectorCount = sectorCount,
                 kind = MapKind.COPY,
@@ -245,6 +248,7 @@ class RescueMap private constructor(
         ): RescueMap {
             require(sectorCount > 0UL)
             if (sectorSize != null) requireValidSectorSize(sectorSize)
+            requireValidIdentity(identity)
             return RescueMap(
                 sectorCount = sectorCount,
                 kind = MapKind.RESTORE,
@@ -290,8 +294,10 @@ class RescueMap private constructor(
                         }
                         line.startsWith("sectorCount=") ->
                             sectorCount = line.removePrefix("sectorCount=").toULong()
-                        line.startsWith("identity=") ->
+                        line.startsWith("identity=") -> {
                             identity = line.removePrefix("identity=")
+                            requireValidIdentity(identity)
+                        }
                         line[0].isDigit() -> break
                         else -> error("unknown rescue map header: $line")
                     }
@@ -307,6 +313,7 @@ class RescueMap private constructor(
             }
 
             val count = requireNotNull(sectorCount) { "rescue map missing sectorCount" }
+            require(count > 0UL) { "rescue map sectorCount must be > 0" }
             val map =
                 RescueMap(
                     sectorCount = count,
@@ -320,10 +327,14 @@ class RescueMap private constructor(
                 "rescue map has ${runLines.size} run lines; max $MAX_RUN_LINES"
             }
             for (line in runLines) {
+                require(line.length <= MAX_RUN_LINE_CHARS) {
+                    "rescue map run line is ${line.length} chars; max $MAX_RUN_LINE_CHARS"
+                }
                 val parts = line.split(' ')
                 require(parts.size == 3) { "bad rescue map run: $line" }
                 val start = parts[0].toULong()
                 val n = parts[1].toULong()
+                require(n > 0UL) { "rescue map run has zero sectors: $line" }
                 when (RescueStatus.valueOf(parts[2])) {
                     RescueStatus.COPIED -> map.markCopied(start, n)
                     RescueStatus.FAILED -> map.markFailed(start, n)
@@ -331,6 +342,12 @@ class RescueMap private constructor(
                 }
             }
             return map
+        }
+
+        private fun requireValidIdentity(identity: String?) {
+            require(identity == null || (identity.none { it == '\r' || it == '\n' })) {
+                "rescue map identity must not contain CR or LF"
+            }
         }
 
         private fun requireValidSectorSize(sectorSize: Int) {

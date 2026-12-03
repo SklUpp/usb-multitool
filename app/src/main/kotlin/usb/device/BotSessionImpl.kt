@@ -38,6 +38,7 @@ class BotSessionImpl(
         val tag = tagCounter.getAndIncrement()
         sendCbw(tag, cdb, timeoutMs)
 
+        var deliveredIn = -1
         when (cdb.direction) {
             ScsiDirection.IN -> {
                 val dest = data!!
@@ -45,7 +46,7 @@ class BotSessionImpl(
                 val oldLimit = dest.limit()
                 try {
                     dest.limit(mark + cdb.transferLength)
-                    transferDataIn(dest, cdb.transferLength, timeoutMs)
+                    deliveredIn = transferDataIn(dest, cdb.transferLength, timeoutMs)
                 } catch (e: DiskException.IoFailure) {
                     // BOT 1.0 §5.3: a stalled bulk-IN pipe must be unstalled before
                     // reading the CSW; do not escalate to Bulk-Only Reset first.
@@ -73,7 +74,27 @@ class BotSessionImpl(
             ScsiDirection.NONE -> Unit
         }
 
-        return readCsw(tag, cdb.transferLength, timeoutMs)
+        val csw = readCsw(tag, cdb.transferLength, timeoutMs)
+        if (csw.status == CswStatus.PASSED &&
+            deliveredIn in 0 until cdb.transferLength &&
+            isReadCapacity(cdb)
+        ) {
+            throw DiskException.IoFailure(
+                "READ CAPACITY delivered $deliveredIn of ${cdb.transferLength} bytes",
+            )
+        }
+        return csw
+    }
+
+    /** Capacity parameter data is fixed-size; a short data phase poisons the geometry. */
+    private fun isReadCapacity(cdb: ScsiCdb): Boolean {
+        if (cdb.bytes.isEmpty()) return false
+        return when (cdb.bytes[0].toInt() and 0xFF) {
+            ScsiCommand.OP_READ_CAPACITY10 -> true
+            ScsiCommand.OP_READ_CAPACITY16 ->
+                cdb.bytes.size > 1 && (cdb.bytes[1].toInt() and 0xFF) == 0x10
+            else -> false
+        }
     }
 
     @Synchronized

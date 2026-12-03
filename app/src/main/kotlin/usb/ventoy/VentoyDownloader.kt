@@ -524,14 +524,13 @@ object VentoyDownloader {
      * to [VentoyAssets.PINNED_RELEASE].
      */
     fun checkLatestRelease(timeoutMs: Int = 8_000): String? = runCatching {
-        val url = URL("https://api.github.com/repos/ventoy/Ventoy/releases/latest")
-        val conn = url.openConnection() as HttpURLConnection
-        conn.connectTimeout = timeoutMs
-        conn.readTimeout = timeoutMs
-        conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.setRequestProperty("User-Agent", "usb-multitool")
+        val conn = openConnection(
+            "https://api.github.com/repos/ventoy/Ventoy/releases/latest",
+            setOf("api.github.com"),
+            connectTimeoutMs = timeoutMs,
+            readTimeoutMs = timeoutMs,
+        )
         try {
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
             val body = conn.inputStream.bufferedReader().use { it.readTextLimited(1024 * 1024) }
             val tag = org.json.JSONObject(body).getString("tag_name")
             require(Regex("v[0-9]+(?:\\.[0-9]+)+").matches(tag)) { "Invalid Ventoy release tag" }
@@ -592,7 +591,12 @@ object VentoyDownloader {
     }
 
     /** Opens [url] over HTTPS, following redirects only to approved release hosts. */
-    private fun openConnection(url: String, allowedHosts: Set<String>): HttpURLConnection {
+    private fun openConnection(
+        url: String,
+        allowedHosts: Set<String>,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = READ_TIMEOUT_MS,
+    ): HttpURLConnection {
         var current = URL(url)
         var redirects = 0
         while (true) {
@@ -606,8 +610,8 @@ object VentoyDownloader {
                 throw VentoyAssetsMissingException("Refusing non-HTTPS Ventoy release URL: $current")
             }
             val connection = current.openConnection() as HttpURLConnection
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
+            connection.connectTimeout = connectTimeoutMs
+            connection.readTimeout = readTimeoutMs
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("User-Agent", "usb-multitool")
             val status = connection.responseCode

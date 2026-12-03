@@ -36,6 +36,9 @@ object VentoySettingsDocument {
         while (true) {
             val read = input.read(buffer)
             if (read < 0) break
+            if (read == 0) {
+                throw VentoySettingsDocumentException("document stream returned no bytes; aborting to avoid a read spin")
+            }
             total += read
             if (total > maxBytes) {
                 throw VentoySettingsDocumentException("document exceeds $maxBytes bytes; refusing to load it")

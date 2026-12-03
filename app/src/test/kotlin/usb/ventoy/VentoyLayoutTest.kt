@@ -869,6 +869,44 @@ class VentoyLayoutTest {
         }
     }
 
+    @Test
+    fun updateRejectsNonZeroCoreBytesInsideRsvWindowBeforeAnyWrite() {
+        for ((gpt, coreStart) in listOf(true to 34L, false to 1L)) {
+            val disk = RecordingDisk(sectorCount = 2_097_152UL, sectorSize = 512)
+            installLayoutExpectingMissingNativeFormat(disk, gpt = gpt)
+            disk.resetStats()
+            val rsvOffset = ((VentoyLayout.RSV_LBA - coreStart) * VentoyLayout.SECTOR_SIZE).toInt()
+            val core = ByteArray(rsvOffset + VentoyLayout.SECTOR_SIZE)
+            core[rsvOffset] = 0x7F
+            val assets = syntheticVentoyAssets(efiPartSectors = 2048, coreBytes = core)
+            try {
+                updateWithKnownVersion(disk, assets)
+                fail("$gpt: core.img non-zero byte at LBA ${VentoyLayout.RSV_LBA} must be refused")
+            } catch (_: VentoyPayloadTooLargeException) {
+            }
+            assertEquals("$gpt: RSV overlap must fail before disk writes", 0, disk.writeCount)
+        }
+    }
+
+    @Test
+    fun updateAcceptsZeroPaddingInsideRsvWindow() {
+        for ((gpt, coreStart) in listOf(true to 34L, false to 1L)) {
+            val disk = RecordingDisk(sectorCount = 2_097_152UL, sectorSize = 512)
+            installLayoutExpectingMissingNativeFormat(disk, gpt = gpt)
+            disk.resetStats()
+            val rsvOffset = ((VentoyLayout.RSV_LBA - coreStart) * VentoyLayout.SECTOR_SIZE).toInt()
+            val core = ByteArray(VentoyLayout.MBR_CORE_MAX_SECTORS.toInt() * VentoyLayout.SECTOR_SIZE) { i ->
+                if (i < rsvOffset) 0x11.toByte() else 0
+            }
+            val assets = syntheticVentoyAssets(efiPartSectors = 2048, coreBytes = core)
+            updateWithKnownVersion(disk, assets)
+            assertTrue(
+                "$gpt: core prefix before the RSV window must be written",
+                disk.wasRangeWritten(coreStart, VentoyLayout.RSV_LBA - coreStart),
+            )
+        }
+    }
+
     /**
      * Integration: install must reach the real exFAT formatter after layout.
      * - Success (native FatFs linked): part1 must carry an EXFAT boot signature

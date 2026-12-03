@@ -1,5 +1,7 @@
 package usb.image
 
+import java.util.Locale
+import java.util.PriorityQueue
 import kotlinx.coroutines.CancellationException
 import usb.fs.UsbFsVolume
 
@@ -47,6 +49,10 @@ object RawSourceChooser {
         fun walk(dir: String, depth: Int) {
             if (entryLimitReached) return
             checkActive(isActive)
+            if (visited >= maxEntries) {
+                truncated = true
+                return
+            }
             val entries =
                 if (depth == 0 || dir == root) {
                     volume.list(dir)
@@ -61,9 +67,34 @@ object RawSourceChooser {
                     }
                 }
             // Deterministic traversal: directories first, then files, both by name.
-            for (entry in entries.sortedWith(compareByDescending<usb.fs.UsbFsDirEntry> { it.isDirectory }.thenBy { it.name.lowercase() })) {
+            // Drop dot entries before the budget so they never consume a selection slot.
+            // Keep the smallest [remaining] entries in an O(maxEntries) max-heap: the
+            // chosen set matches sorting the full filtered directory, independent of
+            // the filesystem's list order, and huge listings never get fully sorted.
+            val comparator =
+                compareByDescending<usb.fs.UsbFsDirEntry> { it.isDirectory }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.name }
+            val remaining = maxEntries - visited
+            val candidates = entries.asSequence().filter { it.name != "." && it.name != ".." }
+            val visible =
+                if (candidates.count() <= remaining) {
+                    candidates.toList()
+                } else {
+                    truncated = true
+                    val keep = PriorityQueue(remaining, comparator.reversed())
+                    for (entry in candidates) {
+                        if (keep.size < remaining) {
+                            keep.add(entry)
+                        } else if (comparator.compare(entry, keep.peek()) < 0) {
+                            keep.poll()
+                            keep.add(entry)
+                        }
+                    }
+                    keep.toList()
+                }
+            for (entry in visible.sortedWith(comparator)) {
                 checkActive(isActive)
-                if (entry.name == "." || entry.name == "..") continue
                 if (visited >= maxEntries) {
                     entryLimitReached = true
                     truncated = true
