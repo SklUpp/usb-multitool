@@ -104,6 +104,9 @@ class BotSessionImpl(
 
     override fun isConnected(): Boolean = channel.isConnected()
 
+    @Synchronized
+    override fun resetDevice(): Boolean = channel.resetDevice()
+
     override fun close() {
         channel.close()
     }

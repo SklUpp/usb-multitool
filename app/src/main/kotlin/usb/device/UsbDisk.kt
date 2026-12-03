@@ -337,6 +337,10 @@ open class UsbDisk(
 
     val isClosed: Boolean get() = closed
 
+    /** USB reset for recovery flows; false once this disk session is closed. */
+    @Synchronized
+    open fun resetDevice(): Boolean = if (closed) false else session.resetDevice()
+
     private fun transfer(cdb: ScsiCdb, buffer: ByteBuffer, length: Int) {
         val mark = buffer.position()
         val oldLimit = buffer.limit()

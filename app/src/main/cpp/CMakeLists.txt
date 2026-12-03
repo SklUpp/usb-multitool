@@ -8,6 +8,7 @@ set(EXFAT_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/exfatprogs)
 set(NTFS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/ntfs-3g)
 set(NTFS_PROGS_DIR ${NTFS_DIR}/ntfsprogs)
 set(LWEXT4_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/lwext4)
+set(F3_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/f3)
 add_library(exfatprogs_fsck STATIC
     ${EXFAT_ROOT}/lib/libexfat.c
     ${EXFAT_ROOT}/lib/exfat_fs.c
@@ -39,6 +40,7 @@ option(USB_REQUIRE_ENGINES "Fail configure when third_party engines are missing"
 option(USB_WITH_NTFS "Build NTFS engine (requires third_party/ntfs-3g)" ON)
 option(USB_WITH_LWEXT4 "Build EXT engine (requires third_party/lwext4)" ON)
 option(USB_WITH_FATFS "Build FatFs engine (requires third_party/fatfs)" ON)
+option(USB_WITH_F3 "Build the AltraMayor/f3 counterfeit-flash probe (requires third_party/f3)" ON)
 option(USB_WITH_SECTORFORGE "Build the SectorForge sf-core rescue engine (requires app/src/main/rust/sf-bridge)" ON)
 
 # REQUIRE implies every WITH flag: configure must fail if any engine source is absent.
@@ -46,6 +48,7 @@ if(USB_REQUIRE_ENGINES)
     set(USB_WITH_NTFS ON CACHE BOOL "Build NTFS engine (requires third_party/ntfs-3g)" FORCE)
     set(USB_WITH_LWEXT4 ON CACHE BOOL "Build EXT engine (requires third_party/lwext4)" FORCE)
     set(USB_WITH_FATFS ON CACHE BOOL "Build FatFs engine (requires third_party/fatfs)" FORCE)
+    set(USB_WITH_F3 ON CACHE BOOL "Build the AltraMayor/f3 counterfeit-flash probe" FORCE)
     set(USB_WITH_SECTORFORGE ON CACHE BOOL "Build the SectorForge sf-core rescue engine" FORCE)
 endif()
 
@@ -74,6 +77,10 @@ endif()
 if(USB_WITH_LWEXT4 AND NOT LWEXT4_SOURCES)
     message(FATAL_ERROR
         "lwext4 sources missing under ${LWEXT4_DIR}/src — run scripts/fetch-third-party.sh")
+endif()
+if(USB_WITH_F3 AND NOT EXISTS "${F3_DIR}/src/libprobe.c")
+    message(FATAL_ERROR
+        "f3 sources missing at ${F3_DIR}/src/libprobe.c — run scripts/fetch-third-party.sh")
 endif()
 
 # Keep vendored upstream code in separate PIC archives. Project adapters and JNI
@@ -132,10 +139,36 @@ if(USB_WITH_LWEXT4)
     set_target_properties(lwext4_upstream PROPERTIES POSITION_INDEPENDENT_CODE ON)
     list(APPEND USB_ENGINE_LIBS lwext4_upstream)
 endif()
+
+if(USB_WITH_F3)
+    # f3 upstream uses GNU argp and libudev only on paths this bridge never
+    # calls; f3_compat supplies the shims. The compat include dir is private to
+    # this target so it cannot shadow system headers for other engines.
+    add_library(f3_upstream STATIC
+        ${F3_DIR}/src/libprobe.c
+        ${F3_DIR}/src/libflow.c
+        ${F3_DIR}/src/libutils.c
+        ${F3_DIR}/src/libdevs.c
+        f3_compat/libudev_stub.c
+    )
+    target_include_directories(f3_upstream PUBLIC ${F3_DIR}/src)
+    target_include_directories(f3_upstream PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/f3_compat
+    )
+    target_compile_definitions(f3_upstream PRIVATE
+        _FILE_OFFSET_BITS=64
+    )
+    # libflow.c uses EINTR without including errno.h.
+    target_compile_options(f3_upstream PRIVATE -include errno.h)
+    set_target_properties(f3_upstream PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    list(APPEND USB_ENGINE_LIBS f3_upstream)
+endif()
 set(USB_NATIVE_SOURCES
     jni_thread_env.cpp
     native-lib.cpp
     usb_block.c
+    usb_urb.c
+    usb_urb_jni.cpp
     exfat_fsck_jni.cpp
 )
 set(USB_NATIVE_INCLUDES
@@ -201,10 +234,21 @@ if(USB_WITH_LWEXT4)
     )
     list(APPEND USB_NATIVE_INCLUDES ${LWEXT4_DIR}/include)
     list(APPEND USB_NATIVE_DEFS
+        USB_WITH_LWEXT4=1
         CONFIG_USE_DEFAULT_CFG=1
         CONFIG_DEBUG_ASSERT=0
         CONFIG_EXT4_MOUNTPOINTS_COUNT=8
     )
+endif()
+if(USB_WITH_F3)
+    list(APPEND USB_NATIVE_SOURCES
+        f3_bridge.c
+        f3_jni.cpp
+    )
+    list(APPEND USB_NATIVE_DEFS USB_WITH_F3=1)
+    # Only the f3 adapter needs f3's headers and the argp/libudev shims.
+    set_source_files_properties(f3_bridge.c PROPERTIES COMPILE_FLAGS
+        "-I${F3_DIR}/src -I${CMAKE_CURRENT_SOURCE_DIR}/f3_compat")
 endif()
 # Keep exfat's config.h after NTFS include paths; it lacks NTFS feature macros.
 list(APPEND USB_NATIVE_INCLUDES ${EXFAT_ROOT}/include ${EXFAT_ROOT}/fsck)

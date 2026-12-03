@@ -168,12 +168,33 @@ object FatFsNative {
         exclusiveCreate: Boolean,
     ): Int
     @JvmStatic external fun nativeMkfs(blockHandle: Long, sectorSize: Int, sectorCount: Long, type: Int, auSizeBytes: Int)
+    @JvmStatic external fun nativeAllocateFilledFile(
+        volume: Long,
+        path: String,
+        sizeBytes: Long,
+        fill: Byte,
+        callbacks: Any,
+    )
+    @JvmStatic external fun nativeFormatFileAsExt4(
+        volume: Long,
+        path: String,
+        label: String,
+        persistenceConfContent: String?,
+    )
     @JvmStatic external fun nativeSetLabel(blockHandle: Long, sectorSize: Int, sectorCount: Long, label: String)
     @JvmStatic external fun nativeGetLabel(blockHandle: Long, sectorSize: Int, sectorCount: Long): String
     @JvmStatic external fun nativeProbe(blockHandle: Long, sectorSize: Int, sectorCount: Long): Int
     @JvmStatic external fun nativeMaxFileSize(kind: Int): Long
     /** Writes total/free bytes into [out]; true only with both values written. */
     @JvmStatic external fun nativeUsage(volume: Long, out: LongArray): Boolean
+}
+
+internal class FatAllocateCallbacks(
+    private val isCancelled: () -> Boolean,
+    private val onProgress: (Long, Long) -> Unit,
+) {
+    fun cancelled(): Boolean = isCancelled()
+    fun progress(done: Long, total: Long) = onProgress(done, total)
 }
 
 class FatVolume internal constructor(
@@ -185,6 +206,8 @@ class FatVolume internal constructor(
     /** FatFs binding has no read-only mount flag; driver mode is therefore unknown. */
     override val access: FilesystemAccess = FilesystemAccess.Unknown
     @Volatile private var open = true
+    /** Depth of allocation callbacks; re-entry would invalidate the volume. */
+    private var callbackDepth = 0
 
     fun isOpen(): Boolean = open
 
@@ -282,17 +305,87 @@ class FatVolume internal constructor(
         FatFsNative.nativeSync(volumeHandle)
     }
 
+    /**
+     * Creates a new file at [path] of exactly [sizeBytes] filled with [fillByte].
+     * Fails with [FileExistsException] instead of truncating an existing image.
+     * Writes every chunk densely, syncs periodically, and reports
+     * [onProgress] as (bytes written, total bytes). When [isCancelled] returns
+     * true the partial file is removed and [java.util.concurrent.CancellationException]
+     * is thrown.
+     */
     @Synchronized
-    override fun close() {
-        if (!open) return
-        open = false
-        closeVolumeResources(
-            umount = { FatFsNative.nativeUmount(volumeHandle) },
-            closeBlock = { if (ownsBlock) FatFsNative.nativeCloseBlock(blockHandle) },
+    fun allocateFilledFile(
+        path: String,
+        sizeBytes: Long,
+        fillByte: Byte = 0xFF.toByte(),
+        isCancelled: () -> Boolean = { false },
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ) {
+        ensureOpen()
+        require(sizeBytes > 0) { "size must be positive" }
+        requireWithinFileLimit(sizeBytes, FatFsNative.nativeMaxFileSize(kind.code), kind)
+        FatFsNative.nativeAllocateFilledFile(
+            volumeHandle,
+            path,
+            sizeBytes,
+            fillByte,
+            FatAllocateCallbacks(
+                isCancelled = {
+                    callbackDepth++
+                    try {
+                        isCancelled()
+                    } finally {
+                        callbackDepth--
+                    }
+                },
+                onProgress = { done, total ->
+                    callbackDepth++
+                    try {
+                        onProgress(done, total)
+                    } finally {
+                        callbackDepth--
+                    }
+                },
+            ),
         )
     }
 
+    /**
+     * Formats an existing dense file image at [path] as ext4 and optionally
+     * writes [persistenceConfContent] to `/persistence.conf`. The file must be
+     * at least 1 MiB and 512-byte aligned; create it with [allocateFilledFile].
+     * [label] is limited to 15 UTF-8 bytes. Requires the ext engine at build time.
+     */
+    @Synchronized
+    fun formatFileAsExt4(
+        path: String,
+        label: String,
+        persistenceConfContent: String? = null,
+    ) {
+        ensureOpen()
+        require(label.toByteArray(Charsets.UTF_8).size <= 15) {
+            "ext4 label must be at most 15 UTF-8 bytes"
+        }
+        require(persistenceConfContent == null || '\u0000' !in persistenceConfContent) {
+            "persistence.conf content must not contain NUL"
+        }
+        FatFsNative.nativeFormatFileAsExt4(volumeHandle, path, label, persistenceConfContent)
+    }
+
+    @Synchronized
+    override fun close() {
+        check(callbackDepth == 0) { "Cannot re-enter FatVolume from allocation callback" }
+        if (!open) return
+        val rc = FatFsNative.nativeUmount(volumeHandle)
+        if (rc != 0) {
+            throw FatFsException("volume close failed ($rc); volume remains open")
+        }
+        open = false
+        if (ownsBlock) FatFsNative.nativeCloseBlock(blockHandle)
+    }
+
     private fun ensureOpen() {
+        check(callbackDepth == 0) { "Cannot re-enter FatVolume from allocation callback" }
         check(open) { "volume closed" }
     }
 }

@@ -1,8 +1,10 @@
 /* Host regression: sequential FAT chunks must stay in one open FIL and clean up
  * through sync/delete/unmount. The image is 64 MiB so FAT32 mkfs is valid. */
 #include "fat_engine.h"
+#include "ff.h"
 #include "usb_block.h"
 
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +19,55 @@ static uint8_t *g_image;
 static int g_fail_write_at = -1;
 static int g_fail_sync_at = -1;
 static int g_sync_count = 0;
+
+typedef struct {
+	uint64_t done;
+	uint64_t total;
+	int progress_calls;
+	int cancel_calls;
+	int cancel_at;
+	uint64_t vol;
+	int reenter;
+	int reentry_rc;
+} AllocProbe;
+
+static void alloc_progress(void *ctx, uint64_t done, uint64_t total)
+{
+	AllocProbe *p = (AllocProbe *)ctx;
+
+	p->done = done;
+	p->total = total;
+	p->progress_calls++;
+	if (p->reenter && p->reentry_rc == 0) {
+		FatStat st;
+
+		p->reentry_rc = fat_engine_stat(p->vol, "/reentry.bin", &st);
+	}
+}
+
+static int alloc_cancel(void *ctx)
+{
+	AllocProbe *p = (AllocProbe *)ctx;
+
+	p->cancel_calls++;
+	return p->cancel_at > 0 && p->cancel_calls >= p->cancel_at;
+}
+
+static int cancel_second_call(void *ctx)
+{
+	int *calls = (int *)ctx;
+
+	(*calls)++;
+	return *calls >= 2;
+}
+
+static void arm_cleanup_write_failure(void *ctx, uint64_t done, uint64_t total)
+{
+	(void)ctx;
+	(void)total;
+	/* Runs after the first chunk's write but before the cancel check. */
+	if (done == CHUNK_SIZE) g_fail_write_at = 0;
+}
 
 static int img_read(void *ctx, uint64_t lba, void *buf, uint32_t sectors)
 {
@@ -323,6 +374,113 @@ int main(void)
 	rc = fat_engine_delete(vol, "/trunc.bin");
 	if (rc != 0) return fail("trunc delete", rc);
 
+	AllocProbe probe = {0, 0, 0, 0, 0, 0, 0, 0};
+	rc = fat_engine_allocate_filled_file(vol, "/filled.bin", 12345u, 0xA5u,
+					     alloc_cancel, alloc_progress, &probe);
+	if (rc != 0) return fail("allocate filled", rc);
+	if (probe.progress_calls == 0 || probe.done != 12345u || probe.total != 12345u)
+		return fail("allocate progress", 0);
+	rc = fat_engine_stat(vol, "/filled.bin", &st);
+	if (rc != 0 || st.size != 12345u) return fail("allocate filled size", rc);
+	{
+		uint8_t probe[16];
+		size_t read = 0;
+		rc = fat_engine_read_file(vol, "/filled.bin", 12345u - sizeof(probe),
+					  probe, sizeof(probe), &read);
+		if (rc != 0 || read != sizeof(probe)) return fail("allocate read", rc);
+		for (size_t i = 0; i < sizeof(probe); i++) {
+			if (probe[i] != 0xA5u) return fail("allocate fill byte", 0);
+		}
+	}
+	rc = fat_engine_delete(vol, "/filled.bin");
+	if (rc != 0) return fail("allocate delete", rc);
+
+	/* Allocation must never truncate an existing image. */
+	rc = fat_engine_allocate_filled_file(vol, "/exists.bin", 4096u, 0x11u,
+					     NULL, NULL, NULL);
+	if (rc != 0) return fail("exclusive create", rc);
+	rc = fat_engine_allocate_filled_file(vol, "/exists.bin", 8192u, 0x22u,
+					     NULL, NULL, NULL);
+	if (rc != FR_EXIST) return fail("existing image overwritten", rc);
+	rc = fat_engine_stat(vol, "/exists.bin", &st);
+	if (rc != 0 || st.size != 4096u) return fail("existing image size changed", rc);
+	{
+		uint8_t byte = 0;
+		size_t read = 0;
+		rc = fat_engine_read_file(vol, "/exists.bin", 0, &byte, 1, &read);
+		if (rc != 0 || read != 1 || byte != 0x11u)
+			return fail("existing image content changed", rc);
+	}
+	rc = fat_engine_delete(vol, "/exists.bin");
+	if (rc != 0) return fail("exclusive delete", rc);
+
+	/* A callback that re-enters fat_engine must fail fast, not deadlock. */
+	memset(&probe, 0, sizeof(probe));
+	probe.vol = vol;
+	probe.reenter = 1;
+	rc = fat_engine_allocate_filled_file(vol, "/reentry.bin", 4096u, 0,
+					     NULL, alloc_progress, &probe);
+	if (rc != 0) return fail("reentry allocate", rc);
+	if (probe.reentry_rc != FAT_ENGINE_BUSY)
+		return fail("callback reentry not blocked", probe.reentry_rc);
+	rc = fat_engine_delete(vol, "/reentry.bin");
+	if (rc != 0) return fail("reentry delete", rc);
+
+	/* Cancellation after the first chunk removes the partial file. */
+	memset(&probe, 0, sizeof(probe));
+	probe.cancel_at = 2;
+	rc = fat_engine_allocate_filled_file(vol, "/cancel.bin", 1024u * 1024u, 0x5Au,
+					     alloc_cancel, alloc_progress, &probe);
+	if (rc != FAT_ENGINE_CANCELLED) return fail("allocate cancel code", rc);
+	if (probe.progress_calls == 0 || probe.done >= probe.total)
+		return fail("allocate cancel progress", 0);
+	rc = fat_engine_stat(vol, "/cancel.bin", &st);
+	if (rc == 0) return fail("cancelled file survived", 0);
+
+	/* A failed f_close during cleanup retains both the FIL and its unlink path.
+	 * After the I/O recovers, unmount must retry f_close and then f_unlink. */
+	{
+		int cancel_calls = 0;
+		rc = fat_engine_allocate_filled_file(vol, "/cleanupretry.bin",
+						     2u * CHUNK_SIZE, 0x77u,
+						     cancel_second_call,
+						     arm_cleanup_write_failure,
+						     &cancel_calls);
+		if (rc != FAT_ENGINE_CANCELLED)
+			return fail("cleanupretry cancel code", rc);
+		if (g_fail_write_at != -1)
+			return fail("cleanupretry close was not failed", 0);
+		rc = fat_engine_umount(vol);
+		if (rc != 0) return fail("cleanupretry umount", rc);
+		vol = 0;
+		rc = fat_engine_mount(block, SECTOR_SIZE, SECTOR_COUNT, &kind, &vol);
+		if (rc != 0) return fail("cleanupretry remount", rc);
+		rc = fat_engine_stat(vol, "/cleanupretry.bin", &st);
+		if (rc == 0) return fail("cleanupretry target survived", 0);
+	}
+
+	rc = fat_engine_allocate_filled_file(vol, "/ext4.img", 2u * 1024u * 1024u, 0,
+					     NULL, NULL, NULL);
+	if (rc != 0) return fail("ext4 image allocate", rc);
+	rc = fat_engine_format_file_as_ext4(vol, "/ext4.img", "HOSTTEST", NULL);
+#ifndef USB_WITH_LWEXT4
+	if (rc != -ENOTSUP) return fail("ext4 without engine", rc);
+	rc = fat_engine_stat(vol, "/ext4.img", &st);
+	if (rc != 0 || st.size != 2u * 1024u * 1024u)
+		return fail("ENOTSUP removed image", rc);
+#else
+	if (rc != 0) return fail("ext4 format", rc);
+	/* Format again and write /persistence.conf through a read-write mount. */
+	rc = fat_engine_allocate_filled_file(vol, "/ext4p.img", 2u * 1024u * 1024u, 0,
+					     NULL, NULL, NULL);
+	if (rc != 0) return fail("ext4 persistence image allocate", rc);
+	rc = fat_engine_format_file_as_ext4(vol, "/ext4p.img", "HOSTTEST", "key=value\n");
+	if (rc != 0) return fail("ext4 persistence write", rc);
+	(void)fat_engine_delete(vol, "/ext4p.img");
+#endif
+	/* -ENOTSUP unlinks the image; a successful format leaves it for cleanup. */
+	(void)fat_engine_delete(vol, "/ext4.img");
+
 	/* unmount alone must close the writer, not discard the last chunk. */
 	rc = fat_engine_write_file(vol, "/nosync.bin", 0, chunk, CHUNK_SIZE, &written,
 				   CHUNK_SIZE, 2);
@@ -340,8 +498,18 @@ int main(void)
 	if (rc != 0 || st.size != CHUNK_SIZE) return fail("unmount close size", rc);
 	rc = check_tail(vol, "/stream.bin", chunk);
 	if (rc != 0) return fail("remount tail", rc);
+
+	/* A failed close must leave the mount alive for a retry, not report a
+	 * half-torn-down volume as closed. */
+	rc = fat_engine_write_file(vol, "/umountfail.bin", 0, chunk, CHUNK_SIZE, &written,
+				   CHUNK_SIZE, 2);
+	if (rc != 0) return fail("umountfail create", rc);
+	g_fail_write_at = 0;
 	rc = fat_engine_umount(vol);
-	if (rc != 0) return fail("final umount", rc);
+	if (rc == 0) return fail("umount swallowed close failure", 0);
+	g_fail_write_at = -1;
+	rc = fat_engine_umount(vol);
+	if (rc != 0) return fail("umount retry", rc);
 
 	printf("OK FAT streaming: %u bytes, no stale open handle\n", FILE_SIZE);
 	free(g_image);

@@ -43,6 +43,8 @@ typedef struct FatStat {
 /* Engine-local status outside FatFs FRESULT range. */
 #define FAT_ENGINE_FILE_TOO_LARGE 100
 #define FAT_ENGINE_CLEANUP_FAILED 101
+#define FAT_ENGINE_CANCELLED 102
+#define FAT_ENGINE_BUSY 103
 
 /* Max file size accepted before create. FAT12/16/32: 4GiB-1; exFAT: effectively unlimited here. */
 uint64_t fat_engine_max_file_size(FatFsKind kind);
@@ -93,6 +95,28 @@ int fat_engine_read_file(uint64_t volume, const char *path, uint64_t offset,
 int fat_engine_write_file(uint64_t volume, const char *path, uint64_t offset,
                           const void *buf, size_t len, size_t *out_written,
                           uint64_t planned_total_size, int create_mode);
+
+/* Creates a new file of exactly size bytes filled with fill. Fails with
+ * FR_EXIST when the path already exists; never truncates another file.
+ * Writes every chunk densely, syncs periodically, and polls cancelled before
+ * the first chunk and after each chunk. Cancellation removes the partial file. */
+typedef int (*FatAllocCancelledFn)(void *ctx);
+typedef void (*FatAllocProgressFn)(void *ctx, uint64_t done, uint64_t total);
+int fat_engine_allocate_filled_file(uint64_t volume, const char *path,
+				    uint64_t size, unsigned char fill,
+				    FatAllocCancelledFn cancelled,
+				    FatAllocProgressFn progress, void *ctx);
+
+/*
+ * Opens an existing FAT/exFAT file image, adapts it to a seekable usb_block
+ * backend, and formats it as ext4 through lwext4. No discard is issued.
+ * When persistence_conf is non-NULL, mounts the new filesystem read-write,
+ * writes it to /persistence.conf, syncs, and unmounts before returning.
+ * Returns -ENOTSUP when the build has no ext engine.
+ */
+int fat_engine_format_file_as_ext4(uint64_t volume, const char *path,
+				   const char *label,
+				   const char *persistence_conf);
 
 int fat_engine_mkfs(uint64_t block_handle, uint32_t sector_size, uint64_t sector_count,
 		    FatMkfsType type, uint32_t au_size_bytes);

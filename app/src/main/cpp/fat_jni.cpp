@@ -1,5 +1,6 @@
 #include <jni.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -177,6 +178,42 @@ std::string from_jstring(JNIEnv *env, jstring s)
 
 constexpr jint kMaxFatReadLength = 8 * 1024 * 1024; // 8 MiB (matches MAX_FAT_EXT_IO_BYTES)
 
+struct FatAllocJniCtx {
+	JNIEnv *env = nullptr;
+	jobject callbacks = nullptr;
+	jmethodID cancelled_mid = nullptr;
+	jmethodID progress_mid = nullptr;
+	jthrowable pending = nullptr;
+	int failed = 0;
+};
+
+int alloc_cancelled(void *ctx)
+{
+	auto *c = static_cast<FatAllocJniCtx *>(ctx);
+	if (c->failed) return 1;
+	jboolean value = c->env->CallBooleanMethod(c->callbacks, c->cancelled_mid);
+	if (c->env->ExceptionCheck()) {
+		c->pending = c->env->ExceptionOccurred();
+		c->env->ExceptionClear();
+		c->failed = 1;
+		return 1;
+	}
+	return value == JNI_TRUE;
+}
+
+void alloc_progress(void *ctx, uint64_t done, uint64_t total)
+{
+	auto *c = static_cast<FatAllocJniCtx *>(ctx);
+	if (c->failed) return;
+	c->env->CallVoidMethod(c->callbacks, c->progress_mid,
+			       static_cast<jlong>(done), static_cast<jlong>(total));
+	if (c->env->ExceptionCheck()) {
+		c->pending = c->env->ExceptionOccurred();
+		c->env->ExceptionClear();
+		c->failed = 1;
+	}
+}
+
 void throw_fat(JNIEnv *env, const char *cls, const char *msg)
 {
 	jclass c = env->FindClass(cls);
@@ -184,6 +221,31 @@ void throw_fat(JNIEnv *env, const char *cls, const char *msg)
 		env->ThrowNew(c, msg);
 		env->DeleteLocalRef(c);
 	}
+}
+
+void note_cleanup_suppressed(JNIEnv *env, jthrowable pending, const char *msg)
+{
+	jclass tcls = env->FindClass("java/lang/Throwable");
+	jclass fcls = env->FindClass("usb/fs/FatFsException");
+	if (!tcls || !fcls) {
+		if (env->ExceptionCheck()) env->ExceptionClear();
+		return;
+	}
+	jmethodID add = env->GetMethodID(tcls, "addSuppressed",
+					 "(Ljava/lang/Throwable;)V");
+	jmethodID ctor = env->GetMethodID(fcls, "<init>", "(Ljava/lang/String;)V");
+	jstring text = env->NewStringUTF(msg);
+	if (add && ctor && text) {
+		jobject cleanup = env->NewObject(fcls, ctor, text);
+		if (cleanup) {
+			env->CallVoidMethod(pending, add, cleanup);
+			env->DeleteLocalRef(cleanup);
+		}
+	}
+	if (text) env->DeleteLocalRef(text);
+	env->DeleteLocalRef(fcls);
+	env->DeleteLocalRef(tcls);
+	if (env->ExceptionCheck()) env->ExceptionClear();
 }
 
 } // namespace
@@ -545,6 +607,128 @@ catch (...) {
     return -1;
 }
 
+
+extern "C" JNIEXPORT void JNICALL
+Java_usb_fs_FatFsNative_nativeAllocateFilledFile(JNIEnv *env, jclass, jlong volume,
+						  jstring path, jlong size, jbyte fill,
+						  jobject callbacks)
+try
+{
+	if (!callbacks) {
+		throw_fat(env, "usb/fs/FatFsException", "allocate callbacks missing");
+		return;
+	}
+	jclass cls = env->GetObjectClass(callbacks);
+	if (!cls) return;
+	jmethodID cancelled_mid = env->GetMethodID(cls, "cancelled", "()Z");
+	jmethodID progress_mid = cancelled_mid
+		? env->GetMethodID(cls, "progress", "(JJ)V")
+		: nullptr;
+	env->DeleteLocalRef(cls);
+	if (!cancelled_mid || !progress_mid) return;
+
+	FatAllocJniCtx ctx;
+	ctx.env = env;
+	ctx.callbacks = callbacks;
+	ctx.cancelled_mid = cancelled_mid;
+	ctx.progress_mid = progress_mid;
+
+	std::string p = from_jstring(env, path);
+	int rc = fat_engine_allocate_filled_file(static_cast<uint64_t>(volume), p.c_str(),
+						 static_cast<uint64_t>(size),
+						 static_cast<unsigned char>(fill),
+						 alloc_cancelled, alloc_progress, &ctx);
+	if (ctx.pending) {
+		if (env->ExceptionCheck()) env->ExceptionClear();
+		if (rc == FAT_ENGINE_CLEANUP_FAILED) {
+			note_cleanup_suppressed(env, ctx.pending,
+				"allocation cleanup failed; partial file may remain");
+		}
+		env->Throw(ctx.pending);
+		return;
+	}
+	if (env->ExceptionCheck()) return;
+	if (ctx.failed) {
+		throw_fat(env, "usb/fs/FatFsException", "allocate callback failed");
+		return;
+	}
+	if (rc == FAT_ENGINE_CANCELLED) {
+		throw_fat(env, "java/util/concurrent/CancellationException",
+			  "file allocation cancelled");
+		return;
+	}
+	if (rc == (int)FR_EXIST) {
+		throw_fat(env, "usb/fs/FileExistsException",
+			  ("file already exists: " + p).c_str());
+		return;
+	}
+	if (rc == FAT_ENGINE_FILE_TOO_LARGE) {
+		throw_fat(env, "usb/fs/FileTooLargeException",
+			  "file exceeds filesystem size limit");
+		return;
+	}
+	if (rc == FAT_ENGINE_CLEANUP_FAILED) {
+		throw_fat(env, "usb/fs/FatFsException",
+			  ("allocate cleanup failed; partial file may remain: " + p).c_str());
+		return;
+	}
+	if (rc != 0) {
+		throw_fat(env, "usb/fs/FatFsException",
+			  ("allocate failed: " + std::to_string(rc)).c_str());
+	}
+}
+catch (...) {
+	throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_usb_fs_FatFsNative_nativeFormatFileAsExt4(JNIEnv *env, jclass, jlong volume,
+						jstring path, jstring label,
+						jstring persistenceConfContent)
+try
+{
+	std::string p = from_jstring(env, path);
+	std::string l = from_jstring(env, label);
+	std::string pc;
+	const char *pc_ptr = nullptr;
+	if (persistenceConfContent) {
+		pc = from_jstring(env, persistenceConfContent);
+		if (pc.find('\0') != std::string::npos) {
+			throw_fat(env, "java/lang/IllegalArgumentException",
+				  "persistence.conf content contains NUL");
+			return;
+		}
+		pc_ptr = pc.c_str();
+	}
+	int rc = fat_engine_format_file_as_ext4(static_cast<uint64_t>(volume), p.c_str(),
+						l.c_str(), pc_ptr);
+	if (rc == FAT_ENGINE_FILE_TOO_LARGE) {
+		throw_fat(env, "usb/fs/FileTooLargeException",
+			  "file exceeds filesystem size limit");
+		return;
+	}
+	if (rc == -ENOTSUP) {
+		throw_fat(env, "usb/fs/FatFsException", "ext engine not built");
+		return;
+	}
+	if (rc == -ENAMETOOLONG) {
+		throw_fat(env, "java/lang/IllegalArgumentException",
+			  "ext4 label exceeds 15 bytes");
+		return;
+	}
+	if (rc == FAT_ENGINE_CLEANUP_FAILED) {
+		throw_fat(env, "usb/fs/FatFsException",
+			  ("ext4 image cleanup failed; partial file may remain: " + p).c_str());
+		return;
+	}
+	if (rc != 0) {
+		throw_fat(env, "usb/fs/FatFsException",
+			  ("ext4 image format failed: " + std::to_string(rc)).c_str());
+	}
+}
+catch (...) {
+	throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeMkfs(JNIEnv *env, jclass, jlong blockHandle, jint sectorSize,

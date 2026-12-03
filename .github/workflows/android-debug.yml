@@ -21,6 +21,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Build and run USB bulk URB host tests
+        run: ./scripts/run-usb-urb-host-test.sh
+
       - name: Fetch pinned engines
         run: ./scripts/fetch-third-party.sh
 
@@ -85,6 +88,12 @@ jobs:
 
       - name: Fetch pinned engines
         run: ./scripts/fetch-third-party.sh
+
+      - name: Host USB bulk URB test
+        run: ./scripts/run-usb-urb-host-test.sh
+
+      - name: Host F3 probe test
+        run: ./scripts/run-f3-host-test.sh
 
       - name: Cache Rust toolchain and cargo
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

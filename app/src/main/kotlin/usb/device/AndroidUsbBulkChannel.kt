@@ -57,8 +57,13 @@ class AndroidUsbBulkChannel private constructor(
     private val outEndpoint: UsbEndpoint,
 ) : UsbBulkChannel {
     private val closed = AtomicBoolean(false)
+    private val lock = Any()
+    private val urbSubmitted = IntArray(1)
     /** Direct ByteBuffers cannot be passed to android.hardware.usb bulkTransfer. */
     private val directScratch = ByteArray(BotConstants.MAX_BULK_REQUEST)
+    @Volatile
+    private var urbState = UrbState.UNKNOWN
+    private val urbScratch: ByteBuffer by lazy { ByteBuffer.allocateDirect(URB_MAX_TRANSFER) }
 
     override val interfaceId: Int get() = usbInterface.id
 
@@ -94,10 +99,22 @@ class AndroidUsbBulkChannel private constructor(
 
     override fun isConnected(): Boolean = !closed.get()
 
+    override fun resetDevice(): Boolean {
+        synchronized(lock) {
+            if (closed.get()) return false
+            val fd = connection.fileDescriptor
+            if (fd < 0) return false
+            return NativeUsbUrb.resetDevice(fd)
+        }
+    }
+
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        runCatching { connection.releaseInterface(usbInterface) }
-        connection.close()
+        synchronized(lock) {
+            if (!closed.compareAndSet(false, true)) return
+            urbState = UrbState.DISABLED
+            runCatching { connection.releaseInterface(usbInterface) }
+            connection.close()
+        }
     }
 
     private fun clearHalt(endpoint: UsbEndpoint) {
@@ -124,13 +141,107 @@ class AndroidUsbBulkChannel private constructor(
         length: Int,
         timeoutMs: Int,
     ): Int {
-        ensureOpen()
-        require(length >= 0)
-        require(buffer.remaining() >= length) {
-            "buffer remaining ${buffer.remaining()} < requested $length"
-        }
-        if (length == 0) return 0
+        synchronized(lock) {
+            ensureOpen()
+            require(length >= 0)
+            require(buffer.remaining() >= length) {
+                "buffer remaining ${buffer.remaining()} < requested $length"
+            }
+            if (length == 0) return 0
 
+            if (length > BotConstants.MAX_BULK_REQUEST && urbFastPathAvailable()) {
+                return bulkTransferUrb(endpoint, buffer, length, timeoutMs)
+            }
+            return bulkTransferLegacy(endpoint, buffer, length, timeoutMs)
+        }
+    }
+
+    /**
+     * A >16 KiB request moves one URB per chunk. If the kernel cannot serve
+     * URBs, the channel permanently falls back to the 16 KiB bulkTransfer loop.
+     */
+    private fun bulkTransferUrb(
+        endpoint: UsbEndpoint,
+        buffer: ByteBuffer,
+        length: Int,
+        timeoutMs: Int,
+    ): Int {
+        synchronized(lock) {
+            val start = buffer.position()
+            val view = buffer.duplicate()
+            val scratch = urbScratch
+            var transferred = 0
+            while (transferred < length) {
+                val chunk = minOf(length - transferred, URB_MAX_TRANSFER)
+                if (endpoint.direction == UsbConstants.USB_DIR_OUT) {
+                    view.limit(start + transferred + chunk)
+                    view.position(start + transferred)
+                    scratch.clear()
+                    scratch.put(view)
+                }
+                val n = NativeUsbUrb.bulkTransfer(
+                    connection.fileDescriptor,
+                    endpoint.address,
+                    scratch,
+                    chunk,
+                    timeoutMs,
+                    urbSubmitted,
+                )
+                if (n < 0) {
+                    val errno = -n
+                    // Only a pre-submission rejection is safe to replay. A completed
+                    // URB with a negative status must not be retried.
+                    if (urbSubmitted[0] == 0 && NativeUsbUrb.isUnsupported(errno)) {
+                        urbState = UrbState.DISABLED
+                        buffer.position(start + transferred)
+                        return transferred + bulkTransferLegacy(
+                            endpoint,
+                            buffer,
+                            length - transferred,
+                            timeoutMs,
+                        )
+                    }
+                    throw DiskException.IoFailure(
+                        "bulkTransfer failed on ep 0x${endpoint.address.toString(16)} (errno $errno)",
+                    )
+                }
+                if (n == 0) {
+                    // A standalone IN ZLP terminates the data phase, including when it
+                    // follows an exact multiple of the max packet size.
+                    if (endpoint.direction == UsbConstants.USB_DIR_IN) break
+                    throw DiskException.IoFailure("bulkTransfer returned 0 bytes")
+                }
+                if (endpoint.direction == UsbConstants.USB_DIR_IN) {
+                    scratch.clear()
+                    scratch.limit(n)
+                    view.limit(start + transferred + n)
+                    view.position(start + transferred)
+                    view.put(scratch)
+                }
+                transferred += n
+                // A short bulk IN packet ends the BOT data phase. The next IN
+                // URB would read the 13-byte CSW into the caller's buffer.
+                if (endpoint.direction == UsbConstants.USB_DIR_IN && n < chunk) break
+            }
+            buffer.position(start + transferred)
+            return transferred
+        }
+    }
+
+    private fun urbFastPathAvailable(): Boolean {
+        if (urbState == UrbState.DISABLED) return false
+        if (urbState == UrbState.ENABLED) return true
+        val usable = NativeUsbUrb.available && connection.fileDescriptor >= 0
+        urbState = if (usable) UrbState.ENABLED else UrbState.DISABLED
+        return usable
+    }
+
+    private fun bulkTransferLegacy(
+        endpoint: UsbEndpoint,
+        buffer: ByteBuffer,
+        length: Int,
+        timeoutMs: Int,
+    ): Int {
         val direct = !buffer.hasArray()
         val directOut = direct && endpoint.direction == UsbConstants.USB_DIR_OUT
         val heapArray = if (direct) null else buffer.array()
@@ -196,11 +307,15 @@ class AndroidUsbBulkChannel private constructor(
         return transferred
     }
 
+    private enum class UrbState { UNKNOWN, ENABLED, DISABLED }
+
     private fun ensureOpen() {
         if (closed.get()) throw DiskException.Closed()
     }
 
     companion object {
+        private const val URB_MAX_TRANSFER = 64 * 1024
+
         fun open(manager: UsbManager, target: MassStorageInterface): AndroidUsbBulkChannel {
             val connection = manager.openDevice(target.device)
                 ?: throw DiskException.IoFailure("UsbManager.openDevice returned null")

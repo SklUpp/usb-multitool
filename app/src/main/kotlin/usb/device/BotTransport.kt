@@ -39,6 +39,9 @@ interface UsbBulkChannel {
 
     fun isConnected(): Boolean
 
+    /** Reset the USB device; false when the transport cannot. */
+    fun resetDevice(): Boolean = false
+
     fun close()
 }
 
@@ -76,6 +79,9 @@ interface BotSession {
     fun bulkOnlyReset()
 
     fun isConnected(): Boolean
+
+    /** Reset the USB device; false when the transport cannot. */
+    fun resetDevice(): Boolean = false
 
     fun close()
 }

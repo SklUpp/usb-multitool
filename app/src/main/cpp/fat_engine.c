@@ -5,9 +5,15 @@
 #include "usb_block.h"
 
 #include <pthread.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef USB_WITH_LWEXT4
+#include "ext_engine.h"
+#endif
 
 
 /* Each logical volume maps 1:1 to a physical drive; pt=0 = whole relative space. */
@@ -17,6 +23,11 @@ PARTITION VolToPart[FF_VOLUMES] = {
 
 #define FAT32_MAX_FILE ((uint64_t)0xFFFFFFFFu)
 #define EXFAT_MAX_FILE ((uint64_t)0xFFFFFFFFFFFFuLL) /* practical guard */
+
+typedef struct FatRetainedCleanup {
+	FIL *fil;
+	char *unlink_path;
+} FatRetainedCleanup;
 
 typedef struct FatVolume {
 	int in_use;
@@ -28,12 +39,25 @@ typedef struct FatVolume {
 	FatFsKind kind;
 	int mutated; /* a write-path op was attempted; sticky until unmount */
 	int barrier_pending; /* CTRL_SYNC not confirmed since the last flush; sticky */
+	/* Failed close/unlink cleanup, retried in fat_engine_umount before
+	 * f_mount(NULL). FatFs keeps _FS_LOCK until f_close succeeds. */
+	FatRetainedCleanup *retained_fils;
+	size_t retained_count;
+	size_t retained_cap;
 } FatVolume;
 
 static FatVolume g_vols[FF_VOLUMES];
 static BYTE g_next_pdrv;
 static pthread_mutex_t g_vols_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_fat_mu = PTHREAD_MUTEX_INITIALIZER;
+/* Set only while a Kotlin callback runs on this thread. A callback that calls
+ * back into fat_engine_* must fail fast instead of deadlocking on g_fat_mu. */
+static _Thread_local int g_fat_in_callback;
+
+#define FAT_LOCK() do { \
+	if (g_fat_in_callback) return FAT_ENGINE_BUSY; \
+	pthread_mutex_lock(&g_fat_mu); \
+} while (0)
 
 /*
  * Sequential chunk writes keep one FIL open. Reopening per chunk made every
@@ -271,6 +295,93 @@ static FatVolume *alloc_vol_locked(void)
 	return NULL;
 }
 
+static int retain_cleanup_locked(FatVolume *v, FIL *fil,
+		const char *unlink_path)
+{
+	FatRetainedCleanup *entry;
+	char *path = NULL;
+
+	if (!fil && !unlink_path) return 0;
+	if (unlink_path) {
+		path = strdup(unlink_path);
+		if (!path) {
+			/* Still retain an open FIL so its lock can be released. */
+			if (!fil) return -ENOMEM;
+		}
+	}
+	if (v->retained_count == v->retained_cap) {
+		size_t newcap = v->retained_cap ? v->retained_cap * 2 : 4;
+		FatRetainedCleanup *next = (FatRetainedCleanup *)realloc(
+			v->retained_fils, newcap * sizeof(*next));
+
+		if (!next) {
+			free(path);
+			return -ENOMEM;
+		}
+		v->retained_fils = next;
+		v->retained_cap = newcap;
+	}
+	entry = &v->retained_fils[v->retained_count++];
+	entry->fil = fil;
+	entry->unlink_path = path;
+	return path || !unlink_path ? 0 : -ENOMEM;
+}
+
+static void retry_retained_fils_locked(FatVolume *v, int *rc)
+{
+	size_t i, out = 0;
+
+	for (i = 0; i < v->retained_count; i++) {
+		FatRetainedCleanup entry = v->retained_fils[i];
+		int keep = 0;
+
+		if (entry.fil) {
+			FRESULT fr = f_close(entry.fil);
+
+			if (fr == FR_OK) {
+				free(entry.fil);
+				entry.fil = NULL;
+			} else {
+				vol_note_fr(v, fr);
+				if (*rc == 0) *rc = map_fr(fr);
+				keep = 1;
+			}
+		}
+		if (!keep && entry.unlink_path) {
+			FRESULT fr = f_unlink(entry.unlink_path);
+
+			if (fr == FR_OK || fr == FR_NO_FILE) {
+				free(entry.unlink_path);
+				entry.unlink_path = NULL;
+			} else {
+				vol_note_fr(v, fr);
+				if (*rc == 0) *rc = map_fr(fr);
+				keep = 1;
+			}
+		}
+		if (keep) {
+			v->retained_fils[out++] = entry;
+		} else {
+			free(entry.unlink_path);
+		}
+	}
+	v->retained_count = out;
+}
+
+static void free_retained_fils_locked(FatVolume *v)
+{
+	size_t i;
+
+	for (i = 0; i < v->retained_count; i++) {
+		free(v->retained_fils[i].fil);
+		free(v->retained_fils[i].unlink_path);
+	}
+	free(v->retained_fils);
+	v->retained_fils = NULL;
+	v->retained_count = 0;
+	v->retained_cap = 0;
+}
+
 int fat_engine_mount(uint64_t block_handle, uint32_t sector_size, uint64_t sector_count,
 		     FatFsKind *out_kind, uint64_t *out_volume)
 {
@@ -283,7 +394,7 @@ int fat_engine_mount(uint64_t block_handle, uint32_t sector_size, uint64_t secto
 		return (int)FR_INVALID_PARAMETER;
 	}
 
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	pthread_mutex_lock(&g_vols_mu);
 	v = alloc_vol_locked();
 	if (!v) {
@@ -324,34 +435,49 @@ int fat_engine_umount(uint64_t volume)
 	int rc = 0;
 
 	if (!v) return (int)FR_INVALID_OBJECT;
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	pthread_mutex_lock(&g_vols_mu);
-	/* Retry a pending exclusive cleanup before the volume object disappears. */
+	/* Retry a pending exclusive cleanup before the volume object disappears.
+	 * Any failure leaves the mount and its retry state intact: the caller sees
+	 * a nonzero rc and keeps the volume open, so a later close can retry. */
 	rc = close_write_session_for_volume_locked(volume);
 	close_read_session_locked();
+	if (rc == 0 && v->retained_count)
+		retry_retained_fils_locked(v, &rc);
 	bh = v->block_handle;
 	/* Flush only when the medium may be missing state: f_mount(NULL,*,0) drops
 	 * the volume object without calling sync_fs, but a clean read-only volume
 	 * must not issue any I/O here (detach closes after the endpoint is gone).
-	 * An unconfirmed CTRL_SYNC keeps the gate closed and is retried here.
-	 * Teardown below always runs; only the first error is kept (later errors
-	 * cannot be retried once the drive is unbound). */
-	if (vol_needs_flush(v)) {
+	 * An unconfirmed CTRL_SYNC keeps the gate closed and is retried here. */
+	if (rc == 0 && vol_needs_flush(v)) {
 		int sync_rc = (int)f_sync_volume(&v->fs);
 		if (sync_rc != 0) (void)usb_block_sync(bh); /* sync_fs may have aborted before CTRL_SYNC */
-		if (rc == 0) rc = sync_rc;
+		if (sync_rc != 0) rc = sync_rc;
+	}
+	if (rc != 0) {
+		pthread_mutex_unlock(&g_vols_mu);
+		pthread_mutex_unlock(&g_fat_mu);
+		return rc;
 	}
 	snprintf(path, sizeof(path), "%u:", (unsigned)v->pdrv);
 	fr = f_mount(NULL, path, 0);
-	if (rc == 0) rc = map_fr(fr);
+	if (fr != FR_OK) {
+		/* Nothing was torn down; keep the object usable for another close. */
+		pthread_mutex_unlock(&g_vols_mu);
+		pthread_mutex_unlock(&g_fat_mu);
+		return (int)map_fr(fr);
+	}
 	/* f_mount(NULL) destroyed the volume object; a still-open FIL cannot be
 	 * retried, so forget it only after the mount is gone. */
 	discard_write_session_for_volume_locked(volume);
+	/* f_mount(NULL) dropped the volume object; remaining failed FILs can no
+	 * longer be retried, but their memory must not leak. */
+	free_retained_fils_locked(v);
 	fat_diskio_unbind(v->pdrv);
 	memset(v, 0, sizeof(*v));
 	pthread_mutex_unlock(&g_vols_mu);
 	pthread_mutex_unlock(&g_fat_mu);
-	return rc;
+	return 0;
 }
 
 int fat_engine_sync(uint64_t volume)
@@ -360,7 +486,7 @@ int fat_engine_sync(uint64_t volume)
 	uint64_t bh;
 	int rc = 0;
 
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	v = vol_from(volume);
 	if (!v) {
 		pthread_mutex_unlock(&g_fat_mu);
@@ -406,7 +532,7 @@ int fat_engine_usage(uint64_t volume, uint64_t *out_total_bytes, uint64_t *out_f
 
 	if (!out_total_bytes || !out_free_bytes) return (int)FR_INVALID_PARAMETER;
 
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	v = vol_from(volume);
 	if (!v) {
 		pthread_mutex_unlock(&g_fat_mu);
@@ -454,7 +580,7 @@ int fat_engine_list(uint64_t volume, const char *path, FatDirEnt *out, size_t ca
 	if (!out_count) return (int)FR_INVALID_PARAMETER;
 	*out_count = 0;
 
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	v = vol_from(volume);
 	if (!v) {
 		pthread_mutex_unlock(&g_fat_mu);
@@ -508,7 +634,7 @@ int fat_engine_stat(uint64_t volume, const char *path, FatStat *out)
 
 	if (!out || !path) return (int)FR_INVALID_PARAMETER;
 
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	v = vol_from(volume);
 	if (!v) {
 		pthread_mutex_unlock(&g_fat_mu);
@@ -559,7 +685,7 @@ int fat_engine_mkdir(uint64_t volume, const char *path)
 	FRESULT fr;
 	int rc;
 	if (!path) return (int)FR_INVALID_PARAMETER;
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	v = vol_from(volume);
 	if (!v) {
 		pthread_mutex_unlock(&g_fat_mu);
@@ -589,7 +715,7 @@ int fat_engine_delete(uint64_t volume, const char *path)
 	FRESULT fr;
 	int rc;
 	if (!path) return (int)FR_INVALID_PARAMETER;
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	v = vol_from(volume);
 	if (!v) {
 		pthread_mutex_unlock(&g_fat_mu);
@@ -619,7 +745,7 @@ int fat_engine_rename(uint64_t volume, const char *from, const char *to)
 	FRESULT fr;
 	int rc;
 	if (!from || !to) return (int)FR_INVALID_PARAMETER;
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	v = vol_from(volume);
 	if (!v) {
 		pthread_mutex_unlock(&g_fat_mu);
@@ -655,7 +781,7 @@ int fat_engine_read_file(uint64_t volume, const char *path, uint64_t offset,
 	if (!path || (!buf && len > 0) || !out_read) return (int)FR_INVALID_PARAMETER;
 	*out_read = 0;
 
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	v = vol_from(volume);
 	if (!v) {
 		pthread_mutex_unlock(&g_fat_mu);
@@ -721,7 +847,7 @@ int fat_engine_write_file(uint64_t volume, const char *path, uint64_t offset,
 	if (!path || (!buf && len > 0) || !out_written) return (int)FR_INVALID_PARAMETER;
 	*out_written = 0;
 
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	v = vol_from(volume);
 	if (!v) {
 		pthread_mutex_unlock(&g_fat_mu);
@@ -829,7 +955,7 @@ int fat_engine_mkfs(uint64_t block_handle, uint32_t sector_size, uint64_t sector
 		return (int)FR_NOT_ENOUGH_CORE;
 	}
 
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	close_fr = close_write_session_locked();
 	if (close_fr != FR_OK) {
 		FatVolume *writer = vol_from(g_write.volume);
@@ -897,7 +1023,7 @@ int fat_engine_set_label(uint64_t block_handle, uint32_t sector_size, uint64_t s
 		return (int)FR_INVALID_NAME;
 	}
 
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	{
 		FatVolume *lv = vol_from(vol);
 		if (lv) lv->mutated = 1; /* f_setlabel writes the label directory entry */
@@ -933,7 +1059,7 @@ int fat_engine_get_label(uint64_t block_handle, uint32_t sector_size, uint64_t s
 	snprintf(path, sizeof(path), "%u:", (unsigned)v->pdrv);
 	memset(label, 0, sizeof(label));
 
-	pthread_mutex_lock(&g_fat_mu);
+	FAT_LOCK();
 	fr = f_getlabel(path, label, NULL);
 	pthread_mutex_unlock(&g_fat_mu);
 
@@ -957,4 +1083,352 @@ FatFsKind fat_engine_probe(uint64_t block_handle, uint32_t sector_size, uint64_t
 		return kind;
 	}
 	return FAT_KIND_UNKNOWN;
+}
+
+/*
+ * File-backed usb_block view used to format an ext4 image inside a FAT file.
+ * The caller supplies an existing dense image (allocateFilledFile) so every
+ * block read within its size is backed by clusters. f_expand is unavailable
+ * unless FF_USE_EXPAND is enabled, so this path never relies on it.
+ */
+typedef struct FatFileBlock {
+	FIL *fil;
+} FatFileBlock;
+
+static int fat_file_block_read(void *ctx, uint64_t lba, void *buf,
+			       uint32_t sectors)
+{
+	FatFileBlock *f = (FatFileBlock *)ctx;
+	size_t bytes = (size_t)sectors * 512u;
+	UINT br = 0;
+	FRESULT fr;
+
+	if (sectors == 0) return 0;
+	if (bytes / 512u != sectors || bytes > UINT_MAX) return -EINVAL;
+	fr = f_lseek(f->fil, (FSIZE_t)(lba * 512u));
+	if (fr != FR_OK) return -EIO;
+	fr = f_read(f->fil, buf, (UINT)bytes, &br);
+	if (fr != FR_OK || br != (UINT)bytes) return -EIO;
+	return 0;
+}
+
+static int fat_file_block_write(void *ctx, uint64_t lba, const void *buf,
+				uint32_t sectors)
+{
+	FatFileBlock *f = (FatFileBlock *)ctx;
+	size_t bytes = (size_t)sectors * 512u;
+	UINT bw = 0;
+	FRESULT fr;
+
+	if (sectors == 0) return 0;
+	if (bytes / 512u != sectors || bytes > UINT_MAX) return -EINVAL;
+	fr = f_lseek(f->fil, (FSIZE_t)(lba * 512u));
+	if (fr != FR_OK) return -EIO;
+	fr = f_write(f->fil, buf, (UINT)bytes, &bw);
+	if (fr != FR_OK || bw != (UINT)bytes) return -EIO;
+	return 0;
+}
+
+static int fat_file_block_sync(void *ctx)
+{
+	FatFileBlock *f = (FatFileBlock *)ctx;
+
+	return f_sync(f->fil) == FR_OK ? 0 : -EIO;
+}
+
+static int fat_invoke_cancelled(FatAllocCancelledFn cancelled, void *ctx)
+{
+	int rc;
+
+	if (!cancelled) return 0;
+	g_fat_in_callback++;
+	rc = cancelled(ctx);
+	g_fat_in_callback--;
+	return rc;
+}
+
+static void fat_invoke_progress(FatAllocProgressFn progress, void *ctx,
+				uint64_t done, uint64_t total)
+{
+	if (!progress) return;
+	g_fat_in_callback++;
+	progress(ctx, done, total);
+	g_fat_in_callback--;
+}
+
+int fat_engine_allocate_filled_file(uint64_t volume, const char *path,
+				    uint64_t size, unsigned char fill,
+				    FatAllocCancelledFn cancelled,
+				    FatAllocProgressFn progress, void *ctx)
+{
+	FatVolume *v;
+	char full[1024];
+	FIL *fil = NULL;
+	FRESULT fr;
+	uint8_t *buf = NULL;
+	uint64_t done = 0;
+	const uint64_t sync_every = 4ULL * 1024 * 1024;
+	int opened = 0;
+	int rc = 0;
+
+	if (!path || size == 0) return (int)FR_INVALID_PARAMETER;
+
+	FAT_LOCK();
+	v = vol_from(volume);
+	if (!v) {
+		pthread_mutex_unlock(&g_fat_mu);
+		return (int)FR_INVALID_PARAMETER;
+	}
+	if (size > fat_engine_max_file_size(v->kind)) {
+		pthread_mutex_unlock(&g_fat_mu);
+		return FAT_ENGINE_FILE_TOO_LARGE;
+	}
+	if (fat_invoke_cancelled(cancelled, ctx)) {
+		pthread_mutex_unlock(&g_fat_mu);
+		return FAT_ENGINE_CANCELLED;
+	}
+	if ((fr = (FRESULT)make_path(full, sizeof(full), v->pdrv, path)) != FR_OK) {
+		pthread_mutex_unlock(&g_fat_mu);
+		return map_fr(fr);
+	}
+	close_read_session_locked();
+	rc = close_write_session_for_volume_locked(volume);
+	if (rc != 0) {
+		pthread_mutex_unlock(&g_fat_mu);
+		return rc;
+	}
+
+	v->mutated = 1;
+	fil = (FIL *)calloc(1, sizeof(*fil));
+	if (!fil) {
+		pthread_mutex_unlock(&g_fat_mu);
+		return (int)FR_NOT_ENOUGH_CORE;
+	}
+	fr = f_open(fil, full, FA_WRITE | FA_CREATE_NEW);
+	if (fr != FR_OK) {
+		vol_note_fr(v, fr);
+		free(fil);
+		pthread_mutex_unlock(&g_fat_mu);
+		return map_fr(fr);
+	}
+	opened = 1;
+
+	buf = (uint8_t *)malloc(64u * 1024u);
+	if (!buf) {
+		rc = (int)FR_NOT_ENOUGH_CORE;
+		goto cleanup;
+	}
+	memset(buf, fill, 64u * 1024u);
+
+	while (done < size) {
+		uint64_t left = size - done;
+		UINT chunk = left > 64u * 1024u ? 64u * 1024u : (UINT)left;
+		UINT bw = 0;
+
+		fr = f_write(fil, buf, chunk, &bw);
+		if (fr != FR_OK || bw != chunk) {
+			vol_note_fr(v, fr == FR_OK ? FR_DISK_ERR : fr);
+			rc = map_fr(fr == FR_OK ? FR_DISK_ERR : fr);
+			goto cleanup;
+		}
+		done += chunk;
+
+		/* Dense writes still need periodic metadata flushes on USB media. */
+		if ((done % sync_every) == 0 || done == size) {
+			fr = f_sync(fil);
+			if (fr != FR_OK) {
+				vol_note_fr(v, fr);
+				rc = map_fr(fr);
+				goto cleanup;
+			}
+		}
+		if (progress) fat_invoke_progress(progress, ctx, done, size);
+		if (fat_invoke_cancelled(cancelled, ctx)) {
+			rc = FAT_ENGINE_CANCELLED;
+			goto cleanup;
+		}
+	}
+
+cleanup:
+	free(buf);
+	if (opened) {
+		int retained = 0;
+		FRESULT cfr = f_close(fil);
+
+		if (cfr == FR_OK) {
+			free(fil);
+			fil = NULL;
+		} else {
+			vol_note_fr(v, cfr);
+			if (rc == 0) rc = map_fr(cfr);
+			if (retain_cleanup_locked(v, fil, full) != 0)
+				rc = FAT_ENGINE_CLEANUP_FAILED;
+			/* Retained (or leaked on retain failure): FatFs still owns it. */
+			fil = NULL;
+			retained = 1;
+		}
+		if (!retained && rc != 0) {
+			FRESULT ufr = f_unlink(full);
+
+			if (ufr != FR_OK && ufr != FR_NO_FILE) {
+				vol_note_fr(v, ufr);
+				rc = FAT_ENGINE_CLEANUP_FAILED;
+				/* The FIL is gone, but the path still needs retrying. */
+				if (retain_cleanup_locked(v, NULL, full) != 0)
+					rc = FAT_ENGINE_CLEANUP_FAILED;
+			}
+		}
+	}
+	pthread_mutex_unlock(&g_fat_mu);
+	return rc;
+}
+
+int fat_engine_format_file_as_ext4(uint64_t volume, const char *path,
+				   const char *label,
+				   const char *persistence_conf)
+{
+	FatVolume *v;
+	char full[1024];
+	FIL *fil = NULL;
+	FRESULT fr;
+	FatFileBlock file_ctx;
+	UsbBlockOps ops;
+	uint64_t handle = 0;
+	uint64_t size;
+	int opened = 0;
+	int remove_on_error = 0;
+	int rc = 0;
+
+	if (!path) return (int)FR_INVALID_PARAMETER;
+	if (label && strlen(label) > 15) return -ENAMETOOLONG;
+
+	FAT_LOCK();
+	v = vol_from(volume);
+	if (!v) {
+		pthread_mutex_unlock(&g_fat_mu);
+		return (int)FR_INVALID_PARAMETER;
+	}
+	if ((fr = (FRESULT)make_path(full, sizeof(full), v->pdrv, path)) != FR_OK) {
+		pthread_mutex_unlock(&g_fat_mu);
+		return map_fr(fr);
+	}
+	close_read_session_locked();
+	rc = close_write_session_for_volume_locked(volume);
+	if (rc != 0) {
+		pthread_mutex_unlock(&g_fat_mu);
+		return rc;
+	}
+
+	v->mutated = 1;
+	fil = (FIL *)calloc(1, sizeof(*fil));
+	if (!fil) {
+		pthread_mutex_unlock(&g_fat_mu);
+		return (int)FR_NOT_ENOUGH_CORE;
+	}
+	fr = f_open(fil, full, FA_READ | FA_WRITE);
+	if (fr != FR_OK) {
+		vol_note_fr(v, fr);
+		free(fil);
+		pthread_mutex_unlock(&g_fat_mu);
+		return map_fr(fr);
+	}
+	opened = 1;
+	size = (uint64_t)f_size(fil);
+	if (size < 1024ULL * 1024ULL || (size % 512) != 0) {
+		rc = (int)FR_INVALID_PARAMETER;
+		goto cleanup;
+	}
+	if (size > fat_engine_max_file_size(v->kind)) {
+		rc = FAT_ENGINE_FILE_TOO_LARGE;
+		goto cleanup;
+	}
+
+	/* The image is expected to be dense (allocateFilledFile); mkfs reads and
+	 * rewrites every block it needs through the file-backed ops below. */
+	file_ctx.fil = fil;
+	memset(&ops, 0, sizeof(ops));
+	ops.read = fat_file_block_read;
+	ops.write = fat_file_block_write;
+	ops.sync = fat_file_block_sync;
+	ops.ctx = &file_ctx;
+	ops.sector_size = 512;
+	ops.sector_count = size / 512;
+	handle = usb_block_register(&ops);
+	if (!handle) {
+		rc = -ENOMEM;
+		goto cleanup;
+	}
+
+#ifdef USB_WITH_LWEXT4
+	remove_on_error = 1;
+	rc = ext_engine_mkfs(handle, (label && *label) ? label : NULL);
+	if (rc == 0 && persistence_conf) {
+		uint64_t ext_vol;
+		int mount_err = 0;
+		size_t len = strlen(persistence_conf);
+		size_t wrote = 0;
+		int sync_rc;
+		int close_rc;
+
+		ext_vol = ext_engine_mount(handle, false, &mount_err);
+		if (!ext_vol) {
+			rc = mount_err > 0 ? -mount_err : -EIO;
+			goto ext_done;
+		}
+		rc = ext_engine_write(ext_vol, "/persistence.conf", 0,
+				      persistence_conf, len, true, &wrote);
+		if (rc == 0 && wrote != len) rc = -EIO;
+		sync_rc = ext_engine_sync(ext_vol);
+		if (rc == 0) rc = sync_rc;
+		close_rc = ext_engine_close(ext_vol);
+		if (rc == 0) rc = close_rc;
+	}
+ext_done:
+#else
+	(void)persistence_conf;
+	rc = -ENOTSUP;
+#endif
+	usb_block_unregister(handle);
+	handle = 0;
+	if (rc != 0) goto cleanup;
+
+	fr = f_sync(fil);
+	if (fr != FR_OK) {
+		vol_note_fr(v, fr);
+		rc = map_fr(fr);
+	}
+
+cleanup:
+	if (handle) usb_block_unregister(handle);
+	if (opened) {
+		int retained = 0;
+		FRESULT cfr = f_close(fil);
+
+		if (cfr == FR_OK) {
+			free(fil);
+			fil = NULL;
+		} else {
+			vol_note_fr(v, cfr);
+			if (rc == 0) rc = map_fr(cfr);
+			if (retain_cleanup_locked(v, fil,
+					remove_on_error && rc != 0 ? full : NULL) != 0)
+				rc = FAT_ENGINE_CLEANUP_FAILED;
+			/* Retained (or leaked on retain failure): FatFs still owns it. */
+			fil = NULL;
+			retained = 1;
+		}
+		if (!retained && rc != 0 && remove_on_error) {
+			FRESULT ufr = f_unlink(full);
+
+			if (ufr != FR_OK && ufr != FR_NO_FILE) {
+				vol_note_fr(v, ufr);
+				rc = FAT_ENGINE_CLEANUP_FAILED;
+				/* The FIL is gone, but the path still needs retrying. */
+				if (retain_cleanup_locked(v, NULL, full) != 0)
+					rc = FAT_ENGINE_CLEANUP_FAILED;
+			}
+		}
+	}
+	pthread_mutex_unlock(&g_fat_mu);
+	return rc;
 }

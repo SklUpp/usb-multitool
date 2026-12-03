@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 TP="$ROOT/third_party"
-mkdir -p "$TP/fatfs" "$TP/ntfs-3g" "$TP/lwext4" "$TP/f3" "$TP/ddrescue" "$TP/sectorforge"
+mkdir -p "$TP/fatfs" "$TP/ntfs-3g" "$TP/lwext4" "$TP/f3" "$TP/sectorforge"
 
 have_marker() {
   local path="$1"
@@ -31,10 +31,6 @@ LWEXT4_TAG_COMMIT=890484c72dbb321535127625c3686e51f1f424b9
 F3_COMMIT=67b8a5d546cbe41b0072c2e62aefe165e4675b61
 SF_COMMIT=b292a299c18013706e81d670657ced6c43f200ca
 SF_PROGRESS_PATCH_SHA256=0c3dccd3d62551605bb7dbbb333f8482f63033de3f3bc31b2b1fd335f739c203
-# Upstream publishes only a GPG signature for this tarball, so there is no
-# digest to pin here. The fetch is skipped (not silently trusted) until a
-# verified digest is supplied: DDRESCUE_SHA256=<64 hex> scripts/fetch-third-party.sh
-DDRESCUE_SHA256="${DDRESCUE_SHA256:-}"
 
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -231,23 +227,5 @@ SF_PROGRESS_PATCH="$ROOT/scripts/patches/sectorforge-progress-map.patch"
   || { echo "SectorForge progress patch missing at $SF_PROGRESS_PATCH" >&2; exit 1; }
 require_sha256 "$SF_PROGRESS_PATCH" "$SF_PROGRESS_PATCH_SHA256" "sectorforge-progress-map.patch"
 apply_patch_idempotent "$SF_PROGRESS_PATCH" "$TP/sectorforge" -p1
-
-echo "Fetching GNU ddrescue 1.30..."
-if ! have_marker "$TP/ddrescue/mapfile.cc"; then
-  if ! command -v lzip >/dev/null 2>&1; then
-    echo "lzip not installed; skipping optional ddrescue fetch (no local package install)" >&2
-  elif [[ -z "$DDRESCUE_SHA256" ]]; then
-    echo "ddrescue 1.30 has no pinned SHA-256 (upstream ships only a GPG signature);" >&2
-    echo "verify it, then re-run as: DDRESCUE_SHA256=<64 hex> $0" >&2
-    echo "skipping the unpack instead of trusting an unverified tarball" >&2
-  else
-    dr_lz="$(mktemp)"
-    curl -fsSL -o "$dr_lz" https://ftp.gnu.org/gnu/ddrescue/ddrescue-1.30.tar.lz
-    require_sha256 "$dr_lz" "$DDRESCUE_SHA256" "ddrescue-1.30.tar.lz"
-    lzip -dc "$dr_lz" | tar -x --strip-components=1 -C "$TP/ddrescue"
-    rm -f "$dr_lz"
-    have_marker "$TP/ddrescue/mapfile.cc" || { echo "ddrescue fetch failed"; exit 1; }
-  fi
-fi
 
 echo "All required engines present under $TP"
