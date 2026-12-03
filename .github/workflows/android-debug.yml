@@ -175,3 +175,51 @@ jobs:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
+
+  publish-debug-release:
+    needs: [fatfs-host, unit-tests, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download verified debug APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-raw dist
+          gh run download "$RUN_ID" -n app-debug-apk -D dist-raw
+          apk=$(find dist-raw -name '*.apk' -type f | head -n 1)
+          test -n "$apk"
+          out="dist/usb-multitool-debug.apk"
+          cp "$apk" "$out"
+          (cd dist && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
+
+      - name: Publish debug prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: debug-latest
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          short="${SHORT_SHA:0:7}"
+          sha256=$(awk '{print $1}' dist/usb-multitool-debug.apk.sha256)
+          notes=$(printf 'Automated debug prerelease from `%s` (%s).\n\n- SHA-256: `%s`\n- Workflow run: %s/actions/runs/%s\n\n> Debug keystore is ephemeral per CI runner; uninstall an earlier debug build before installing a newer one if signatures differ.' \
+            "$GITHUB_REF_NAME" "$GITHUB_SHA" "$sha256" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "$GITHUB_RUN_ID")
+          title="Debug Latest ($short)"
+          assets=(dist/usb-multitool-debug.apk dist/usb-multitool-debug.apk.sha256)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
+              -f "sha=${GITHUB_SHA}" -F force=true >/dev/null
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release edit "$TAG" --prerelease --title "$title" --notes "$notes"
+          else
+            gh release create "$TAG" "${assets[@]}" \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "$title" \
+              --notes "$notes"
+          fi
