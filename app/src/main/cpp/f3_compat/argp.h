@@ -9,6 +9,7 @@
  */
 #ifndef USB_MULTITOOL_F3_COMPAT_ARGP_H
 #define USB_MULTITOOL_F3_COMPAT_ARGP_H
+#include <stdio.h>
 
 #ifdef __cplusplus
 extern "C" {

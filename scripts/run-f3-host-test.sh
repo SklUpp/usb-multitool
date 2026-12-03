@@ -20,7 +20,7 @@ PROBE_SRC="$F3_DIR/src/libprobe.c"
 
 COMMON=(
   -std=gnu11 -O1 -g -Wall -Wextra -pthread
-  -D_FILE_OFFSET_BITS=64 -D_ISOC11_SOURCE -include errno.h
+  -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -include errno.h
   -include "$SRC/f3_compat/aligned_alloc.h"
   -I"$SRC" -I"$SRC/f3_compat" -I"$F3_DIR/src"
 )

@@ -156,6 +156,7 @@ if(USB_WITH_F3)
         ${CMAKE_CURRENT_SOURCE_DIR}/f3_compat
     )
     target_compile_definitions(f3_upstream PRIVATE
+        _GNU_SOURCE
         _FILE_OFFSET_BITS=64
     )
     # libflow.c uses EINTR without including errno.h.

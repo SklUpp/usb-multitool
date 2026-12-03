@@ -48,7 +48,7 @@ class WindowsSetupPersistenceTest {
             WindowsSetup.applyPersistence(
                 existingJson = "{}",
                 isoPath = "ubuntu.iso",
-                backendPath = "persistence/ubuntu.dat",
+                backendPath = "/persistence/ubuntu.dat",
             )
         assertEquals("/ISO/ubuntu.iso", entries(json).single()["image"])
         assertEquals(listOf("/persistence/ubuntu.dat"), entries(json).single()["backend"])

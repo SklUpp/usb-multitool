@@ -303,7 +303,9 @@ static int retain_cleanup_locked(FatVolume *v, FIL *fil,
 
 	if (!fil && !unlink_path) return 0;
 	if (unlink_path) {
-		path = strdup(unlink_path);
+		size_t n = strlen(unlink_path) + 1;
+		path = (char *)malloc(n);
+		if (path) memcpy(path, unlink_path, n);
 		if (!path) {
 			/* Still retain an open FIL so its lock can be released. */
 			if (!fil) return -ENOMEM;

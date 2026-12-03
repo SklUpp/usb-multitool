@@ -613,7 +613,7 @@ object RawWriter {
         }
         val result = runBody(reader)
         val aborted =
-            stop != null || !operation.isActive() ||
+            !operation.isActive() ||
                 Thread.currentThread().isInterrupted
         return applyCloseFailure(operation, result, reader.close(aborted))
         } catch (primary: Throwable) {
@@ -951,7 +951,7 @@ object RawWriter {
      * unblock a producer stuck in `read()`; the caller closes again without touching
      * the underlying stream and gets the same failure for normal Partial handling.
      */
-    private class CloseOnce(private val close: () -> Unit) {
+    private class CloseOnce(private val onClose: () -> Unit) {
         private val closed = AtomicBoolean(false)
 
         @Volatile
@@ -960,7 +960,7 @@ object RawWriter {
         fun close(): Throwable? {
             if (closed.compareAndSet(false, true)) {
                 try {
-                    close()
+                    onClose()
                 } catch (error: Throwable) {
                     failure = error
                 }
@@ -1061,18 +1061,11 @@ object RawWriter {
             val handle = MeasurementHandle(admission)
             handle.attach(closer)
             val nonBlockingAbort =
-                aborted || !operationActive() ||
-                    Thread.currentThread().isInterrupted
-            if (nonBlockingAbort) {
-                stop.set(true)
-                producer.interrupt()
-                handle.cancel()
-                return null
-            }
-            // The consumer is done; stop a still-running producer so a full queue
-            // cannot make the closer's join time out on a healthy stream.
+                aborted || !operationActive() || Thread.currentThread().isInterrupted
             stop.set(true)
+            producer.interrupt()
             handle.cancel()
+            if (nonBlockingAbort) return null
             val completed =
                 try {
                     closer.awaitDone(SOURCE_CLOSE_WAIT_MS)
