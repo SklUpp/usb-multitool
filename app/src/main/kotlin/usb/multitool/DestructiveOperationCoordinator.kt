@@ -26,6 +26,9 @@ import usb.ui.AppUiState
 import usb.service.DiskController
 import usb.device.withWriteTracking
 import usb.ui.DestructiveAction
+import usb.ui.ExfatCheckOutcome
+import usb.ui.F3FakeTypeUi
+import usb.ui.F3ProbeOutcome
 import usb.ui.OperationProgress
 import usb.ui.OperationState
 import usb.ui.OperationTitle
@@ -35,10 +38,13 @@ import usb.ui.toTableScheme
 import usb.ui.UiEffect
 import usb.ui.UiIntent
 import usb.ui.toOperationResult
+import usb.fs.ExfatFsck
 import usb.fs.FormatCatalog
 import usb.fs.Formatter
 import usb.fs.Filesystem
+import usb.fs.FilesystemId
 import usb.diagnostics.Diagnostics
+import usb.diagnostics.F3Diagnostics
 import usb.diagnostics.RescueMap
 import usb.diagnostics.RescueOperations
 import usb.diagnostics.RescueRestorePrep
@@ -58,6 +64,8 @@ internal class DestructiveOperationCoordinator(
     private val attachGeneration: () -> Long,
     private val openRawDisk: ((AttachmentState.Snapshot<UsbDevice>) -> UsbDevice?) -> UsbOpenBoundary.RawUsbSession?,
     private val intents: (UiIntent) -> Unit,
+    /** Post-transition samples only; the reducer sees just the first Running update. */
+    private val publishProgress: (OperationProgress) -> Unit,
     private val logLine: (String) -> String,
     private val nextToken: () -> OperationToken,
     private val activeHandle: () -> OperationHandle?,
@@ -84,9 +92,15 @@ internal class DestructiveOperationCoordinator(
                 val confirmed = effect.confirmation
                 val confirmedFormatId = confirmed.formatId
                 var rawWriteOutcome: usb.image.RawWriteResult? = null
+                // Allocated before the op: run() closes over it for outcome intents.
+                val token = nextToken()
                 val op = object : DiskOperation(name = actionName) {
                     /** Concrete outcome surfaced instead of the bare "Success" label. */
                     @Volatile var result: String? = null
+
+                    /** Worker-thread diagnostics outcome; emitted on main before terminal. */
+                    @Volatile var exfatOutcome: ExfatCheckOutcome? = null
+                    @Volatile var f3Outcome: F3ProbeOutcome? = null
 
                     override suspend fun run() {
                         // Close the FAT session, revalidate the confirmed attachment against
@@ -706,6 +720,110 @@ internal class DestructiveOperationCoordinator(
                                         stagedConsumedPath = stagedPath
                                     }
                                 }
+                                DestructiveAction.EXFAT_REPAIR -> {
+                                    val current = table
+                                        ?: throw usb.diagnostics.ConfirmationMismatchException(
+                                            "confirmed partition geometry missing",
+                                        )
+                                    current.requireUnambiguousLayout()
+                                    mutateConfirmedPartition(
+                                        current.partitions,
+                                        confirmed.partitionStartLba,
+                                        confirmed.partitionSectorCount,
+                                    ) { target ->
+                                        requirePartitionMutationAllowed(
+                                            target,
+                                            uiState.vtoyEfiWriteStartLba,
+                                            uiState.vtoyEfiWriteSectorCount,
+                                        )
+                                        val partition = VirtualPartition(
+                                            startLba = target.startLba,
+                                            sectorCount = target.sectorCount,
+                                            disk = partitionDisk,
+                                        )
+                                        val filesystem = Filesystem.probe(partition)
+                                        require(filesystem == FilesystemId.EXFAT) {
+                                            "${target.name} is ${filesystem.name}, not exFAT"
+                                        }
+                                        val traffic = partition.withWriteTracking {
+                                            mutationAttempted = true
+                                        }
+                                        val repairResult = ExfatFsck.repair(
+                                            traffic,
+                                            ExfatFsck.REPAIR_CONFIRMATION,
+                                            ExfatFsck.MountedVolumeGate {},
+                                        )
+                                        when (repairResult) {
+                                            ExfatFsck.Result.NoErrors,
+                                            ExfatFsck.Result.Corrected,
+                                            -> commitReached = true
+                                            ExfatFsck.Result.ErrorsLeft,
+                                            ExfatFsck.Result.OperationError,
+                                            -> throw IllegalStateException(
+                                                "exFAT repair failed on ${target.name}: " +
+                                                    repairResult.name,
+                                            )
+                                        }
+                                        val outcome = ExfatCheckOutcome(
+                                            partitionId = confirmed.partitionId
+                                                ?: confirmed.targetPartitionName
+                                                ?: target.name,
+                                            clean = repairResult == ExfatFsck.Result.NoErrors,
+                                            repaired = repairResult == ExfatFsck.Result.Corrected,
+                                            summary = when (repairResult) {
+                                                ExfatFsck.Result.NoErrors -> "No errors"
+                                                ExfatFsck.Result.Corrected -> "Corrected"
+                                                ExfatFsck.Result.ErrorsLeft -> "Errors remain"
+                                                ExfatFsck.Result.OperationError -> "Repair failed"
+                                            },
+                                        )
+                                        exfatOutcome = outcome
+                                        result =
+                                            "exFAT repair on ${target.name}: ${outcome.summary}"
+                                        report(
+                                            (target.sectorCount * disk.sectorSize.toULong())
+                                                .toLong(),
+                                        )
+                                    }
+                                }
+                                DestructiveAction.F3_CAPACITY_PROBE -> {
+                                    val probe = F3Diagnostics.probeCapacity(
+                                        disk = disk,
+                                        identity = identity,
+                                        confirmation = confirmation,
+                                        resetDevice = { false },
+                                        operation = this,
+                                    )
+                                    if (probe.restoredOk &&
+                                        state != usb.operation.OperationState.Partial
+                                    ) {
+                                        commitReached = true
+                                    }
+                                    val fakeType = when (probe.fakeType.name) {
+                                        "GOOD" -> F3FakeTypeUi.GOOD
+                                        "BAD" -> F3FakeTypeUi.BAD
+                                        "LIMBO" -> F3FakeTypeUi.LIMBO
+                                        "WRAPAROUND" -> F3FakeTypeUi.WRAPAROUND
+                                        "CHAIN" -> F3FakeTypeUi.CHAIN
+                                        else -> error(
+                                            "Unknown F3FakeType: ${probe.fakeType.name}",
+                                        )
+                                    }
+                                    val outcome = F3ProbeOutcome(
+                                        fakeType = fakeType,
+                                        realSizeBytes = probe.realSizeBytes,
+                                        announcedSizeBytes = probe.announcedSizeBytes,
+                                        wrap = probe.wrap,
+                                        cacheSizeBytes = probe.cacheSizeBytes,
+                                        blockOrder = probe.blockOrder,
+                                        restoredOk = probe.restoredOk,
+                                    )
+                                    f3Outcome = outcome
+                                    result = "F3 probe: ${fakeType.name}, real " +
+                                        "${outcome.realSizeBytes} of ${outcome.announcedSizeBytes} bytes" +
+                                        if (outcome.restoredOk) "" else " (device not restored)"
+                                    report(probe.announcedSizeBytes)
+                                }
                                 DestructiveAction.VENTOY_LINK_XML ->
                                     throw IllegalStateException("Ventoy XML links use dedicated link flow")
                                 // Confirmation-only gates; execution is GenerateAutounattend /
@@ -730,7 +848,6 @@ internal class DestructiveOperationCoordinator(
                     }
                 }
                 val isCooperative = action.cooperative
-                val token = nextToken()
                 val handle = DiskController.get().submit(op, token)
                 if (isCooperative) setActiveHandle(handle)
                 activeHandles.add(handle)
@@ -746,13 +863,14 @@ internal class DestructiveOperationCoordinator(
                 )
                 scope.launch {
                     val ticker = launch {
+                        var runningPublished = false
                         while (true) {
                             delay(LOG_TICK_MS)
                             val sample = op.progressSnapshot()
                             val done = sample.bytesDone
                             val total = sample.bytesTotal
                             if (handle.state == usb.operation.OperationState.Running) {
-                                intents(UiIntent.OperationUpdated(OperationProgress(
+                                val sampleProgress = OperationProgress(
                                     state = OperationState.Running,
                                     title = opTitle,
                                     token = token,
@@ -761,7 +879,13 @@ internal class DestructiveOperationCoordinator(
                                     bytesPerSecond = sample.bytesPerSecond,
                                     cancelable = isCooperative,
                                     phase = sample.phase,
-                                )))
+                                )
+                                if (runningPublished) {
+                                    publishProgress(sampleProgress)
+                                } else {
+                                    runningPublished = true
+                                    intents(UiIntent.OperationUpdated(sampleProgress))
+                                }
                                 val phaseName = sample.phase?.let { " [${it.name}]" }.orEmpty()
                                 val progress = if (total > 0) " ${(done.toDouble() / total * 100).toInt().coerceIn(0, 100)}%" else " $done bytes"
                                 val message = "$actionName$phaseName$progress"
@@ -776,11 +900,40 @@ internal class DestructiveOperationCoordinator(
                         val outcome = handle.await()
                         ticker.cancel()
                         val result = outcome.toOperationResult(op.failureCause)
+                        val outcomeGeneration = confirmed.identity.attachGeneration
+                        if (attachGeneration() == outcomeGeneration &&
+                            state().operation?.token == token
+                        ) {
+                            op.exfatOutcome?.let { stored ->
+                                intents(
+                                    UiIntent.ExfatCheckResulted(
+                                        attachGeneration = outcomeGeneration,
+                                        deviceIdentity = confirmed.identity.identity,
+                                        operationToken = token,
+                                        outcome = stored,
+                                    ),
+                                )
+                            }
+                            op.f3Outcome?.let { stored ->
+                                intents(
+                                    UiIntent.F3ProbeResulted(
+                                        attachGeneration = outcomeGeneration,
+                                        deviceIdentity = confirmed.identity.identity,
+                                        operationToken = token,
+                                        outcome = stored,
+                                    ),
+                                )
+                            }
+                        }
+                        val finalSample = op.progressSnapshot()
                         intents(
                             UiIntent.OperationUpdated(
                                 result.toProgress(
                                     token = token,
                                     title = opTitle,
+                                    bytesDone = finalSample.bytesDone,
+                                    bytesTotal = finalSample.bytesTotal,
+                                    bytesPerSecond = finalSample.bytesPerSecond,
                                     cancelable = isCooperative,
                                     resultMessage = op.result,
                                     rawWriteResult = rawWriteOutcome,
@@ -799,6 +952,7 @@ internal class DestructiveOperationCoordinator(
                             stagedConsumedPath = null
                         }
                         when (action) {
+                            DestructiveAction.EXFAT_REPAIR,
                             DestructiveAction.DELETE_PARTITION,
                             DestructiveAction.CREATE_PARTITION,
                             DestructiveAction.FORMAT_PARTITION,

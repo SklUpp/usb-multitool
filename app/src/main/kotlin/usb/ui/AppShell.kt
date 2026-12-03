@@ -647,6 +647,7 @@ fun AppShell(
         if (statusDialogOpen) {
             StatusDialog(
                 state = state,
+                operation = liveOperation,
                 onIntent = onIntent,
                 onDismiss = { statusDialogOpen = false },
             )
@@ -987,10 +988,12 @@ internal fun ActionList(
 @Composable
 private fun StatusDialog(
     state: AppUiState,
+    /** High-frequency ticker value; status must not wait for a root-state rebuild. */
+    operation: OperationProgress?,
     onIntent: (UiIntent) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val op = state.operation
+    val op = operation
     val running = op?.state == OperationState.Running || op?.state == OperationState.Queued
     val cancelable = running && op?.cancelable == true
     var cancelTarget by remember(op?.token) { mutableStateOf<OperationProgress?>(null) }
