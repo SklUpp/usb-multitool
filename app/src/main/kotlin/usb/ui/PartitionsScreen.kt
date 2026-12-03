@@ -151,6 +151,7 @@ fun PartitionsScreen(
         val align = mibAlignSectors(state.diskSectorSize) ?: return@remember emptyList()
         state.freeRegions.mapNotNull { region ->
             val skip = (align - region.startLba % align) % align
+            if (skip > region.sectorCount) return@mapNotNull null
             val remaining = region.sectorCount - skip
             if (remaining >= align) {
                 Triple(region, region.startLba + skip, remaining)
