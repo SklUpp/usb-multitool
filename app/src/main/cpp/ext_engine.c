@@ -441,8 +441,10 @@ int ext_engine_close(uint64_t vol_handle)
 		if (rc != EOK && first_err == 0) first_err = map_lw(rc);
 		v->mounted = false;
 	}
-	/* Push umount sb write (VALID_FS) through to media when it landed. */
-	if (usb_block_sync(v->block_handle) != 0 && first_err == 0) {
+	/* Push umount sb write (VALID_FS) through to media when it landed.
+	 * A read-only mount never wrote it, and writes are rejected with EROFS;
+	 * keep teardown I/O-free so a detached endpoint cannot fail the close. */
+	if (!v->read_only && usb_block_sync(v->block_handle) != 0 && first_err == 0) {
 		first_err = -EIO;
 	}
 	if (v->registered) {
@@ -671,8 +673,8 @@ int ext_engine_write_exclusive(uint64_t vol_handle, const char *path, uint64_t o
     } else {
         rc = ext4_fopen(&f, full, flags);
     }
-    if (rc != EOK && create && offset != 0 && !exclusive_create) {
-        /* Missing file with append: create then seek. */
+    if (rc == ENOENT && create && offset != 0 && !exclusive_create) {
+        /* Only a missing file may be created; EIO/EACCES must not truncate. */
         rc = ext4_fopen(&f, full, "w+b");
     }
     if (rc != EOK) return map_lw(rc);

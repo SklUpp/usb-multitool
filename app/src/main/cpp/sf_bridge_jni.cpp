@@ -63,6 +63,7 @@ struct BridgeCtx {
 };
 
 std::mutex g_runs_mutex;
+std::mutex g_exec_mutex; /* serializes nativeExecute against nativeFree */
 BridgeCtx *g_runs[kMaxRuns] = {};
 
 using usb_jni::env_for;
@@ -176,14 +177,6 @@ void release(BridgeCtx *ctx) {
     delete ctx;
 }
 
-BridgeCtx *take_ctx(uint64_t handle) {
-    if (handle == 0 || handle > kMaxRuns) return nullptr;
-    std::lock_guard<std::mutex> lock(g_runs_mutex);
-    BridgeCtx *ctx = g_runs[handle - 1];
-    g_runs[handle - 1] = nullptr;
-    return ctx;
-}
-
 }  // namespace
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -195,13 +188,18 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_usb_diagnostics_SectorForgeNative_nativeStart(
     JNIEnv *env, jclass, jobject reader, jobject writer, jobject progress_target,
     jlongArray seeds, jlong size_bytes, jint sector_size, jint initial_chunk,
-    jint skip_bytes, jint max_retries, jboolean reverse, jlong checkpoint_bytes) {
+    jint skip_bytes, jint max_retries, jboolean reverse, jlong checkpoint_bytes) try
+{
     if (reader == nullptr || writer == nullptr || progress_target == nullptr) return 0;
     if (size_bytes <= 0 || sector_size < 512 || seeds == nullptr) return 0;
+    if (initial_chunk < 0 || skip_bytes < 0 || max_retries < 0 || checkpoint_bytes < 0) return 0;
     const jsize seed_length = env->GetArrayLength(seeds);
     if (seed_length < 0 || seed_length % 3 != 0) return 0;
     auto *ctx = new BridgeCtx{};
-    env->GetJavaVM(&ctx->vm);
+    if (env->GetJavaVM(&ctx->vm) != 0 || ctx->vm == nullptr) {
+        delete ctx;
+        return 0;
+    }
     ctx->reader = env->NewGlobalRef(reader);
     ctx->writer = env->NewGlobalRef(writer);
     ctx->progress = env->NewGlobalRef(progress_target);
@@ -212,6 +210,14 @@ Java_usb_diagnostics_SectorForgeNative_nativeStart(
     jclass reader_class = env->GetObjectClass(reader);
     jclass writer_class = env->GetObjectClass(writer);
     jclass progress_class = env->GetObjectClass(progress_target);
+    if (reader_class == nullptr || writer_class == nullptr || progress_class == nullptr) {
+        env->ExceptionClear();
+        if (reader_class != nullptr) env->DeleteLocalRef(reader_class);
+        if (writer_class != nullptr) env->DeleteLocalRef(writer_class);
+        if (progress_class != nullptr) env->DeleteLocalRef(progress_class);
+        release(ctx);
+        return 0;
+    }
     ctx->read_method = env->GetMethodID(reader_class, "readAt", "(JLjava/nio/ByteBuffer;)I");
     ctx->write_method = env->GetMethodID(writer_class, "writeAt", "(JLjava/nio/ByteBuffer;)I");
     ctx->progress_method = env->GetMethodID(progress_class, "onProgress", "(JJJJ[J)Z");
@@ -241,14 +247,24 @@ Java_usb_diagnostics_SectorForgeNative_nativeStart(
     callbacks.write_at = write_at;
     callbacks.progress = progress;
 
-    uint64_t handle = sf_run_start(
-        &callbacks, static_cast<uint64_t>(size_bytes),
-        static_cast<uint64_t>(sector_size),
-        reinterpret_cast<const SfTriple *>(seed_values),
-        static_cast<size_t>(seed_length / 3),
-        static_cast<uint64_t>(initial_chunk), static_cast<uint64_t>(skip_bytes),
-        static_cast<uint32_t>(max_retries), reverse == JNI_TRUE ? 1u : 0u,
-        static_cast<uint64_t>(checkpoint_bytes));
+    uint64_t handle;
+    {
+        /* g_runs_mutex makes sf_run_start + slot publication atomic against
+         * nativeFree's take + sf_run_free, so a reused Rust slot cannot be
+         * published after its owner was released. */
+        std::lock_guard<std::mutex> lock(g_runs_mutex);
+        handle = sf_run_start(
+            &callbacks, static_cast<uint64_t>(size_bytes),
+            static_cast<uint64_t>(sector_size),
+            reinterpret_cast<const SfTriple *>(seed_values),
+            static_cast<size_t>(seed_length / 3),
+            static_cast<uint64_t>(initial_chunk), static_cast<uint64_t>(skip_bytes),
+            static_cast<uint32_t>(max_retries), reverse == JNI_TRUE ? 1u : 0u,
+            static_cast<uint64_t>(checkpoint_bytes));
+        if (handle != 0 && handle <= kMaxRuns) {
+            g_runs[handle - 1] = ctx;
+        }
+    }
     if (seed_values != nullptr) env->ReleaseLongArrayElements(seeds, seed_values, JNI_ABORT);
     if (handle == 0 || handle > kMaxRuns) {
         if (handle > kMaxRuns) {
@@ -258,16 +274,18 @@ Java_usb_diagnostics_SectorForgeNative_nativeStart(
         return 0;
     }
 
-    {
-        std::lock_guard<std::mutex> lock(g_runs_mutex);
-        g_runs[handle - 1] = ctx;
-    }
     return static_cast<jlong>(handle);
+}
+catch (...) {
+    throw_java_exception(env, "java/lang/IllegalStateException", "SectorForge bridge failure");
+    return 0;
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_usb_diagnostics_SectorForgeNative_nativeExecute(JNIEnv *env, jclass, jlong handle) {
+Java_usb_diagnostics_SectorForgeNative_nativeExecute(JNIEnv *env, jclass, jlong handle) try
+{
     if (handle <= 0 || static_cast<uint64_t>(handle) > kMaxRuns) return 3; /* bad handle */
+    std::lock_guard<std::mutex> exec_lock(g_exec_mutex);
     jint status = static_cast<jint>(sf_run_execute(static_cast<uint64_t>(handle)));
     std::lock_guard<std::mutex> lock(g_runs_mutex);
     if (handle > 0 && static_cast<uint64_t>(handle) <= kMaxRuns) {
@@ -276,10 +294,15 @@ Java_usb_diagnostics_SectorForgeNative_nativeExecute(JNIEnv *env, jclass, jlong 
     }
     return status;
 }
+catch (...) {
+    throw_java_exception(env, "java/lang/IllegalStateException", "SectorForge bridge failure");
+    return -1;
+}
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_usb_diagnostics_SectorForgeNative_nativeBlocks(JNIEnv *env, jclass, jlong handle,
-                                                    jlongArray out) {
+                                                    jlongArray out) try
+{
     if (handle <= 0 || static_cast<uint64_t>(handle) > kMaxRuns) return -1;
     if (out == nullptr) {
         throw_java_exception(env, "java/lang/IllegalArgumentException", "block output array is null");
@@ -317,12 +340,25 @@ Java_usb_diagnostics_SectorForgeNative_nativeBlocks(JNIEnv *env, jclass, jlong h
     }
     return static_cast<jlong>(needed);
 }
+catch (...) {
+    throw_java_exception(env, "java/lang/IllegalStateException", "SectorForge bridge failure");
+    return 0;
+}
 
 extern "C" JNIEXPORT void JNICALL
-Java_usb_diagnostics_SectorForgeNative_nativeFree(JNIEnv *, jclass, jlong handle) {
+Java_usb_diagnostics_SectorForgeNative_nativeFree(JNIEnv *, jclass, jlong handle) try {
     if (handle <= 0 || static_cast<uint64_t>(handle) > kMaxRuns) return;
-    sf_run_free(static_cast<uint64_t>(handle));
-    release(take_ctx(static_cast<uint64_t>(handle)));
+    std::lock_guard<std::mutex> exec_lock(g_exec_mutex);
+    BridgeCtx *ctx;
+    {
+        std::lock_guard<std::mutex> runs_lock(g_runs_mutex);
+        sf_run_free(static_cast<uint64_t>(handle));
+        ctx = g_runs[handle - 1];
+        g_runs[handle - 1] = nullptr;
+    }
+    release(ctx);
+}
+catch (...) {
 }
 
 #else  /* !USB_WITH_SECTORFORGE */

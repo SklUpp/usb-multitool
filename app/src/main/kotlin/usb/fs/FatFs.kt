@@ -1,5 +1,7 @@
 package usb.fs
 
+import usb.device.BlockDevice
+
 /** FatFs R0.16 FR_NO_FILE. */
 internal const val FR_NO_FILE: Int = 4
 
@@ -27,11 +29,11 @@ internal fun mapFatStatOrNullFailure(path: String, failure: FatFsException): Usb
     )
 }
 
-/** User-facing delete failure; nonempty dirs must not look like a generic "delete failed". */
+/** User-facing delete failure; FR_DENIED also covers AM_RDO/write-protect, not just nonempty dirs. */
 internal fun mapFatDeleteFailure(path: String, failure: FatFsException): Nothing {
     val msg = failure.message.orEmpty()
     if (msg.endsWith("delete failed: $FR_DENIED")) {
-        throw FatFsException("Directory not empty: $path")
+        throw FatFsException("Access denied: $path")
     }
     throw failure
 }
@@ -296,6 +298,15 @@ class FatVolume internal constructor(
 }
 
 object FatFs {
+    /** Closes every mounted volume on [device] before a destructive label write. */
+    fun interface MountedVolumeGate {
+        fun closeAll(device: BlockDevice)
+
+        companion object {
+            val NOOP: MountedVolumeGate = MountedVolumeGate { }
+        }
+    }
+
     fun openBlock(callback: FatBlockCallback, sectorSize: Int, sectorCount: Long): Long =
         FatFsNative.nativeOpenBlock(callback, sectorSize, sectorCount).also {
             require(it != 0L) { "nativeOpenBlock failed" }
@@ -352,6 +363,21 @@ object FatFs {
         } finally {
             closeBlock(block)
         }
+    }
+
+    /** Write the label on [device] after [volumeGate] closes any mounted view. */
+    fun setLabel(
+        device: BlockDevice,
+        label: String,
+        volumeGate: MountedVolumeGate = MountedVolumeGate.NOOP,
+    ) {
+        volumeGate.closeAll(device)
+        setLabel(
+            callback = BlockDeviceFatCallback(device),
+            sectorSize = device.sectorSize,
+            sectorCount = device.sectorCount.toLong(),
+            label = label,
+        )
     }
 
     /** Read the volume label through FatFs `f_getlabel`; empty when the volume has none. */

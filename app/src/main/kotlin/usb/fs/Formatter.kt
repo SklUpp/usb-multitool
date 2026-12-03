@@ -1,8 +1,18 @@
 package usb.fs
 
+import usb.device.BlockDevice
 import usb.partition.VirtualPartition
 
 object Formatter {
+    /** Closes every mounted volume on [device] before a destructive format/label write. */
+    fun interface MountedVolumeGate {
+        fun closeAll(device: BlockDevice)
+
+        companion object {
+            val NOOP: MountedVolumeGate = MountedVolumeGate { }
+        }
+    }
+
     fun supportedFormatIds(): List<FilesystemId> = FormatCatalog.supportedFormatIds()
 
     fun requireSupported(id: FilesystemId): FilesystemId = FormatCatalog.requireSupported(id)
@@ -22,9 +32,11 @@ object Formatter {
         label: String = "",
         /** Allocation unit size in bytes for FatFs f_mkfs; 0 = library default. */
         auSizeBytes: Int = 0,
+        volumeGate: MountedVolumeGate = MountedVolumeGate.NOOP,
     ) {
         requireSupported(id)
         val normalizedLabel = requireWritableLabel(id, label)
+        volumeGate.closeAll(partition)
         when (id) {
             FilesystemId.FAT, FilesystemId.EXFAT -> {
                 FormatNative.fat(partition, id, auSizeBytes)
@@ -47,12 +59,18 @@ object Formatter {
      * Replace the volume label of an already formatted partition. Refused for filesystems
      * whose engine has no setter; [FormatCatalog.supportsVolumeLabelRename] is the gate.
      */
-    fun setVolumeLabel(partition: VirtualPartition, id: FilesystemId, label: String) {
+    fun setVolumeLabel(
+        partition: VirtualPartition,
+        id: FilesystemId,
+        label: String,
+        volumeGate: MountedVolumeGate = MountedVolumeGate.NOOP,
+    ) {
         requireSupported(id)
         require(FormatCatalog.supportsVolumeLabelRename(id)) {
             "the $id volume label can only be written while formatting"
         }
         val normalizedLabel = requireWritableLabel(id, label)
+        volumeGate.closeAll(partition)
         when (id) {
             FilesystemId.FAT, FilesystemId.EXFAT ->
                 FatFs.setLabel(

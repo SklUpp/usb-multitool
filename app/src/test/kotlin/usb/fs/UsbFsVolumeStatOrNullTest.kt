@@ -96,13 +96,13 @@ class UsbFsVolumeStatOrNullTest {
     }
 
     @Test
-    fun fatNonemptyDeleteMapsToDirectoryNotEmpty() {
+    fun fatDeniedDeleteMapsToAccessDenied() {
         val failure = FatFsException("delete failed: $FR_DENIED")
         try {
             mapFatDeleteFailure("/data", failure)
             fail("expected FatFsException")
         } catch (e: FatFsException) {
-            assertEquals("Directory not empty: /data", e.message)
+            assertEquals("Access denied: /data", e.message)
         }
     }
 

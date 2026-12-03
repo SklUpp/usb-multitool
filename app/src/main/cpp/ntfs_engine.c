@@ -81,6 +81,7 @@ typedef struct NtfsDeviceContext {
     uint32_t sector_size;
     uint64_t sector_count;
     s64 pos;
+    int read_only; /* set when mounted NTFS_MNT_RDONLY: nothing to flush */
 } NtfsDeviceContext;
 
 typedef struct NtfsVolumeContext {
@@ -359,6 +360,10 @@ static s64 dev_op_write(struct ntfs_device *dev, const void *buf, s64 count)
 static int dev_op_sync(struct ntfs_device *dev)
 {
     NtfsDeviceContext *ctx = (NtfsDeviceContext *)dev->d_private;
+    /* __ntfs_volume_release always syncs the device; a read-only mount never
+     * mutated the medium, so skip the transport barrier at close (matches
+     * fat_engine's vol_needs_flush gate and avoids I/O after detach). */
+    if (ctx->read_only) return 0;
     return usb_block_sync(ctx->block_handle);
 }
 
@@ -432,6 +437,7 @@ uint64_t ntfs_engine_mount(uint64_t block_handle, bool read_only)
     NtfsVolumeContext *v = alloc_volume_ctx(block_handle);
     if (!v) return 0;
 
+    v->dev_ctx.read_only = read_only ? 1 : 0;
     unsigned long flags = read_only ? NTFS_MNT_RDONLY : 0;
     v->vol = ntfs_device_mount(v->dev, flags);
     if (!v->vol) {
@@ -1155,7 +1161,7 @@ int ntfs_engine_rename(uint64_t vol_handle, const char *from, const char *to)
 		return (roll_rc == 0) ? -EIO : -EUCLEAN;
 	}
 	free(new_uname);
-	if (to_dir) ntfs_inode_close(to_dir);
+	if (to_dir && ntfs_inode_close(to_dir) != 0) return -EIO;
 	return 0;
 }
 

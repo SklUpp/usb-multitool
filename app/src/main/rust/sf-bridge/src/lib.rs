@@ -279,6 +279,28 @@ pub extern "C" fn sf_run_start(
     reverse: u32,
     checkpoint_bytes: u64,
 ) -> u64 {
+    // A panic in vendored sf-core must not unwind across the C ABI boundary.
+    match catch_unwind(AssertUnwindSafe(|| {
+        sf_run_start_impl(cb, size, sector, seed, seed_len, initial_chunk, skip,
+                          max_retries, reverse, checkpoint_bytes)
+    })) {
+        Ok(handle) => handle,
+        Err(_) => 0,
+    }
+}
+
+fn sf_run_start_impl(
+    cb: *const SfCallbacks,
+    size: u64,
+    sector: u64,
+    seed: *const SfTriple,
+    seed_len: usize,
+    initial_chunk: u64,
+    skip: u64,
+    max_retries: u32,
+    reverse: u32,
+    checkpoint_bytes: u64,
+) -> u64 {
     // A running imager is temporarily removed from RUNS; do not reuse its slot.
     let _serialized = match EXEC_LOCK.lock() {
         Ok(guard) => guard,
@@ -383,6 +405,13 @@ pub extern "C" fn sf_run_execute(handle: u64) -> i32 {
 /// Returns the number of blocks the map holds; `u64::MAX` for a bad handle.
 #[no_mangle]
 pub extern "C" fn sf_run_blocks(handle: u64, out: *mut SfTriple, cap: usize) -> u64 {
+    match catch_unwind(AssertUnwindSafe(|| sf_run_blocks_impl(handle, out, cap))) {
+        Ok(blocks) => blocks,
+        Err(_) => u64::MAX,
+    }
+}
+
+fn sf_run_blocks_impl(handle: u64, out: *mut SfTriple, cap: usize) -> u64 {
     let index = match slot_index(handle) {
         Some(index) => index,
         None => return u64::MAX,
@@ -414,6 +443,10 @@ pub extern "C" fn sf_run_blocks(handle: u64, out: *mut SfTriple, cap: usize) -> 
 /// Releases a run. Safe to call with `0` or an unknown handle.
 #[no_mangle]
 pub extern "C" fn sf_run_free(handle: u64) {
+    let _ = catch_unwind(AssertUnwindSafe(|| sf_run_free_impl(handle)));
+}
+
+fn sf_run_free_impl(handle: u64) {
     let _ = take(handle);
 }
 

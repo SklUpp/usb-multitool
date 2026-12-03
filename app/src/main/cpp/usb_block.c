@@ -96,9 +96,16 @@ static UsbBlockOps *lookup_locked(uint64_t handle)
 }
 
 /* ponytail: fixed 64 dynamic slots; ceiling is 64 concurrent mounts; upgrade to growable array when multi-device multi-mount exceeds 64 */
+static int valid_dynamic_sector_size(uint32_t sector_size)
+{
+	return sector_size >= 512 && sector_size <= 4096 &&
+	       (sector_size & (sector_size - 1)) == 0;
+}
+
 uint64_t usb_block_register(UsbBlockOps *ops)
 {
-	if (!ops) return 0;
+	if (!ops || !ops->read || !ops->write || !ops->sync || !valid_dynamic_sector_size(ops->sector_size) ||
+	    ops->sector_count == 0) return 0;
 	lock_tables();
 	for (size_t i = USB_BLOCK_RAW_SLOTS; i < USB_BLOCK_TOTAL_SLOTS; i++) {
 		if (!g_slot_used[i]) {
@@ -138,7 +145,7 @@ int usb_block_register_raw(
 		return -EINVAL;
 	if (!read_fn || !write_fn || !sync_fn)
 		return -EINVAL;
-	if (sector_size == 0 || sector_count == 0)
+	if (sector_size == 0 || sector_size > UINT32_MAX || sector_count == 0)
 		return -EINVAL;
 
 	lock_tables();

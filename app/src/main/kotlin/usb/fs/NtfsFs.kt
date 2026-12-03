@@ -121,34 +121,78 @@ object NtfsFs {
 
 
     /**
+     * Closes any volume this process mounted on [device] and lets [volumeGate] close
+     * external views before a destructive native write; refuses concurrent mount/close.
+     */
+    private fun <T> withDeviceWrite(
+        device: BlockDevice,
+        volumeGate: MountedVolumeGate,
+        op: () -> T,
+    ): T {
+        val mounted = synchronized(registryLock) {
+            if (mountingDevices.containsKey(device)) {
+                throw NtfsException("NTFS volume mount or close already in progress")
+            }
+            mountingDevices[device] = true
+            openVolumes[device]
+        }
+        try {
+            mounted?.close()
+            synchronized(registryLock) {
+                if (openVolumes[device] === mounted) openVolumes.remove(device)
+            }
+            volumeGate.closeAll(device)
+            return op()
+        } finally {
+            synchronized(registryLock) { mountingDevices.remove(device) }
+        }
+    }
+
+    /**
      * Format [device] as NTFS with the upstream mkntfs code over the same
      * block callbacks used for mounting. Quick format (filesystem structures
-     * only), no root or FUSE. Closes nothing by itself — caller must close
-     * every mounted view first.
+     * only), no root or FUSE. Closes this process's mounted view on [device]
+     * and [volumeGate] first.
      */
-    fun mkfs(device: BlockDevice, label: String = "") = withNativeEngine {
+    fun mkfs(
+        device: BlockDevice,
+        label: String = "",
+        volumeGate: MountedVolumeGate = MountedVolumeGate.NOOP,
+    ) {
         require(device.sectorSize in 512..4096) { "Unsupported sector size: ${device.sectorSize}" }
         require(device.sectorCount > 0uL) { "Invalid sector count: ${device.sectorCount}" }
-        val rc = nativeMkfs(
-            device,
-            device.sectorSize,
-            device.sectorCount.toLong(),
-            label,
-        )
-        if (rc != 0) throw NtfsException("NTFS mkfs failed (errno=${-rc})")
+        withDeviceWrite(device, volumeGate) {
+            withNativeEngine {
+                val rc = nativeMkfs(
+                    device,
+                    device.sectorSize,
+                    device.sectorCount.toLong(),
+                    label,
+                )
+                if (rc != 0) throw NtfsException("NTFS mkfs failed (errno=${-rc})")
+            }
+        }
     }
 
     /** Replace `$VOLUME_NAME` on a mounted-for-write volume (ntfs-3g `ntfs_volume_rename`). */
-    fun setLabel(device: BlockDevice, label: String) = withNativeEngine {
+    fun setLabel(
+        device: BlockDevice,
+        label: String,
+        volumeGate: MountedVolumeGate = MountedVolumeGate.NOOP,
+    ) {
         require(device.sectorSize in 512..4096) { "Unsupported sector size: ${device.sectorSize}" }
         require(device.sectorCount > 0uL) { "Invalid sector count: ${device.sectorCount}" }
-        val rc = nativeSetLabel(
-            device,
-            device.sectorSize,
-            device.sectorCount.toLong(),
-            label,
-        )
-        if (rc != 0) throw NtfsException("NTFS label update failed (errno=${-rc})")
+        withDeviceWrite(device, volumeGate) {
+            withNativeEngine {
+                val rc = nativeSetLabel(
+                    device,
+                    device.sectorSize,
+                    device.sectorCount.toLong(),
+                    label,
+                )
+                if (rc != 0) throw NtfsException("NTFS label update failed (errno=${-rc})")
+            }
+        }
     }
 
     /** Read `$VOLUME_NAME`; null when the volume carries no label. */
@@ -178,20 +222,8 @@ object NtfsFs {
             )
         }
 
-        val mounted = synchronized(registryLock) {
-            if (mountingDevices.containsKey(device)) {
-                throw NtfsException("NTFS volume mount or close already in progress")
-            }
-            mountingDevices[device] = true
-            openVolumes[device]
-        }
-        try {
-            mounted?.close()
-            synchronized(registryLock) {
-                if (openVolumes[device] === mounted) openVolumes.remove(device)
-            }
-            volumeGate.closeAll(device)
-            return withNativeEngine {
+        return withDeviceWrite(device, volumeGate) {
+            withNativeEngine {
                 nativeClearDirty(
                     device,
                     device.sectorSize,
@@ -199,8 +231,6 @@ object NtfsFs {
                     confirmationToken,
                 )
             }
-        } finally {
-            synchronized(registryLock) { mountingDevices.remove(device) }
         }
     }
 

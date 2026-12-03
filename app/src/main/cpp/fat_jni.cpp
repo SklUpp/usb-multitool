@@ -60,6 +60,10 @@ int jni_read(void *ctx, uint64_t lba, void *buf, uint32_t sectors)
 		return -1;
 	}
 	env->GetByteArrayRegion(arr, 0, static_cast<jsize>(bytes), reinterpret_cast<jbyte *>(buf));
+	if (env->ExceptionCheck()) {
+		env->ExceptionClear();
+		return -1;
+	}
 	return 0;
 }
 
@@ -73,6 +77,10 @@ int jni_write(void *ctx, uint64_t lba, const void *buf, uint32_t sectors)
 	if (!arr) return -1;
 	env->SetByteArrayRegion(arr, 0, static_cast<jsize>(bytes),
 				reinterpret_cast<const jbyte *>(buf));
+	if (env->ExceptionCheck()) {
+		env->ExceptionClear();
+		return -1;
+	}
 	jint rc = env->CallIntMethod(c->callback, c->writeMid, static_cast<jlong>(lba),
 				     arr, static_cast<jint>(bytes));
 	if (env->ExceptionCheck() || rc != 0) {
@@ -183,6 +191,7 @@ void throw_fat(JNIEnv *env, const char *cls, const char *msg)
 extern "C" JNIEXPORT jlong JNICALL
 Java_usb_fs_FatFsNative_nativeOpenBlock(JNIEnv *env, jclass, jobject callback,
 					jint sectorSize, jlong sectorCount)
+try
 {
 	if (!callback || sectorSize < 512 || sectorSize > 4096 || sectorCount <= 0) return 0;
 	JavaVM *jvm = nullptr;
@@ -222,9 +231,14 @@ Java_usb_fs_FatFsNative_nativeOpenBlock(JNIEnv *env, jclass, jobject callback,
 	}
 	return static_cast<jlong>(handle);
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+    return 0;
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeCloseBlock(JNIEnv *env, jclass, jlong handle)
+try
 {
 	if (handle <= 0) return;
 	uint64_t bhandle = static_cast<uint64_t>(handle);
@@ -243,10 +257,14 @@ Java_usb_fs_FatFsNative_nativeCloseBlock(JNIEnv *env, jclass, jlong handle)
 		delete ctx;
 	}
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+}
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_usb_fs_FatFsNative_nativeMount(JNIEnv *env, jclass, jlong blockHandle, jint sectorSize,
 				    jlong sectorCount, jintArray outKind)
+try
 {
 	FatFsKind kind = FAT_KIND_UNKNOWN;
 	uint64_t vol = 0;
@@ -263,9 +281,14 @@ Java_usb_fs_FatFsNative_nativeMount(JNIEnv *env, jclass, jlong blockHandle, jint
 	}
 	return static_cast<jlong>(vol);
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+    return 0;
+}
 
 extern "C" JNIEXPORT jint JNICALL
 Java_usb_fs_FatFsNative_nativeUmount(JNIEnv *env, jclass, jlong volume)
+try
 {
 	int rc = fat_engine_umount(static_cast<uint64_t>(volume));
 	if (rc != 0) {
@@ -274,9 +297,14 @@ Java_usb_fs_FatFsNative_nativeUmount(JNIEnv *env, jclass, jlong volume)
 	}
 	return static_cast<jint>(rc);
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+    return -1;
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeSync(JNIEnv *env, jclass, jlong volume)
+try
 {
 	int rc = fat_engine_sync(static_cast<uint64_t>(volume));
 	if (rc != 0) {
@@ -284,9 +312,13 @@ Java_usb_fs_FatFsNative_nativeSync(JNIEnv *env, jclass, jlong volume)
 			  ("sync failed: " + std::to_string(rc)).c_str());
 	}
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+}
 
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_usb_fs_FatFsNative_nativeList(JNIEnv *env, jclass, jlong volume, jstring path)
+try
 {
 	std::string p = from_jstring(env, path);
 	size_t count = 0;
@@ -307,23 +339,55 @@ Java_usb_fs_FatFsNative_nativeList(JNIEnv *env, jclass, jlong volume, jstring pa
 		count = tmp.size();
 	}
 	jclass entryCls = env->FindClass("usb/fs/FatDirEntry");
+	if (!entryCls) return nullptr;
 	jmethodID ctor = env->GetMethodID(entryCls, "<init>", "(Ljava/lang/String;ZJB)V");
+	if (!ctor) {
+		env->DeleteLocalRef(entryCls);
+		return nullptr;
+	}
 	jobjectArray arr = env->NewObjectArray(static_cast<jsize>(count), entryCls, nullptr);
+	if (!arr) {
+		env->DeleteLocalRef(entryCls);
+		return nullptr;
+	}
 	for (size_t i = 0; i < count && i < tmp.size(); i++) {
 		jstring name = to_jstring(env, tmp[i].name);
+		if (!name || env->ExceptionCheck()) {
+			if (name) env->DeleteLocalRef(name);
+			env->DeleteLocalRef(arr);
+			env->DeleteLocalRef(entryCls);
+			return nullptr;
+		}
 		jobject obj = env->NewObject(entryCls, ctor, name, tmp[i].is_dir ? JNI_TRUE : JNI_FALSE,
 					     static_cast<jlong>(tmp[i].size),
 					     static_cast<jbyte>(tmp[i].attrib));
+		env->DeleteLocalRef(name);
+		if (!obj || env->ExceptionCheck()) {
+			if (obj) env->DeleteLocalRef(obj);
+			env->DeleteLocalRef(arr);
+			env->DeleteLocalRef(entryCls);
+			return nullptr;
+		}
 		env->SetObjectArrayElement(arr, static_cast<jsize>(i), obj);
 		env->DeleteLocalRef(obj);
-		env->DeleteLocalRef(name);
+		if (env->ExceptionCheck()) {
+			env->DeleteLocalRef(arr);
+			env->DeleteLocalRef(entryCls);
+			return nullptr;
+		}
 	}
+	env->DeleteLocalRef(entryCls);
 	return arr;
+}
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+    return nullptr;
 }
 
 
 extern "C" JNIEXPORT jobject JNICALL
 Java_usb_fs_FatFsNative_nativeStat(JNIEnv *env, jclass, jlong volume, jstring path)
+try
 {
 	std::string p = from_jstring(env, path);
 	FatStat st{};
@@ -333,40 +397,74 @@ Java_usb_fs_FatFsNative_nativeStat(JNIEnv *env, jclass, jlong volume, jstring pa
 		return nullptr;
 	}
 	jclass entryCls = env->FindClass("usb/fs/FatDirEntry");
+	if (!entryCls) return nullptr;
 	jmethodID ctor = env->GetMethodID(entryCls, "<init>", "(Ljava/lang/String;ZJB)V");
+	if (!ctor) {
+		env->DeleteLocalRef(entryCls);
+		return nullptr;
+	}
 	jstring name = to_jstring(env, st.name);
-	return env->NewObject(entryCls, ctor, name, st.is_dir ? JNI_TRUE : JNI_FALSE,
+	if (!name || env->ExceptionCheck()) {
+		if (name) env->DeleteLocalRef(name);
+		env->DeleteLocalRef(entryCls);
+		return nullptr;
+	}
+	jobject obj = env->NewObject(entryCls, ctor, name, st.is_dir ? JNI_TRUE : JNI_FALSE,
 			      static_cast<jlong>(st.size), static_cast<jbyte>(st.attrib));
+	env->DeleteLocalRef(name);
+	env->DeleteLocalRef(entryCls);
+	if (!obj || env->ExceptionCheck()) {
+		if (obj) env->DeleteLocalRef(obj);
+		return nullptr;
+	}
+	return obj;
+}
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+    return nullptr;
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeMkdir(JNIEnv *env, jclass, jlong volume, jstring path)
+try
 {
 	std::string p = from_jstring(env, path);
 	int rc = fat_engine_mkdir(static_cast<uint64_t>(volume), p.c_str());
 	if (rc != 0) throw_fat(env, "usb/fs/FatFsException", ("mkdir failed: " + std::to_string(rc)).c_str());
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeDelete(JNIEnv *env, jclass, jlong volume, jstring path)
+try
 {
 	std::string p = from_jstring(env, path);
 	int rc = fat_engine_delete(static_cast<uint64_t>(volume), p.c_str());
 	if (rc != 0) throw_fat(env, "usb/fs/FatFsException", ("delete failed: " + std::to_string(rc)).c_str());
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeRename(JNIEnv *env, jclass, jlong volume, jstring from, jstring to)
+try
 {
 	std::string a = from_jstring(env, from);
 	std::string b = from_jstring(env, to);
 	int rc = fat_engine_rename(static_cast<uint64_t>(volume), a.c_str(), b.c_str());
 	if (rc != 0) throw_fat(env, "usb/fs/FatFsException", ("rename failed: " + std::to_string(rc)).c_str());
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+}
 
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_usb_fs_FatFsNative_nativeRead(JNIEnv *env, jclass, jlong volume, jstring path, jlong offset,
 				   jint length)
+try
 {
 	std::string p = from_jstring(env, path);
 	if (length < 0 || length > kMaxFatReadLength) {
@@ -383,17 +481,27 @@ Java_usb_fs_FatFsNative_nativeRead(JNIEnv *env, jclass, jlong volume, jstring pa
 		return nullptr;
 	}
 	jbyteArray out = env->NewByteArray(static_cast<jsize>(got));
+	if (!out) return nullptr;
 	if (got > 0) {
 		env->SetByteArrayRegion(out, 0, static_cast<jsize>(got),
 					reinterpret_cast<const jbyte *>(buf.data()));
+		if (env->ExceptionCheck()) {
+			env->DeleteLocalRef(out);
+			return nullptr;
+		}
 	}
 	return out;
+}
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+    return nullptr;
 }
 
 extern "C" JNIEXPORT jint JNICALL
 Java_usb_fs_FatFsNative_nativeWrite(JNIEnv *env, jclass, jlong volume, jstring path, jlong offset,
 					    jbyteArray data, jlong plannedTotalSize, jboolean create,
 					    jboolean exclusiveCreate)
+try
 {
 	std::string p = from_jstring(env, path);
 	if (!data) {
@@ -404,6 +512,7 @@ Java_usb_fs_FatFsNative_nativeWrite(JNIEnv *env, jclass, jlong volume, jstring p
 	std::vector<uint8_t> buf(static_cast<size_t>(len));
 	if (len > 0) {
 		env->GetByteArrayRegion(data, 0, len, reinterpret_cast<jbyte *>(buf.data()));
+		if (env->ExceptionCheck()) return -1;
 	}
 	size_t wrote = 0;
 	int createMode = create ? (exclusiveCreate ? 2 : 1) : 0;
@@ -431,11 +540,16 @@ Java_usb_fs_FatFsNative_nativeWrite(JNIEnv *env, jclass, jlong volume, jstring p
 	}
 	return static_cast<jint>(wrote);
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+    return -1;
+}
 
 
 extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeMkfs(JNIEnv *env, jclass, jlong blockHandle, jint sectorSize,
 				   jlong sectorCount, jint type, jint auSizeBytes)
+try
 {
 	int rc = fat_engine_mkfs(static_cast<uint64_t>(blockHandle),
 				 static_cast<uint32_t>(sectorSize),
@@ -444,10 +558,14 @@ Java_usb_fs_FatFsNative_nativeMkfs(JNIEnv *env, jclass, jlong blockHandle, jint 
 				 static_cast<uint32_t>(auSizeBytes > 0 ? auSizeBytes : 0));
 	if (rc != 0) throw_fat(env, "usb/fs/FatFsException", ("mkfs failed: " + std::to_string(rc)).c_str());
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+}
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_usb_fs_FatFsNative_nativeGetLabel(JNIEnv *env, jclass, jlong blockHandle, jint sectorSize,
 				       jlong sectorCount)
+try
 {
 	char label[128];
 	int rc = fat_engine_get_label(static_cast<uint64_t>(blockHandle),
@@ -456,16 +574,24 @@ Java_usb_fs_FatFsNative_nativeGetLabel(JNIEnv *env, jclass, jlong blockHandle, j
 	if (rc != 0) throw_fat(env, "usb/fs/FatFsException", ("get label failed: " + std::to_string(rc)).c_str());
 	return to_jstring(env, label);
 }
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+    return nullptr;
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeSetLabel(JNIEnv *env, jclass, jlong blockHandle, jint sectorSize,
 				       jlong sectorCount, jstring label)
+try
 {
 	std::string text = from_jstring(env, label);
 	int rc = fat_engine_set_label(static_cast<uint64_t>(blockHandle),
 				      static_cast<uint32_t>(sectorSize),
 				      static_cast<uint64_t>(sectorCount), text.c_str());
 	if (rc != 0) throw_fat(env, "usb/fs/FatFsException", ("set label failed: " + std::to_string(rc)).c_str());
+}
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -485,6 +611,7 @@ Java_usb_fs_FatFsNative_nativeMaxFileSize(JNIEnv *, jclass, jint kind)
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_usb_fs_FatFsNative_nativeUsage(JNIEnv *env, jclass, jlong volume, jlongArray out)
+try
 {
 	if (!out || env->GetArrayLength(out) < 2) {
 		throw_fat(env, "usb/fs/FatFsException", "usage: output array too small");
@@ -501,4 +628,8 @@ Java_usb_fs_FatFsNative_nativeUsage(JNIEnv *env, jclass, jlong volume, jlongArra
 	jlong values[2] = { static_cast<jlong>(total), static_cast<jlong>(free_bytes) };
 	env->SetLongArrayRegion(out, 0, 2, values);
 	return JNI_TRUE;
+}
+catch (...) {
+    throw_fat(env, "usb/fs/FatFsException", "native operation failed: out of memory");
+    return JNI_FALSE;
 }

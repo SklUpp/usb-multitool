@@ -9,9 +9,12 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <new>
 #include <string>
 #include <vector>
 
+#include "ext_name_utf8.h"
 #include "jni_thread_env.h"
 #include "ntfs_engine.h"
 #include "usb_block.h"
@@ -96,7 +99,7 @@ JniBlockDevice *create_block_device(JNIEnv *env, jobject device, jint sectorSize
     if (!device || sectorSize < 512 || sectorSize > 4096 || sectorCount <= 0) return nullptr;
 
     JavaVM *jvm = nullptr;
-    if (env->GetJavaVM(&jvm) != 0) return nullptr;
+    if (env->GetJavaVM(&jvm) != 0 || !jvm) return nullptr;
 
     jclass cls = env->GetObjectClass(device);
     if (!cls) return nullptr;
@@ -183,36 +186,18 @@ std::string jstring_to_string(JNIEnv *env, jstring js)
 
 /* ntfs_ucstombs emits standard UTF-8, while NewStringUTF expects modified UTF-8,
  * which cannot carry the 4-byte sequences used by astral names. Decode to UTF-16
- * instead: the C layer already rejected unconvertible names, so this input is
- * always valid UTF-8 and the resulting jstring matches the NTFS name exactly. */
-std::u16string utf8_to_utf16(const char *s)
+ * instead. Strict RFC 3629: malformed bytes and lone surrogates fail closed
+ * (matching EXT) so a bad on-disk name cannot alias another entry. */
+bool utf8_to_utf16(const char *s, std::u16string &out)
 {
-    std::u16string out;
-    const unsigned char *p = reinterpret_cast<const unsigned char *>(s);
-    while (*p) {
-        unsigned cp;
-        size_t extra;
-        if (p[0] < 0x80) { cp = p[0]; extra = 0; }
-        else if ((p[0] & 0xE0) == 0xC0) { cp = p[0] & 0x1Fu; extra = 1; }
-        else if ((p[0] & 0xF0) == 0xE0) { cp = p[0] & 0x0Fu; extra = 2; }
-        else if ((p[0] & 0xF8) == 0xF0) { cp = p[0] & 0x07u; extra = 3; }
-        else break;
-        p++;
-        bool valid = true;
-        for (size_t i = 0; i < extra; i++, p++) {
-            if ((*p & 0xC0) != 0x80) { valid = false; break; }
-            cp = (cp << 6) | (*p & 0x3Fu);
-        }
-        if (!valid) break;
-        if (cp >= 0x10000u) {
-            cp -= 0x10000u;
-            out.push_back(static_cast<char16_t>(0xD800u + (cp >> 10)));
-            out.push_back(static_cast<char16_t>(0xDC00u + (cp & 0x3FFu)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-    }
-    return out;
+    out.clear();
+    if (!s) return true;
+    std::vector<uint16_t> units(std::strlen(s) + 1);
+    size_t len = 0;
+    if (!ext_utf8_to_utf16_strict(s, units.data(), units.size(), &len)) return false;
+    out.reserve(len);
+    for (size_t i = 0; i < len; i++) out.push_back(static_cast<char16_t>(units[i]));
+    return true;
 }
 
 constexpr jint kMaxNtfsReadLength = 16 * 1024 * 1024; // 16 MiB (matches MAX_NTFS_IO_BYTES)
@@ -234,6 +219,7 @@ JNIEXPORT jlong JNICALL
 Java_usb_fs_NtfsFs_nativeMount(JNIEnv *env, jclass, jobject device,
                                jint sectorSize, jlong sectorCount, jboolean readOnly,
                                jintArray outErrno)
+try
 {
     auto set_err = [&](int e) {
         if (outErrno) {
@@ -265,16 +251,28 @@ Java_usb_fs_NtfsFs_nativeMount(JNIEnv *env, jclass, jobject device,
     }
 
     set_err(0);
-    auto *wrapper = new MountedVolumeWrapper();
+    auto *wrapper = new (std::nothrow) MountedVolumeWrapper();
+    if (!wrapper) {
+        ntfs_engine_close(vol_handle);
+        usb_block_unregister(bhandle);
+        destroy_block_device(env, bdev);
+        set_err(ENOMEM);
+        return 0;
+    }
     wrapper->vol_handle = vol_handle;
     wrapper->block_handle = bhandle;
     wrapper->block_dev = bdev;
     return reinterpret_cast<jlong>(wrapper);
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return 0;
+}
 
 
 JNIEXPORT jint JNICALL
 Java_usb_fs_NtfsFs_nativeClose(JNIEnv *env, jclass, jlong handle)
+try
 {
     auto *wrapper = reinterpret_cast<MountedVolumeWrapper *>(handle);
     if (!wrapper) return -1;
@@ -291,6 +289,10 @@ Java_usb_fs_NtfsFs_nativeClose(JNIEnv *env, jclass, jlong handle)
     delete wrapper;
     return rc;
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return -1;
+}
 
 JNIEXPORT jint JNICALL
 Java_usb_fs_NtfsFs_nativeSync(JNIEnv *, jclass, jlong handle)
@@ -302,6 +304,7 @@ Java_usb_fs_NtfsFs_nativeSync(JNIEnv *, jclass, jlong handle)
 
 JNIEXPORT jobjectArray JNICALL
 Java_usb_fs_NtfsFs_nativeList(JNIEnv *env, jclass, jlong handle, jstring path)
+try
 {
     auto *wrapper = reinterpret_cast<MountedVolumeWrapper *>(handle);
     if (!wrapper) return nullptr;
@@ -324,29 +327,34 @@ Java_usb_fs_NtfsFs_nativeList(JNIEnv *env, jclass, jlong handle, jstring path)
         return nullptr;
     }
 
+    /* Engine-owned malloc array: free it on success and on any C++ throw. */
+    std::unique_ptr<NtfsDirEntry, decltype(&std::free)> entriesGuard(entries, &std::free);
+
     jclass entryCls = env->FindClass("usb/fs/NtfsDirEntry");
     if (!entryCls) {
-        free(entries);
         return nullptr;
     }
 
     jmethodID ctor = env->GetMethodID(entryCls, "<init>", "(Ljava/lang/String;ZJ)V");
     if (!ctor) {
-        free(entries);
         return nullptr;
     }
 
     jobjectArray arr = env->NewObjectArray(static_cast<jsize>(count), entryCls, nullptr);
     if (!arr) {
-        free(entries);
         return nullptr;
     }
     for (size_t i = 0; i < count; i++) {
-        std::u16string u16 = utf8_to_utf16(entries[i].name);
+        std::u16string u16;
+        if (!utf8_to_utf16(entries[i].name, u16)) {
+            env->DeleteLocalRef(arr);
+            env->DeleteLocalRef(entryCls);
+            throw_ntfs(env, "directory listing failed: invalid filename encoding");
+            return nullptr;
+        }
         jstring name = env->NewString(reinterpret_cast<const jchar *>(u16.data()),
                                       static_cast<jsize>(u16.size()));
         if (!name || env->ExceptionCheck()) {
-            free(entries);
             return nullptr;
         }
         jobject obj = env->NewObject(entryCls, ctor, name,
@@ -354,19 +362,22 @@ Java_usb_fs_NtfsFs_nativeList(JNIEnv *env, jclass, jlong handle, jstring path)
                                      static_cast<jlong>(entries[i].size));
         env->DeleteLocalRef(name);
         if (!obj || env->ExceptionCheck()) {
-            free(entries);
             return nullptr;
         }
         env->SetObjectArrayElement(arr, static_cast<jsize>(i), obj);
         env->DeleteLocalRef(obj);
     }
-    free(entries);
     return arr;
+}
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return nullptr;
 }
 
 JNIEXPORT jobject JNICALL
 Java_usb_fs_NtfsFs_nativeStat(JNIEnv *env, jclass, jlong handle, jstring path,
                              jintArray outErrno)
+try
 {
     auto *wrapper = reinterpret_cast<MountedVolumeWrapper *>(handle);
     if (!wrapper) {
@@ -410,12 +421,21 @@ Java_usb_fs_NtfsFs_nativeStat(JNIEnv *env, jclass, jlong handle, jstring path,
     jobject obj = env->NewObject(statCls, ctor, static_cast<jlong>(st.size),
                           static_cast<jboolean>(st.is_directory));
     env->DeleteLocalRef(statCls);
+    if (!obj || env->ExceptionCheck()) {
+        if (obj) env->DeleteLocalRef(obj);
+        return nullptr;
+    }
     return obj;
+}
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return nullptr;
 }
 
 JNIEXPORT jbyteArray JNICALL
 Java_usb_fs_NtfsFs_nativeRead(JNIEnv *env, jclass, jlong handle, jstring path,
                               jlong offset, jint length, jintArray outErrno)
+try
 {
     auto set_err = [&](int e) {
         if (outErrno) {
@@ -449,11 +469,20 @@ Java_usb_fs_NtfsFs_nativeRead(JNIEnv *env, jclass, jlong handle, jstring path,
 
     set_err(0);
     jbyteArray arr = env->NewByteArray(static_cast<jsize>(out_read));
+    if (!arr) return nullptr;
     if (out_read > 0) {
         env->SetByteArrayRegion(arr, 0, static_cast<jsize>(out_read),
                                 reinterpret_cast<const jbyte *>(buf.data()));
+        if (env->ExceptionCheck()) {
+            env->DeleteLocalRef(arr);
+            return nullptr;
+        }
     }
     return arr;
+}
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return nullptr;
 }
 
 
@@ -461,6 +490,7 @@ JNIEXPORT jint JNICALL
 Java_usb_fs_NtfsFs_nativeWrite(JNIEnv *env, jclass, jlong handle, jstring path,
                                jlong offset, jbyteArray data, jboolean create,
                                jboolean exclusiveCreate)
+try
 {
     auto *wrapper = reinterpret_cast<MountedVolumeWrapper *>(handle);
     if (!wrapper || !data) return -1;
@@ -469,6 +499,7 @@ Java_usb_fs_NtfsFs_nativeWrite(JNIEnv *env, jclass, jlong handle, jstring path,
     jsize len = env->GetArrayLength(data);
     std::vector<uint8_t> buf(static_cast<size_t>(len));
     env->GetByteArrayRegion(data, 0, len, reinterpret_cast<jbyte *>(buf.data()));
+    if (env->ExceptionCheck()) return -1;
 
     size_t out_written = 0;
     int rc = ntfs_engine_write_exclusive(wrapper->vol_handle, p.c_str(),
@@ -490,9 +521,14 @@ Java_usb_fs_NtfsFs_nativeWrite(JNIEnv *env, jclass, jlong handle, jstring path,
     }
     return static_cast<jint>(out_written);
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return -1;
+}
 
 JNIEXPORT jboolean JNICALL
 Java_usb_fs_NtfsFs_nativeIsVolumeDirty(JNIEnv *env, jclass, jlong handle)
+try
 {
     auto *wrapper = reinterpret_cast<MountedVolumeWrapper *>(handle);
     if (!wrapper) {
@@ -506,9 +542,14 @@ Java_usb_fs_NtfsFs_nativeIsVolumeDirty(JNIEnv *env, jclass, jlong handle)
     }
     return (rc == 1) ? JNI_TRUE : JNI_FALSE;
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return JNI_FALSE;
+}
 
 JNIEXPORT jboolean JNICALL
 Java_usb_fs_NtfsFs_nativeUsage(JNIEnv *env, jclass, jlong handle, jlongArray out)
+try
 {
     auto *wrapper = reinterpret_cast<MountedVolumeWrapper *>(handle);
     if (!wrapper) {
@@ -530,10 +571,15 @@ Java_usb_fs_NtfsFs_nativeUsage(JNIEnv *env, jclass, jlong handle, jlongArray out
     env->SetLongArrayRegion(out, 0, 2, values);
     return JNI_TRUE;
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return JNI_FALSE;
+}
 
 JNIEXPORT jint JNICALL
 Java_usb_fs_NtfsFs_nativeMkfs(JNIEnv *env, jclass, jobject device,
                               jint sectorSize, jlong sectorCount, jstring label)
+try
 {
     std::string volume_label;
     if (!jstring_to_utf8(env, label, volume_label)) return -EINVAL;
@@ -552,10 +598,15 @@ Java_usb_fs_NtfsFs_nativeMkfs(JNIEnv *env, jclass, jobject device,
     destroy_block_device(env, bdev);
     return rc;
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return -1;
+}
 
 JNIEXPORT jstring JNICALL
 Java_usb_fs_NtfsFs_nativeGetLabel(JNIEnv *env, jclass, jobject device,
                                   jint sectorSize, jlong sectorCount)
+try
 {
     JniBlockDevice *bdev = create_block_device(env, device, sectorSize, sectorCount);
     if (!bdev) return nullptr;
@@ -570,16 +621,22 @@ Java_usb_fs_NtfsFs_nativeGetLabel(JNIEnv *env, jclass, jobject device,
     usb_block_unregister(bhandle);
     destroy_block_device(env, bdev);
     if (rc != 0) return nullptr;
-    std::u16string utf16 = utf8_to_utf16(label);
+    std::u16string utf16;
+    if (!utf8_to_utf16(label, utf16)) return nullptr;
     return env->NewString(
         utf16.empty() ? reinterpret_cast<const jchar *>(u"")
                       : reinterpret_cast<const jchar *>(utf16.data()),
         static_cast<jsize>(utf16.size()));
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return nullptr;
+}
 
 JNIEXPORT jint JNICALL
 Java_usb_fs_NtfsFs_nativeSetLabel(JNIEnv *env, jclass, jobject device,
                                   jint sectorSize, jlong sectorCount, jstring label)
+try
 {
     std::string volume_label;
     if (!jstring_to_utf8(env, label, volume_label)) return -EINVAL;
@@ -597,9 +654,14 @@ Java_usb_fs_NtfsFs_nativeSetLabel(JNIEnv *env, jclass, jobject device,
     destroy_block_device(env, bdev);
     return rc;
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return -1;
+}
 JNIEXPORT jboolean JNICALL
 Java_usb_fs_NtfsFs_nativeCheckDirty(JNIEnv *env, jclass, jobject device,
                                     jint sectorSize, jlong sectorCount)
+try
 {
     JniBlockDevice *bdev = create_block_device(env, device, sectorSize, sectorCount);
     if (!bdev) {
@@ -622,10 +684,15 @@ Java_usb_fs_NtfsFs_nativeCheckDirty(JNIEnv *env, jclass, jobject device,
     }
     return (rc == 1) ? JNI_TRUE : JNI_FALSE;
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return JNI_FALSE;
+}
 JNIEXPORT jboolean JNICALL
 Java_usb_fs_NtfsFs_nativeClearDirty(JNIEnv *env, jclass, jobject device,
                                     jint sectorSize, jlong sectorCount,
                                     jstring confirmationToken)
+try
 {
     JniBlockDevice *bdev = create_block_device(env, device, sectorSize, sectorCount);
     if (!bdev) {
@@ -649,9 +716,14 @@ Java_usb_fs_NtfsFs_nativeClearDirty(JNIEnv *env, jclass, jobject device,
     }
     return (rc == 0) ? JNI_TRUE : JNI_FALSE;
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+    return JNI_FALSE;
+}
 
 JNIEXPORT void JNICALL
 Java_usb_fs_NtfsFs_nativeMkdir(JNIEnv *env, jclass, jlong handle, jstring path)
+try
 {
     auto *w = reinterpret_cast<MountedVolumeWrapper *>(handle);
     if (!w) {
@@ -671,9 +743,13 @@ Java_usb_fs_NtfsFs_nativeMkdir(JNIEnv *env, jclass, jlong handle, jstring path)
     }
 
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+}
 
 JNIEXPORT void JNICALL
 Java_usb_fs_NtfsFs_nativeDelete(JNIEnv *env, jclass, jlong handle, jstring path)
+try
 {
     auto *w = reinterpret_cast<MountedVolumeWrapper *>(handle);
     if (!w) {
@@ -692,9 +768,13 @@ Java_usb_fs_NtfsFs_nativeDelete(JNIEnv *env, jclass, jlong handle, jstring path)
         throw_ntfs(env, msg);
     }
 }
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
+}
 
 JNIEXPORT void JNICALL
 Java_usb_fs_NtfsFs_nativeRename(JNIEnv *env, jclass, jlong handle, jstring from, jstring to)
+try
 {
     auto *w = reinterpret_cast<MountedVolumeWrapper *>(handle);
     if (!w) {
@@ -716,6 +796,9 @@ Java_usb_fs_NtfsFs_nativeRename(JNIEnv *env, jclass, jlong handle, jstring from,
         throw_ntfs(env, msg);
     }
 
+}
+catch (...) {
+    throw_ntfs(env, "native operation failed: out of memory");
 }
 
 } // extern "C"

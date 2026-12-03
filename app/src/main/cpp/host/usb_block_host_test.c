@@ -102,6 +102,8 @@ static void check_invalid_args(void)
 	                              slot_write, slot_sync, g_slot_store) == -EINVAL);
 	assert(usb_block_register_raw(1, 0, SECTOR_COUNT, slot_read,
 	                              slot_write, slot_sync, g_slot_store) == -EINVAL);
+	assert(usb_block_register_raw(1, (uint64_t)UINT32_MAX + 1, SECTOR_COUNT, slot_read,
+	                              slot_write, slot_sync, g_slot_store) == -EINVAL);
 	assert(usb_block_register_raw(1, SECTOR_SIZE, SECTOR_COUNT, NULL,
 	                              slot_write, slot_sync, g_slot_store) == -EINVAL);
 	usb_block_unregister(0);
@@ -125,6 +127,20 @@ static void check_pointer_mode(void)
 	ops.ctx = g_slot_store;
 	ops.sector_size = SECTOR_SIZE;
 	ops.sector_count = SECTOR_COUNT;
+	/* Geometry and callback table must be sane before a handle is published. */
+	ops.sector_size = 0;
+	assert(usb_block_register(&ops) == 0);
+	ops.sector_size = 500;
+	assert(usb_block_register(&ops) == 0);
+	ops.sector_size = 8192;
+	assert(usb_block_register(&ops) == 0);
+	ops.sector_size = SECTOR_SIZE;
+	ops.sector_count = 0;
+	assert(usb_block_register(&ops) == 0);
+	ops.sector_count = SECTOR_COUNT;
+	ops.sync = NULL;
+	assert(usb_block_register(&ops) == 0);
+	ops.sync = slot_sync;
 	handle = usb_block_register(&ops);
 	assert(handle != 0);
 	/* Ops are copied into slot, not pointer identity. */

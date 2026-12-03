@@ -120,6 +120,7 @@ class IsoVolume(
 
     private fun readOnly(): Nothing = throw IOException("ISO9660 is read-only")
 
+    @Synchronized
     private fun resolve(path: String): Entry {
         val normalized = normalize(path)
         if (normalized == "/") return descriptor.root
@@ -138,6 +139,7 @@ class IsoVolume(
         return current
     }
 
+    @Synchronized
     private fun directoryEntries(entry: Entry, path: String): List<Entry> {
         directoryCache[path]?.let { return it }
         if (!entry.directory) throw FileNotFoundException(path)
