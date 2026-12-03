@@ -39,6 +39,7 @@ import usb.ui.UiEffect
 import usb.ui.UiIntent
 import usb.ui.toOperationResult
 import usb.fs.ExfatFsck
+import usb.fs.F3FakeType
 import usb.fs.FormatCatalog
 import usb.fs.Formatter
 import usb.fs.Filesystem
@@ -791,23 +792,21 @@ internal class DestructiveOperationCoordinator(
                                         disk = disk,
                                         identity = identity,
                                         confirmation = confirmation,
-                                        resetDevice = { false },
+                                        resetDevice = disk::resetDevice,
                                         operation = this,
+                                        cacheDir = application.cacheDir.absolutePath,
                                     )
                                     if (probe.restoredOk &&
                                         state != usb.operation.OperationState.Partial
                                     ) {
                                         commitReached = true
                                     }
-                                    val fakeType = when (probe.fakeType.name) {
-                                        "GOOD" -> F3FakeTypeUi.GOOD
-                                        "BAD" -> F3FakeTypeUi.BAD
-                                        "LIMBO" -> F3FakeTypeUi.LIMBO
-                                        "WRAPAROUND" -> F3FakeTypeUi.WRAPAROUND
-                                        "CHAIN" -> F3FakeTypeUi.CHAIN
-                                        else -> error(
-                                            "Unknown F3FakeType: ${probe.fakeType.name}",
-                                        )
+                                    val fakeType = when (probe.fakeType) {
+                                        F3FakeType.GOOD -> F3FakeTypeUi.GOOD
+                                        F3FakeType.BAD -> F3FakeTypeUi.BAD
+                                        F3FakeType.LIMBO -> F3FakeTypeUi.LIMBO
+                                        F3FakeType.WRAPAROUND -> F3FakeTypeUi.WRAPAROUND
+                                        F3FakeType.CHAIN -> F3FakeTypeUi.CHAIN
                                     }
                                     val outcome = F3ProbeOutcome(
                                         fakeType = fakeType,

@@ -62,6 +62,7 @@ class FilesCoordinator(
     private val onHandleFinished: (OperationHandle) -> Unit,
     private val resolver: () -> ContentResolver,
     private val nextToken: () -> OperationToken,
+    private val publishProgress: (OperationProgress) -> Unit = { intents(UiIntent.OperationUpdated(it)) },
 ) {
     companion object {
         private const val PROGRESS_TICK_MS = 120L
@@ -855,24 +856,27 @@ class FilesCoordinator(
         }
         scope.launch {
             val ticker = launch {
+                var runningPublished = false
                 var lastLogAt = android.os.SystemClock.elapsedRealtime()
                 var lastLogged = -1L
                 while (true) {
                     delay(PROGRESS_TICK_MS)
                     if (handle.state == usb.operation.OperationState.Running) {
                         if (FilesOperationPolicy.publishOperationProgress(quiet)) {
-                            intents(
-                                UiIntent.OperationUpdated(
-                                    OperationProgress(
-                                        state = OperationState.Running,
-                                        title = title,
-                                        token = token,
-                                        bytesDone = operation.bytesDone,
-                                        bytesTotal = operation.bytesTotal,
-                                        bytesPerSecond = operation.currentBytesPerSecond(),
-                                    ),
-                                ),
+                            val sample = OperationProgress(
+                                state = OperationState.Running,
+                                title = title,
+                                token = token,
+                                bytesDone = operation.bytesDone,
+                                bytesTotal = operation.bytesTotal,
+                                bytesPerSecond = operation.currentBytesPerSecond(),
                             )
+                            if (runningPublished) {
+                                publishProgress(sample)
+                            } else {
+                                runningPublished = true
+                                intents(UiIntent.OperationUpdated(sample))
+                            }
                         }
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (now - lastLogAt >= LOG_TICK_MS && operation.bytesDone != lastLogged && state().operation?.token == token) {

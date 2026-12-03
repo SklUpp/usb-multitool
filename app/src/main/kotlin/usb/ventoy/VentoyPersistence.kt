@@ -1,10 +1,7 @@
 package usb.ventoy
 
 import java.io.IOException
-import java.nio.ByteBuffer
 import kotlinx.coroutines.CancellationException
-import usb.device.BlockDevice
-import usb.fs.ExtFs
 import usb.fs.FatKind
 import usb.fs.FatVolume
 import usb.fs.UsbFsVolume
@@ -116,14 +113,14 @@ object VentoyPersistence {
                     fillByte = fillByte,
                     isCancelled = cancelled,
                     onProgress = progress,
-                    onCreated = onCreated,
                 )
+                onCreated()
             },
             format = { target, path, label, persistenceConf ->
                 (target as FatVolume).formatFileAsExt4(
-                    datPath = path,
+                    path = path,
                     label = label,
-                    persistenceConf = persistenceConf,
+                    persistenceConfContent = persistenceConf,
                 )
             },
         )
@@ -239,118 +236,5 @@ object VentoyPersistence {
                 throw IOException("$current is not a directory")
             }
         }
-    }
-}
-
-/**
- * Fill a new file with one byte value, reporting progress and observing cancellation.
- * Kept as an extension so the FAT engine stays untouched; FAT32's 4 GiB ceiling applies.
- */
-fun FatVolume.allocateFilledFile(
-    path: String,
-    sizeBytes: Long,
-    fillByte: Byte = 0,
-    isCancelled: () -> Boolean = { false },
-    onProgress: (Long, Long) -> Unit = { _, _ -> },
-    onCreated: () -> Unit = {},
-) {
-    require(path.startsWith("/")) { "persistence path must be absolute: $path" }
-    require(sizeBytes >= 1L && sizeBytes <= VentoyPersistence.FAT32_MAX_DAT_BYTES) {
-        "file size must be between 1 and ${VentoyPersistence.FAT32_MAX_DAT_BYTES} bytes"
-    }
-    val chunk = ByteArray(minOf(sizeBytes, ALLOC_CHUNK_BYTES.toLong()).toInt()) { fillByte }
-    var offset = 0L
-    var first = true
-    onProgress(0L, sizeBytes)
-    while (offset < sizeBytes) {
-        if (isCancelled()) throw CancellationException("persistence allocation cancelled")
-        val remaining = sizeBytes - offset
-        val length = minOf(chunk.size.toLong(), remaining).toInt()
-        val data = if (length == chunk.size) chunk else chunk.copyOf(length)
-        write(
-            path = path,
-            data = data,
-            offset = offset,
-            create = first,
-            plannedTotalSize = sizeBytes,
-            exclusiveCreate = first,
-        )
-        if (first) onCreated()
-        first = false
-        offset += length
-        onProgress(offset, sizeBytes)
-    }
-    sync()
-}
-
-/**
- * Format a FAT-hosted file as ext4 through the existing lwext4 facade. An optional
- * `/persistence.conf` payload is written for Debian/Kali style persistence.
- */
-fun FatVolume.formatFileAsExt4(
-    datPath: String,
-    label: String,
-    persistenceConf: String? = null,
-) {
-    val size = stat(datPath).size
-    require(size > 0L) { "$datPath is empty" }
-    val device = FileBackedBlockDevice(this, datPath, size)
-    ExtFs.mkfs(device, label)
-    ExtFs.mount(device, readOnly = false).use { ext ->
-        if (persistenceConf != null) {
-            ext.write(
-                path = VentoyPersistence.PERSISTENCE_CONF,
-                data = persistenceConf.toByteArray(Charsets.UTF_8),
-                create = true,
-            )
-        }
-        ext.sync()
-    }
-    sync()
-}
-
-private const val ALLOC_CHUNK_BYTES = 1024 * 1024
-private const val FILE_BLOCK_SECTOR = 4096
-private const val FILE_IO_CHUNK = 1024 * 1024
-
-/** Sector view of one file on the FAT volume so lwext4 can format it in place. */
-private class FileBackedBlockDevice(
-    private val volume: FatVolume,
-    private val path: String,
-    private val sizeBytes: Long,
-) : BlockDevice {
-    override val sectorSize: Int = FILE_BLOCK_SECTOR
-    override val sectorCount: ULong = (sizeBytes / sectorSize).toULong()
-
-    override fun read(lba: ULong, destination: ByteBuffer) {
-        val base = lba.toLong() * sectorSize
-        var offset = 0
-        val total = destination.remaining()
-        while (offset < total) {
-            val length = minOf(FILE_IO_CHUNK, total - offset)
-            val bytes = volume.read(path, base + offset, length)
-            if (bytes.size != length) {
-                throw IOException("short read from $path at ${base + offset}")
-            }
-            destination.put(bytes)
-            offset += length
-        }
-    }
-
-    override fun write(lba: ULong, source: ByteBuffer) {
-        val base = lba.toLong() * sectorSize
-        var offset = 0
-        val total = source.remaining()
-        while (offset < total) {
-            val length = minOf(FILE_IO_CHUNK, total - offset)
-            val bytes = ByteArray(length)
-            source.get(bytes)
-            volume.write(path, bytes, base + offset, create = false)
-            offset += length
-        }
-    }
-
-    override fun sync() {
-        volume.sync()
     }
 }

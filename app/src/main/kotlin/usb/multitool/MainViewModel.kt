@@ -394,6 +394,7 @@ class MainViewModel(
             },
             resolver = { getApplication<Application>().contentResolver },
             nextToken = ::nextOperationToken,
+            publishProgress = ::publishLiveProgress,
         )
     }
     init {

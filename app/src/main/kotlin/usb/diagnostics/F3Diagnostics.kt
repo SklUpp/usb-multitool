@@ -28,11 +28,9 @@ object F3Diagnostics {
         disk: UsbDisk,
         identity: String,
         confirmation: DestructiveConfirmation,
-        resetDevice: () -> Boolean = {
-            disk.bulkOnlyReset()
-            true
-        },
+        resetDevice: () -> Boolean = disk::resetDevice,
         operation: DiskOperation = DiskOperation("f3-probe"),
+        cacheDir: String? = null,
     ): F3ProbeReport =
         probeCapacityWith(
             disk = disk,
@@ -46,6 +44,7 @@ object F3Diagnostics {
                     resetDevice = reset,
                     isCancelled = cancelled,
                     onProgress = progress,
+                    cacheDir = cacheDir,
                 )
             },
         )
@@ -151,15 +150,4 @@ object F3Diagnostics {
             else -> Unit
         }
     }
-}
-
-/**
- * Placeholder transport reset for callers that do not pass [F3Diagnostics.probeCapacity]'s
- * explicit callback. UsbDisk exposes no public BOT reset; fail loudly rather than claim
- * the device was restored.
- */
-private fun UsbDisk.bulkOnlyReset() {
-    throw UnsupportedOperationException(
-        "UsbDisk has no public bulk-only reset; pass an explicit resetDevice callback",
-    )
 }
