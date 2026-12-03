@@ -1046,6 +1046,11 @@ fun PartitionsScreen(
                 if (state.partitions.isNotEmpty() || state.freeRegions.any { it.sectorCount > 0UL }) {
                     PartitionSelectStrip(
                         state = state,
+                        canCreateFree = { region ->
+                            state.actionsEnabled && state.tableValid &&
+                                !state.partitionTableDamaged &&
+                                creatableRegions.any { it.first == region }
+                        },
                         onSelectPartition = { id ->
                             onIntent(UiIntent.SelectPartition(id))
                         },
@@ -2338,6 +2343,7 @@ private fun overlappingPartitions(
 @Composable
 private fun PartitionSelectStrip(
     state: AppUiState,
+    canCreateFree: (FreeRegionUi) -> Boolean,
     onSelectPartition: (String) -> Unit,
     onSelectFree: (FreeRegionUi) -> Unit,
 ) {
@@ -2462,8 +2468,11 @@ private fun PartitionSelectStrip(
             maxWidth,
             stripScroll.maxValue,
         ) {
-            val index = segments.indexOfFirst {
-                it.partition?.id == state.selectedPartitionId
+            val selectedId = state.selectedPartitionId
+            val index = if (selectedId == null) {
+                -1
+            } else {
+                segments.indexOfFirst { it.partition?.id == selectedId }
             }
             if (index >= 0 && contentWidth > maxWidth) {
                 val before = widths.take(index).fold(0.dp) { total, width -> total + width }
@@ -2495,7 +2504,9 @@ private fun PartitionSelectStrip(
             segments.forEachIndexed { index, segment ->
                 val partition = segment.partition
                 val free = segment.free
-                val isSelected = partition?.id == state.selectedPartitionId
+                val isSelected =
+                    partition != null && partition.id == state.selectedPartitionId
+                val freeCreatable = free != null && canCreateFree(free)
                 val fill = when {
                     partition != null && isSelected -> selectedFill
                     partition != null && partition.special -> specialFill
@@ -2519,7 +2530,7 @@ private fun PartitionSelectStrip(
                         R.string.partitions_strip_item_a11y_name,
                         partition.name.ifBlank { partition.id },
                     )
-                    free != null && state.actionsEnabled -> stringResource(
+                    free != null && freeCreatable -> stringResource(
                         R.string.partitions_strip_free_tap_a11y,
                         segmentSizeLabel,
                     )
@@ -2589,7 +2600,9 @@ private fun PartitionSelectStrip(
                             )
                         }
                     }
-                    if (free != null && state.actionsEnabled && segmentWidth >= 44.dp) {
+                    if (free != null &&
+                        ((freeCreatable && segmentWidth >= 44.dp) || segmentWidth >= 76.dp)
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -2597,13 +2610,15 @@ private fun PartitionSelectStrip(
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(
-                                text = "+",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = ink,
-                                maxLines = 1,
-                            )
+                            if (freeCreatable) {
+                                Text(
+                                    text = "+",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ink,
+                                    maxLines = 1,
+                                )
+                            }
                             if (segmentWidth >= 76.dp) {
                                 Text(
                                     text = segmentSizeLabel,
