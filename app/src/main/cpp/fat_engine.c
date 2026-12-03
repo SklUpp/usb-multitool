@@ -958,4 +958,3 @@ FatFsKind fat_engine_probe(uint64_t block_handle, uint32_t sector_size, uint64_t
 	}
 	return FAT_KIND_UNKNOWN;
 }
-                            
