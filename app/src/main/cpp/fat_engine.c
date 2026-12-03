@@ -440,46 +440,34 @@ int fat_engine_umount(uint64_t volume)
 	FAT_LOCK();
 	pthread_mutex_lock(&g_vols_mu);
 	/* Retry a pending exclusive cleanup before the volume object disappears.
-	 * Any failure leaves the mount and its retry state intact: the caller sees
-	 * a nonzero rc and keeps the volume open, so a later close can retry. */
+	 * Teardown below always runs; only the first error is kept (later errors
+	 * cannot be retried once the drive is unbound). */
 	rc = close_write_session_for_volume_locked(volume);
 	close_read_session_locked();
-	if (rc == 0 && v->retained_count)
+	if (v->retained_count)
 		retry_retained_fils_locked(v, &rc);
 	bh = v->block_handle;
 	/* Flush only when the medium may be missing state: f_mount(NULL,*,0) drops
 	 * the volume object without calling sync_fs, but a clean read-only volume
 	 * must not issue any I/O here (detach closes after the endpoint is gone).
 	 * An unconfirmed CTRL_SYNC keeps the gate closed and is retried here. */
-	if (rc == 0 && vol_needs_flush(v)) {
+	if (vol_needs_flush(v)) {
 		int sync_rc = (int)f_sync_volume(&v->fs);
 		if (sync_rc != 0) (void)usb_block_sync(bh); /* sync_fs may have aborted before CTRL_SYNC */
-		if (sync_rc != 0) rc = sync_rc;
-	}
-	if (rc != 0) {
-		pthread_mutex_unlock(&g_vols_mu);
-		pthread_mutex_unlock(&g_fat_mu);
-		return rc;
+		if (rc == 0) rc = sync_rc;
 	}
 	snprintf(path, sizeof(path), "%u:", (unsigned)v->pdrv);
 	fr = f_mount(NULL, path, 0);
-	if (fr != FR_OK) {
-		/* Nothing was torn down; keep the object usable for another close. */
-		pthread_mutex_unlock(&g_vols_mu);
-		pthread_mutex_unlock(&g_fat_mu);
-		return (int)map_fr(fr);
-	}
+	if (rc == 0) rc = map_fr(fr);
 	/* f_mount(NULL) destroyed the volume object; a still-open FIL cannot be
 	 * retried, so forget it only after the mount is gone. */
 	discard_write_session_for_volume_locked(volume);
-	/* f_mount(NULL) dropped the volume object; remaining failed FILs can no
-	 * longer be retried, but their memory must not leak. */
 	free_retained_fils_locked(v);
 	fat_diskio_unbind(v->pdrv);
 	memset(v, 0, sizeof(*v));
 	pthread_mutex_unlock(&g_vols_mu);
 	pthread_mutex_unlock(&g_fat_mu);
-	return 0;
+	return rc;
 }
 
 int fat_engine_sync(uint64_t volume)

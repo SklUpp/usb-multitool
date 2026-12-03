@@ -34,5 +34,6 @@ COMMON=(
   "$PROBE_SRC" \
   "$F3_DIR/src/libflow.c" \
   "$F3_DIR/src/libutils.c" \
-  "$F3_DIR/src/libdevs.c"
+  "$F3_DIR/src/libdevs.c" \
+  -lm
 "$BUILD/f3_host_test"

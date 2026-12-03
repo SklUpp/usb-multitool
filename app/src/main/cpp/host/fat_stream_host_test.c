@@ -499,18 +499,22 @@ int main(void)
 	rc = check_tail(vol, "/stream.bin", chunk);
 	if (rc != 0) return fail("remount tail", rc);
 
-	/* A failed close must leave the mount alive for a retry, not report a
-	 * half-torn-down volume as closed. */
+	/* A failed close must surface the error, invalidate the handle, and let a
+	 * subsequent mount recover once transport I/O succeeds again. */
 	rc = fat_engine_write_file(vol, "/umountfail.bin", 0, chunk, CHUNK_SIZE, &written,
 				   CHUNK_SIZE, 2);
 	if (rc != 0) return fail("umountfail create", rc);
 	g_fail_write_at = 0;
 	rc = fat_engine_umount(vol);
 	if (rc == 0) return fail("umount swallowed close failure", 0);
+	if (fat_engine_umount(vol) != (int)FR_INVALID_OBJECT)
+		return fail("failed umount must invalidate", 0);
 	g_fail_write_at = -1;
+	vol = 0;
+	rc = fat_engine_mount(block, SECTOR_SIZE, SECTOR_COUNT, &kind, &vol);
+	if (rc != 0) return fail("umountfail remount", rc);
 	rc = fat_engine_umount(vol);
-	if (rc != 0) return fail("umount retry", rc);
-
+	if (rc != 0) return fail("umount recovery", rc);
 	printf("OK FAT streaming: %u bytes, no stale open handle\n", FILE_SIZE);
 	free(g_image);
 	return 0;
