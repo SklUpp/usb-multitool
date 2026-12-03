@@ -58,3 +58,14 @@
 -keep class usb.fs.FileExistsException { *; }
 -keep class usb.fs.FileTooLargeException { *; }
 -keep class usb.fs.NtfsException { *; }
+
+# Keep native JNI callback classes invoked via GetObjectClass / GetMethodID
+-keep class usb.fs.F3ProbeNative$Callbacks {
+    boolean reset();
+    boolean cancelled();
+    void progress(long, long);
+}
+-keep class usb.fs.FatAllocateCallbacks {
+    boolean cancelled();
+    void progress(long, long);
+}

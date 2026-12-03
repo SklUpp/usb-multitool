@@ -182,6 +182,7 @@
     <string name="tab_partitions">Partitions</string>
     <string name="tab_diagnostics">Service</string>
     <string name="action_confirm">Confirm</string>
+    <string name="action_confirm_wait">Confirm (%1$ds)</string>
     <string name="action_delete">Delete</string>
     <string name="action_create">Create</string>
     <string name="header_ready">Ready</string>

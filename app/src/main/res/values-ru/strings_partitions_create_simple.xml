@@ -3,4 +3,13 @@
     <string name="partitions_strip_legend_partition">Разделы</string>
     <string name="partitions_strip_legend_selected">Выбранный</string>
     <string name="partitions_volume_label_ext_format_only">Метка EXT4 задается только при форматировании.</string>
+    <string name="partitions_create_size_input">Размер (МиБ)</string>
+    <string name="partitions_create_size_summary">%1$s (%2$d МиБ) · LBA %3$d–%4$d</string>
+    <string name="partitions_create_preset_max">Весь</string>
+    <string name="partitions_create_preset_half">50%</string>
+    <string name="partitions_create_preset_quarter">25%</string>
+    <string name="partitions_create_error_size">Укажите размер от 1 до %1$d МиБ.</string>
+    <string name="partitions_create_action_confirm">Создать</string>
+    <string name="partitions_create_preview_a11y">Предпросмотр нового раздела: %1$s из %2$s</string>
+    <string name="partitions_strip_free_tap_a11y">Свободно %1$s. Нажмите, чтобы создать раздел.</string>
 </resources>

@@ -3,4 +3,13 @@
     <string name="partitions_strip_legend_partition">Partitions</string>
     <string name="partitions_strip_legend_selected">Selected</string>
     <string name="partitions_volume_label_ext_format_only">EXT4 label set during format only.</string>
+    <string name="partitions_create_size_input">Size (MiB)</string>
+    <string name="partitions_create_size_summary">%1$s (%2$d MiB) · LBA %3$d–%4$d</string>
+    <string name="partitions_create_preset_max">Max</string>
+    <string name="partitions_create_preset_half">50%</string>
+    <string name="partitions_create_preset_quarter">25%</string>
+    <string name="partitions_create_error_size">Enter a size from 1 to %1$d MiB.</string>
+    <string name="partitions_create_action_confirm">Create</string>
+    <string name="partitions_create_preview_a11y">New partition preview: %1$s of %2$s</string>
+    <string name="partitions_strip_free_tap_a11y">Free space %1$s. Tap to create partition.</string>
 </resources>

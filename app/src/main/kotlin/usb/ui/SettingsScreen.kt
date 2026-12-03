@@ -77,7 +77,7 @@ internal fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SettingsAppearance(state = state, onIntent = onIntent)
-            SettingsPerformance()
+            SettingsPerformance(enabled = !state.deviceBusy)
             SettingsBackups(
                 state = state,
                 onPickBackupFolder = onPickBackupFolder,
@@ -189,8 +189,8 @@ private fun LanguageSettingRow(
 }
 
 @Composable
-private fun SettingsPerformance() {
-    PerformanceSettingsSection()
+private fun SettingsPerformance(enabled: Boolean) {
+    PerformanceSettingsSection(enabled = enabled)
 }
 
 @Composable

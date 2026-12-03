@@ -182,6 +182,7 @@
     <string name="tab_partitions">Разделы</string>
     <string name="tab_diagnostics">Сервис</string>
     <string name="action_confirm">Подтвердить</string>
+    <string name="action_confirm_wait">Подтвердить (%1$d с)</string>
     <string name="action_delete">Удалить</string>
     <string name="action_create">Создать</string>
     <string name="header_ready">Готово</string>

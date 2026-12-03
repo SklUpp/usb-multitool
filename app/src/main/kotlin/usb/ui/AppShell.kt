@@ -205,11 +205,6 @@ fun AppShell(
     onRequestUsbPermission: () -> Unit = {},
 ) {
     val isDark = state.darkTheme
-    val liveOperation = if (progressFlow != null) {
-        progressFlow.collectAsState(initial = null).value
-    } else {
-        state.operation
-    }
     val colors = if (isDark) darkDesignColors() else lightDesignColors()
     val baseContext = LocalContext.current
     // One PackageManager read per composition scope, not one per Settings recomposition.
@@ -508,8 +503,9 @@ fun AppShell(
                             )
                         }
                         if (!panels.journalScreenOpen) {
-                            OperationStatusHost(
-                                operation = liveOperation,
+                            LiveOperationStatusHost(
+                                fallbackOperation = state.operation,
+                                progressFlow = progressFlow,
                                 diskSectorSize = state.diskSectorSize,
                                 statusMessage = state.statusMessage,
                                 statusSequence = state.statusSequence,
@@ -647,52 +643,19 @@ fun AppShell(
         if (statusDialogOpen) {
             StatusDialog(
                 state = state,
-                operation = liveOperation,
+                fallbackOperation = state.operation,
+                progressFlow = progressFlow,
                 onIntent = onIntent,
                 onDismiss = { statusDialogOpen = false },
             )
         }
 
         if (runningExitDialog) {
-            val cancelable = liveOperation?.cancelable == true
-            AlertDialog(
-                onDismissRequest = { runningExitDialog = false },
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                shape = MaterialTheme.shapes.extraLarge,
-                title = { Text(stringResource(R.string.operation_in_progress_title)) },
-                text = {
-                    Text(
-                        stringResource(
-                            if (cancelable) R.string.operation_in_progress_body
-                            else R.string.operation_cannot_cancel_body,
-                        ),
-                    )
-                },
-                confirmButton = {
-                    if (cancelable) {
-                        TextButton(
-                            onClick = {
-                                runningExitDialog = false
-                                liveOperation?.let { onIntent(UiIntent.CancelOperation(it.token)) }
-                            },
-                        ) { Text(stringResource(R.string.cancel_operation_confirm)) }
-                    } else {
-                        TextButton(onClick = { runningExitDialog = false }) {
-                            Text(stringResource(R.string.action_stay))
-                        }
-                    }
-                },
-                dismissButton = if (cancelable) {
-                    {
-                        TextButton(onClick = { runningExitDialog = false }) {
-                            Text(stringResource(R.string.action_stay))
-                        }
-                    }
-                } else {
-                    null
-                },
+            RunningExitAlertDialog(
+                fallbackOperation = state.operation,
+                progressFlow = progressFlow,
+                onCancelOperation = { token -> onIntent(UiIntent.CancelOperation(token)) },
+                onDismiss = { runningExitDialog = false },
             )
         }
 
@@ -702,16 +665,13 @@ fun AppShell(
             // Explicit acknowledgement remains mandatory. Wipe also waits three seconds;
             // no hold gesture or text input can bypass this delay.
             var acknowledged by remember(confirmation) { mutableStateOf(false) }
-            var wipeDelayReady by remember(confirmation) {
-                mutableStateOf(confirmation.action != DestructiveAction.WIPE)
+            var wipeSecondsLeft by remember(confirmation) {
+                mutableStateOf(if (confirmation.action == DestructiveAction.WIPE) 3 else 0)
             }
             LaunchedEffect(confirmation) {
-                if (confirmation.action == DestructiveAction.WIPE) {
-                    wipeDelayReady = false
-                    delay(3_000L)
-                    wipeDelayReady = true
-                } else {
-                    wipeDelayReady = true
+                while (wipeSecondsLeft > 0) {
+                    delay(1_000L)
+                    wipeSecondsLeft = (wipeSecondsLeft - 1).coerceAtLeast(0)
                 }
             }
             AlertDialog(
@@ -788,7 +748,7 @@ fun AppShell(
                     }
                 },
                 confirmButton = {
-                    val confirmEnabled = acknowledged && wipeDelayReady
+                    val confirmEnabled = acknowledged && wipeSecondsLeft == 0
                     val risk = isDataLosingConfirmation(confirmation)
                     val confirmColors = when {
                         !confirmEnabled -> ButtonDefaults.textButtonColors(
@@ -809,7 +769,11 @@ fun AppShell(
                         colors = confirmColors,
                     ) {
                         Text(
-                            text = stringResource(R.string.action_confirm),
+                            text = if (wipeSecondsLeft > 0) {
+                                stringResource(R.string.action_confirm_wait, wipeSecondsLeft)
+                            } else {
+                                stringResource(R.string.action_confirm)
+                            },
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -980,6 +944,90 @@ internal fun ActionList(
     }
 }
 
+@Composable
+private fun rememberLiveOperation(
+    fallbackOperation: OperationProgress?,
+    progressFlow: StateFlow<OperationProgress?>?,
+): OperationProgress? =
+    if (progressFlow != null) {
+        progressFlow.collectAsState(initial = fallbackOperation).value ?: fallbackOperation
+    } else {
+        fallbackOperation
+    }
+
+@Composable
+private fun LiveOperationStatusHost(
+    fallbackOperation: OperationProgress?,
+    progressFlow: StateFlow<OperationProgress?>?,
+    diskSectorSize: Int,
+    statusMessage: UiMessage?,
+    statusSequence: Long,
+    operationStatusSequence: Long,
+    numberLocale: Locale,
+    onOpenDetails: () -> Unit,
+) {
+    val liveOperation = rememberLiveOperation(fallbackOperation, progressFlow)
+    OperationStatusHost(
+        operation = liveOperation,
+        diskSectorSize = diskSectorSize,
+        statusMessage = statusMessage,
+        statusSequence = statusSequence,
+        operationStatusSequence = operationStatusSequence,
+        numberLocale = numberLocale,
+        onOpenDetails = onOpenDetails,
+    )
+}
+
+@Composable
+private fun RunningExitAlertDialog(
+    fallbackOperation: OperationProgress?,
+    progressFlow: StateFlow<OperationProgress?>?,
+    onCancelOperation: (usb.service.OperationToken) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val liveOperation = rememberLiveOperation(fallbackOperation, progressFlow)
+    val cancelable = liveOperation?.cancelable == true
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text(stringResource(R.string.operation_in_progress_title)) },
+        text = {
+            Text(
+                stringResource(
+                    if (cancelable) R.string.operation_in_progress_body
+                    else R.string.operation_cannot_cancel_body,
+                ),
+            )
+        },
+        confirmButton = {
+            if (cancelable) {
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        liveOperation?.let { onCancelOperation(it.token) }
+                    },
+                ) { Text(stringResource(R.string.cancel_operation_confirm)) }
+            } else {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.action_stay))
+                }
+            }
+        },
+        dismissButton = if (cancelable) {
+            {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.action_stay))
+                }
+            }
+        } else {
+            null
+        },
+    )
+}
+
 /**
  * Centred status details. Title and one compact operation line stay fixed; only the
  * operation journal scrolls, so a long journal never pushes Close out of reach.
@@ -988,12 +1036,13 @@ internal fun ActionList(
 @Composable
 private fun StatusDialog(
     state: AppUiState,
+    fallbackOperation: OperationProgress?,
     /** High-frequency ticker value; status must not wait for a root-state rebuild. */
-    operation: OperationProgress?,
+    progressFlow: StateFlow<OperationProgress?>?,
     onIntent: (UiIntent) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val op = operation
+    val op = rememberLiveOperation(fallbackOperation, progressFlow)
     val running = op?.state == OperationState.Running || op?.state == OperationState.Queued
     val cancelable = running && op?.cancelable == true
     var cancelTarget by remember(op?.token) { mutableStateOf<OperationProgress?>(null) }
@@ -1760,8 +1809,14 @@ internal fun UsbEmptyState(
     onRequestPermission: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
 ) {
+    Box(
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.Center,
+    ) {
     Column(
-        modifier = modifier,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1828,6 +1883,7 @@ internal fun UsbEmptyState(
                 Text(stringResource(R.string.usb_empty_open_settings))
             }
         }
+    }
     }
 }
 
