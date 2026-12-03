@@ -34,7 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -344,6 +344,7 @@ private fun RawUnifiedMap(
         }
         val latestStartLba by rememberUpdatedState(startLba)
         Column(Modifier.fillMaxWidth()) {
+            val viewportShape = RoundedCornerShape(8.dp)
             Box(
                 Modifier
                     // A Box reports max(child width), and the only child is requiredWidth,
@@ -354,7 +355,8 @@ private fun RawUnifiedMap(
                     .height(MAP_HEIGHT_DP.dp)
                     // The clip must be outside the custom layout: it sizes its layer from
                     // its child, so inside it would measure the requiredWidth content.
-                    .clipToBounds()
+                    .clip(viewportShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, viewportShape)
                     .layout { measurable, constraints ->
                         // Measure tightly at the viewport width: the Box must report the
                         // viewport, not the requiredWidth content, or the strip background

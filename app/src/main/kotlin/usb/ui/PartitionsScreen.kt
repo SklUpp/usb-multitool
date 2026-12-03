@@ -1,5 +1,6 @@
 package usb.ui
 
+import usb.formatBinarySize
 import usb.fs.FilesystemId
 import usb.fs.FormatCatalog
 import usb.fs.VolumeLabel
@@ -43,6 +44,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
@@ -126,6 +128,7 @@ fun PartitionsScreen(
     var startLbaInput by remember { mutableStateOf("") }
     var startMibInput by remember { mutableStateOf("") }
     var endMibInput by remember { mutableStateOf("") }
+    var sizeMibInput by remember { mutableStateOf("") }
     var createName by remember { mutableStateOf("") }
     var createLabel by remember { mutableStateOf("") }
     var createFormatId by remember { mutableStateOf<FilesystemId?>(state.selectedFormatId) }
@@ -168,9 +171,11 @@ fun PartitionsScreen(
         createFormatId = state.selectedFormatId
         val firstAligned = region.startLba + if (region.startLba % align == 0UL) 0UL else align - region.startLba % align
         val startMib = if (start >= firstAligned) (start - firstAligned) / align else 0UL
-        val endMib = startMib + (alignedCount / align)
+        val sizeMib = alignedCount / align
+        val endMib = startMib + sizeMib
         startMibInput = startMib.toString()
         endMibInput = endMib.toString()
+        sizeMibInput = sizeMib.toString()
     }
     createRegion?.let { region ->
         // Same precondition as UiReducer.RequestCreatePartition: whole MiB alignment.
@@ -240,6 +245,8 @@ fun PartitionsScreen(
 
         val parsedStartMib = startMibInput.toULongOrNull()
         val parsedEndMib = endMibInput.toULongOrNull()
+        val parsedSizeMib = sizeMibInput.toULongOrNull()
+        val maxSizeMib = if (availableMib > sliderStart) availableMib - sliderStart else 0UL
         val startMibProblem = when {
             startMibInput.isNotBlank() && parsedStartMib == null ->
                 stringResource(R.string.partitions_create_error_out_of_bounds, availableMib.toLong())
@@ -258,9 +265,21 @@ fun PartitionsScreen(
                 stringResource(R.string.partitions_create_end_error_less_than_start)
             else -> null
         }
+        val sizeProblem = when {
+            sizeMibInput.isNotBlank() && parsedSizeMib == null ->
+                stringResource(R.string.partitions_create_error_size, maxSizeMib.toLong())
+            parsedSizeMib != null && (parsedSizeMib == 0UL || parsedSizeMib > maxSizeMib) ->
+                stringResource(R.string.partitions_create_error_size, maxSizeMib.toLong())
+            else -> null
+        }
         // The confirm action submits LBA/count, so the visible fields must describe exactly
         // that geometry; a half-applied text edit must never create a different range.
+        val sizeMatchesLba = parsedSizeMib != null && parsedStartMib != null && parsedEndMib != null &&
+            parsedEndMib > parsedStartMib &&
+            parsedEndMib - parsedStartMib == parsedSizeMib &&
+            parsedSizeMib == sliderEnd - sliderStart
         val mibInputsValid = startMibProblem == null && endMibProblem == null &&
+            sizeProblem == null && sizeMatchesLba &&
             parsedStartMib == sliderStart && parsedEndMib == sliderEnd &&
             sliderEnd > sliderStart
         val valid = regionFits && isAligned && fits && extraValid && mibInputsValid
@@ -356,7 +375,92 @@ fun PartitionsScreen(
                             endLba.toLong(),
                             (sliderEnd - sliderStart).toLong(),
                         )
+                        val rangeSizeMib = if (sliderEnd > sliderStart) {
+                            sliderEnd - sliderStart
+                        } else {
+                            0UL
+                        }
+                        val partitionSizeLabel = formatMibSize(
+                            rangeSizeMib,
+                            mibSectors,
+                            state.diskSectorSize,
+                            state.numberLocale,
+                        )
+                        val previewA11y = stringResource(
+                            R.string.partitions_create_preview_a11y,
+                            partitionSizeLabel,
+                            formatMibSize(
+                                availableMib,
+                                mibSectors,
+                                state.diskSectorSize,
+                                state.numberLocale,
+                            ),
+                        )
+                        val sizeSummary = stringResource(
+                            R.string.partitions_create_size_summary,
+                            partitionSizeLabel,
+                            rangeSizeMib.toLong(),
+                            startLba.toLong(),
+                            endLba.toLong(),
+                        )
+                        fun applySizeMib(sizeMib: ULong) {
+                            if (sizeMib == 0UL || sizeMib > maxSizeMib) return
+                            val endMib = sliderStart + sizeMib
+                            val selection = PartitionRangeMath.sectorsFor(
+                                firstAligned = regionBase,
+                                regionEnd = regionEnd,
+                                startMib = sliderStart,
+                                endMib = endMib,
+                                sectorsPerMib = mibSectors,
+                            )
+                            if (selection != null) {
+                                startLbaInput = selection.first.toString()
+                                sectorCount = selection.second.toString()
+                                endMibInput = endMib.toString()
+                            }
+                        }
+                        val halfSizeMib = (availableMib / 2UL).coerceAtMost(maxSizeMib)
+                        val quarterSizeMib = (availableMib / 4UL).coerceAtMost(maxSizeMib)
+                        val maxPresetLabel =
+                            stringResource(R.string.partitions_create_preset_max)
+                        val halfPresetLabel =
+                            stringResource(R.string.partitions_create_preset_half)
+                        val quarterPresetLabel =
+                            stringResource(R.string.partitions_create_preset_quarter)
+                        val presets = buildList<Pair<String, ULong>> {
+                            fun addPreset(label: String, sizeMib: ULong) {
+                                if (sizeMib >= 1UL && none { it.second == sizeMib }) {
+                                    add(label to sizeMib)
+                                }
+                            }
+                            addPreset(maxPresetLabel, maxSizeMib)
+                            addPreset(halfPresetLabel, halfSizeMib)
+                            addPreset(quarterPresetLabel, quarterSizeMib)
+                            for (gibMib in listOf(1024UL, 4096UL, 16384UL, 65536UL)) {
+                                if (gibMib < availableMib && gibMib <= maxSizeMib) {
+                                    add("${gibMib / 1024UL} GiB" to gibMib)
+                                }
+                            }
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CreateRangePreviewStrip(
+                                beforeMib = sliderStart,
+                                partitionMib = rangeSizeMib,
+                                afterMib = if (availableMib > sliderEnd) {
+                                    availableMib - sliderEnd
+                                } else {
+                                    0UL
+                                },
+                                description = previewA11y,
+                            )
+                            Text(
+                                text = sizeSummary,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             RangeSlider(
                                 value = safeStart..safeEnd,
                                 onValueChange = { range ->
@@ -417,6 +521,7 @@ fun PartitionsScreen(
                                     }
                                     startMibInput = snapStart.toString()
                                     endMibInput = snapEnd.toString()
+                                    sizeMibInput = (snapEnd - snapStart).toString()
                                 },
                                 valueRange = 0f..maxMibFloat,
                                 modifier = Modifier
@@ -447,6 +552,7 @@ fun PartitionsScreen(
                                             if (selection != null) {
                                                 startLbaInput = selection.first.toString()
                                                 sectorCount = selection.second.toString()
+                                                sizeMibInput = (e - s).toString()
                                             }
                                         }
                                     },
@@ -474,6 +580,7 @@ fun PartitionsScreen(
                                             if (selection != null) {
                                                 startLbaInput = selection.first.toString()
                                                 sectorCount = selection.second.toString()
+                                                sizeMibInput = (e - s).toString()
                                             }
                                         }
                                     },
@@ -485,17 +592,39 @@ fun PartitionsScreen(
                                     supportingText = endMibProblem?.let { msg -> { Text(msg) } },
                                 )
                             }
-                            Text(
-                                text = stringResource(
-                                    R.string.partitions_create_size_mib,
-                                    (sliderEnd - sliderStart).toLong(),
-                                ),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            OutlinedTextField(
+                                value = sizeMibInput,
+                                onValueChange = { input ->
+                                    sizeMibInput = input
+                                    input.toULongOrNull()?.let { applySizeMib(it) }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.partitions_create_size_input)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                isError = sizeProblem != null,
+                                supportingText = sizeProblem?.let { msg -> { Text(msg) } },
                             )
+                            if (presets.isNotEmpty()) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    presets.forEachIndexed { index, (label, presetMib) ->
+                                        FilterChip(
+                                            selected = parsedSizeMib == presetMib &&
+                                                presets.indexOfFirst { it.second == presetMib } == index,
+                                            onClick = {
+                                                sizeMibInput = presetMib.toString()
+                                                applySizeMib(presetMib)
+                                            },
+                                            label = { Text(label) },
+                                            enabled = state.actionsEnabled,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     Column(
@@ -562,7 +691,7 @@ fun PartitionsScreen(
                         )
                         createRegion = null
                     },
-                ) { Text(stringResource(R.string.partitions_continue)) }
+                ) { Text(stringResource(R.string.partitions_create_action_confirm)) }
             },
             dismissButton = {
                 TextButton(onClick = { createRegion = null }) {
@@ -2135,8 +2264,8 @@ private fun assessRawRange(
 
 /**
  * Exact LBA overview: proportional widths follow diskSectorCount with
- * leading/internal/trailing gaps, fill the row, and carry no labels. Selection stays in
- * the partition list and dropdown, so tiny segments need no fabricated touch target.
+ * leading/internal/trailing gaps. Segments label themselves only when wide enough;
+ * tiny segments stay selectable in the partition list and dropdown.
  * Invalid geometry shows a localized reason instead of a map.
  */
 private data class StripSegment(
@@ -2260,17 +2389,22 @@ private fun PartitionSelectStrip(
     if (segments.isEmpty()) return
     val selectedFill = MaterialTheme.colorScheme.primary
     val selectedContent = MaterialTheme.colorScheme.onPrimary
-    // Saturated hue tints stay visible in both themes without turning the strip into
-    // a row of near-black blocks. Selected remains the sole full-primary fill.
-    val partitionFill = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
-    val partitionInk = MaterialTheme.colorScheme.onSurface
-    val specialFill = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-    val specialInk = MaterialTheme.colorScheme.onSurface
-    val reservedFill = MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
-    val reservedInk = MaterialTheme.colorScheme.onSurface
-    val freeFill = MaterialTheme.colorScheme.surfaceContainerHigh
-    val gapFill = MaterialTheme.colorScheme.outlineVariant
-    val outline = MaterialTheme.colorScheme.outline
+    val selectedBorder = MaterialTheme.colorScheme.onSurface
+    // Container roles stay legible in both themes without turning the strip into a row
+    // of near-black alpha blocks. Selected remains the sole full-primary fill.
+    val partitionFill = MaterialTheme.colorScheme.primaryContainer
+    val partitionInk = MaterialTheme.colorScheme.onPrimaryContainer
+    val specialFill = MaterialTheme.colorScheme.tertiaryContainer
+    val specialInk = MaterialTheme.colorScheme.onTertiaryContainer
+    val reservedFill = MaterialTheme.colorScheme.secondaryContainer
+    val reservedInk = MaterialTheme.colorScheme.onSecondaryContainer
+    val freeFill = MaterialTheme.colorScheme.surfaceContainerHighest
+    val freeInk = MaterialTheme.colorScheme.onSurfaceVariant
+    val gapFill = MaterialTheme.colorScheme.surfaceContainerHigh
+    val gapInk = MaterialTheme.colorScheme.onSurfaceVariant
+    val dividerColor = MaterialTheme.colorScheme.surfaceContainer
+    val outlineVariant = MaterialTheme.colorScheme.outlineVariant
+    val stripShape = RoundedCornerShape(10.dp)
     val visibility = remember(segments) {
         var special = false
         var reserved = false
@@ -2292,13 +2426,14 @@ private fun PartitionSelectStrip(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(RoundedCornerShape(8.dp)),
+            .height(52.dp)
+            .clip(stripShape)
+            .border(1.dp, outlineVariant, stripShape),
     ) {
         // Keep tiny partitions selectable without hiding larger proportions. When the
         // minimum widths no longer fit, the strip scrolls instead of collapsing to pixels.
         val strip = remember(segments, maxWidth) {
-            val minimumSegmentWidth = 12.dp
+            val minimumSegmentWidth = 18.dp
             val rawWidths = segments.map { segment ->
                 (maxWidth * (segmentSpan(segment).toDouble() / diskSectorCount.toDouble()).toFloat())
                     .coerceAtLeast(minimumSegmentWidth)
@@ -2339,6 +2474,12 @@ private fun PartitionSelectStrip(
                 stripScroll.animateScrollTo(target.coerceIn(0, stripScroll.maxValue))
             }
         }
+        val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
+        fun sizeLabel(segment: StripSegment): String {
+            val maxSectors = Long.MAX_VALUE.toULong() / sectorBytes
+            val bytes = segmentSpan(segment).coerceAtMost(maxSectors) * sectorBytes
+            return formatBinarySize(bytes.toLong(), state.numberLocale)
+        }
         Row(
             modifier = Modifier
                 .then(
@@ -2349,7 +2490,7 @@ private fun PartitionSelectStrip(
                     },
                 )
                 .width(contentWidth)
-                .height(48.dp),
+                .height(52.dp),
         ) {
             segments.forEachIndexed { index, segment ->
                 val partition = segment.partition
@@ -2368,21 +2509,35 @@ private fun PartitionSelectStrip(
                     partition != null && partition.special -> specialInk
                     partition != null && partition.reserved -> reservedInk
                     partition != null -> partitionInk
-                    else -> MaterialTheme.colorScheme.onSurface
+                    free != null -> freeInk
+                    else -> gapInk
                 }
+                val segmentWidth = widths[index]
+                val segmentSizeLabel = sizeLabel(segment)
                 val description = when {
                     partition != null -> stringResource(
                         R.string.partitions_strip_item_a11y_name,
                         partition.name.ifBlank { partition.id },
+                    )
+                    free != null && state.actionsEnabled -> stringResource(
+                        R.string.partitions_strip_free_tap_a11y,
+                        segmentSizeLabel,
                     )
                     free != null -> stringResource(R.string.partitions_strip_free)
                     else -> stringResource(R.string.partitions_strip_unallocated)
                 }
                 Box(
                     modifier = Modifier
-                        .width(widths[index])
+                        .width(segmentWidth)
                         .fillMaxHeight()
                         .background(fill)
+                        .then(
+                            if (isSelected) {
+                                Modifier.border(2.dp, selectedBorder)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .then(
                             when {
                                 partition != null -> Modifier.selectable(
@@ -2401,9 +2556,16 @@ private fun PartitionSelectStrip(
                         )
                         .semantics { contentDescription = description },
                 ) {
-                    val fraction =
-                        segmentSpan(segment).toDouble() / diskSectorCount.toDouble()
-                    if (partition != null && fraction >= 0.10 && widths[index] >= 64.dp) {
+                    if (index > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(dividerColor),
+                        )
+                    }
+                    if (partition != null && segmentWidth >= 56.dp) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -2418,12 +2580,37 @@ private fun PartitionSelectStrip(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (partition.filesystemLabel.isNotEmpty()) {
+                            Text(
+                                text = partition.filesystemLabel.ifEmpty { segmentSizeLabel },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (free != null && state.actionsEnabled && segmentWidth >= 44.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 2.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "+",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = ink,
+                                maxLines = 1,
+                            )
+                            if (segmentWidth >= 76.dp) {
                                 Text(
-                                    text = partition.filesystemLabel,
+                                    text = segmentSizeLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ink,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -2440,42 +2627,82 @@ private fun PartitionSelectStrip(
     ) {
         StripLegend(
             color = selectedFill,
-            borderColor = MaterialTheme.colorScheme.primary,
             label = stringResource(R.string.partitions_strip_legend_selected),
         )
         if (visibility.special) {
             StripLegend(
                 color = specialFill,
-                borderColor = outline,
                 label = stringResource(R.string.partitions_strip_legend_special),
             )
         }
         if (visibility.reserved) {
             StripLegend(
                 color = reservedFill,
-                borderColor = outline,
                 label = stringResource(R.string.partitions_strip_legend_reserved),
             )
         }
         if (visibility.partition) {
             StripLegend(
                 color = partitionFill,
-                borderColor = outline,
                 label = stringResource(R.string.partitions_strip_legend_partition),
             )
         }
         if (visibility.free) {
             StripLegend(
                 color = freeFill,
-                borderColor = outline,
                 label = stringResource(R.string.partitions_strip_free),
             )
         }
         if (visibility.gap) {
             StripLegend(
                 color = gapFill,
-                borderColor = outline,
                 label = stringResource(R.string.partitions_strip_unallocated),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CreateRangePreviewStrip(
+    beforeMib: ULong,
+    partitionMib: ULong,
+    afterMib: ULong,
+    description: String,
+) {
+    val freeColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val partitionColor = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(6.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(20.dp)
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .semantics { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        if (beforeMib > 0UL) {
+            Box(
+                modifier = Modifier
+                    .weight(beforeMib.toFloat())
+                    .fillMaxHeight()
+                    .background(freeColor),
+            )
+        }
+        if (partitionMib > 0UL) {
+            Box(
+                modifier = Modifier
+                    .weight(partitionMib.toFloat())
+                    .fillMaxHeight()
+                    .background(partitionColor),
+            )
+        }
+        if (afterMib > 0UL) {
+            Box(
+                modifier = Modifier
+                    .weight(afterMib.toFloat())
+                    .fillMaxHeight()
+                    .background(freeColor),
             )
         }
     }
@@ -2484,7 +2711,6 @@ private fun PartitionSelectStrip(
 @Composable
 private fun StripLegend(
     color: Color,
-    borderColor: Color,
     label: String,
 ) {
     Row(
@@ -2493,9 +2719,13 @@ private fun StripLegend(
     ) {
         Box(
             modifier = Modifier
-                .size(12.dp)
-                .background(color, RoundedCornerShape(3.dp))
-                .border(1.dp, borderColor, RoundedCornerShape(3.dp)),
+                .size(14.dp)
+                .background(color, RoundedCornerShape(4.dp))
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant,
+                    RoundedCornerShape(4.dp),
+                ),
         )
         Text(
             text = label,
@@ -2554,6 +2784,25 @@ private fun mibAlignSectors(sectorSize: Int): ULong? =
     } else {
         null
     }
+
+/** Binary size for a whole-MiB span; clamps instead of overflowing Long. */
+private fun formatMibSize(
+    mib: ULong,
+    sectorsPerMib: ULong,
+    sectorSize: Int,
+    locale: java.util.Locale,
+): String {
+    val sectorBytes = sectorSize.coerceAtLeast(1).toULong()
+    val longMax = Long.MAX_VALUE.toULong()
+    val bytesPerMib = if (sectorsPerMib > longMax / sectorBytes) {
+        longMax
+    } else {
+        sectorsPerMib * sectorBytes
+    }
+    if (bytesPerMib == 0UL) return formatBinarySize(0L, locale)
+    val maxMib = longMax / bytesPerMib
+    return formatBinarySize((mib.coerceAtMost(maxMib) * bytesPerMib).toLong(), locale)
+}
 
 
 /** Disk size and total LBA count for the Layout card; null when geometry is unknown. */
