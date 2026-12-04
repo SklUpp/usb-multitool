@@ -205,7 +205,8 @@ fun AppShell(
     onRequestUsbPermission: () -> Unit = {},
 ) {
     val isDark = state.darkTheme
-    val colors = if (isDark) darkDesignColors() else lightDesignColors()
+    // Immutable scheme: root state updates must not republish it to every color reader.
+    val colors = remember(isDark) { if (isDark) darkDesignColors() else lightDesignColors() }
     val baseContext = LocalContext.current
     // One PackageManager read per composition scope, not one per Settings recomposition.
     val installedVersion = remember { installedVersionName(baseContext) }
