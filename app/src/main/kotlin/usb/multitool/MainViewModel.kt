@@ -230,6 +230,13 @@ class MainViewModel(
     @Volatile private var pendingRawStagingPath: String? = null
     /** SAF upload picked while a probe transiently owns the stick; retried on Ready. */
     private var pendingBatchUpload: UiIntent.UploadBatchDocs? = null
+    /**
+     * Staged path whose session ownership was already confirmed by [ImageStaging.isManaged].
+     * Re-verifying it for every intent costs canonical-path syscalls on the main thread, and
+     * the registry can only lose the entry through this class's own delete (or process death,
+     * which also empties [state.stagedRawImagePath]). Deletes invalidate it.
+     */
+    private var ownedStagedPath: String? = null
     private val rawMeasurement by lazy {
         RawSourceMeasurementCoordinator(
             scope = scope,
@@ -737,15 +744,22 @@ class MainViewModel(
         val filesDir = getApplication<Application>().filesDir
         // Surviving UI staged path after process death is not session-owned — clear label only.
         val staleStaged = state.stagedRawImagePath
-        if (staleStaged != null && !ImageStaging.isManaged(filesDir, staleStaged)) {
-            state =
-                state.copy(
-                    stagedRawImagePath = null,
-                    stagedRawImageLabel = null,
-                ).withStatus(UiMessage.Key(UiMessageKey.StaleStagedImage))
+        if (staleStaged != null && staleStaged != ownedStagedPath) {
+            if (ImageStaging.isManaged(filesDir, staleStaged)) {
+                ownedStagedPath = staleStaged
+            } else {
+                ownedStagedPath = null
+                state =
+                    state.copy(
+                        stagedRawImagePath = null,
+                        stagedRawImageLabel = null,
+                    ).withStatus(UiMessage.Key(UiMessageKey.StaleStagedImage))
+            }
         }
         var stagingMutationFailed = false
         fun deleteOwnedOrReport(path: String?): Boolean {
+            // The delete can drop the registry entry behind a cached verdict; never reuse it.
+            ownedStagedPath = null
             return runCatching { ImageStaging.deleteIfManaged(filesDir, path) }
                 .onFailure { err ->
                     stagingMutationFailed = true
