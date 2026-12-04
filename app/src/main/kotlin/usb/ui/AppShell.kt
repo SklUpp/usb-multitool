@@ -1128,7 +1128,12 @@ private fun StatusDialog(
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            items(state.operationLogLines.size) { index ->
+                            items(
+                                count = state.operationLogLines.size,
+                                // Ring buffer: index is unique and stable for one snapshot.
+                                key = { index -> index },
+                                contentType = { "log-line" },
+                            ) { index ->
                                 JournalLine(line = state.operationLogLines[index])
                             }
                         }
@@ -1208,8 +1213,8 @@ private fun JournalLine(
             JournalLevel.Info -> R.string.journal_level_info
         },
     )
-    Text(
-        text = buildAnnotatedString {
+    val annotated = remember(row, stampColor, levelColor, levelLabel) {
+        buildAnnotatedString {
             row.time?.let {
                 withStyle(SpanStyle(color = stampColor)) { append(it) }
                 append(FACT_SEPARATOR)
@@ -1219,7 +1224,10 @@ private fun JournalLine(
             }
             append(FACT_SEPARATOR)
             append(row.text)
-        },
+        }
+    }
+    Text(
+        text = annotated,
         style = MaterialTheme.typography.labelSmall.copy(
             fontFamily = FontFamily.Monospace,
             fontFeatureSettings = "tnum",
@@ -1405,7 +1413,12 @@ private fun LogScreen(
                     },
                 contentPadding = PaddingValues(bottom = 16.dp),
             ) {
-                items(lines.size) { index ->
+                items(
+                    count = lines.size,
+                    // Ring buffer: index is unique and stable for one snapshot.
+                    key = { index -> index },
+                    contentType = { "log-line" },
+                ) { index ->
                     JournalLine(
                         line = lines[index],
                         modifier = Modifier.semantics {

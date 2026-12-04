@@ -139,6 +139,12 @@ android {
         }
     }
 }
+
+composeCompiler {
+    // Immutable UI/domain models only; see the file header for exclusions.
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)

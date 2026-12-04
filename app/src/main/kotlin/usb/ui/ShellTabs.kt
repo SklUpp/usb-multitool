@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.Settings
 import java.util.Locale
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -326,21 +327,21 @@ internal fun ShellTabs(
         AnimatedContent(
             targetState = state.tab,
             modifier = Modifier.fillMaxSize(),
+            // Tab bodies are heavy full-screen trees; fading would keep the outgoing
+            // tab composed for the animation. Swap immediately with no size animation.
             transitionSpec = {
-                if (reducedMotion) {
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else {
-                    fadeIn(tween(120)) togetherWith fadeOut(tween(90))
-                }
+                ContentTransform(
+                    targetContentEnter = EnterTransition.None,
+                    initialContentExit = ExitTransition.None,
+                    sizeTransform = null,
+                )
             },
             label = "tab",
         ) { target ->
-            // P2: BeginFilesPick flips tab to Files while the old tab fades
-            // out. The outgoing tab is not composed at all while pickOpen:
-            // no pointer, focus, semantics, gestures, or already-running
-            // handlers can leak. The incoming Files picker stays interactive.
-            // AnimatedContent still animates: outgoing has no content, so
-            // only the picker fades/scales in.
+            // P2: BeginFilesPick flips tab to Files and the previous tab is swapped
+            // out immediately: no second full-screen tab is kept composed, so no
+            // pointer, focus, semantics, gestures, or already-running handlers can
+            // leak. The incoming Files picker stays interactive.
             if (pickOpen && target != ShellTab.Files) {
                 Box(modifier = Modifier.fillMaxSize()) {
                 }

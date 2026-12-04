@@ -1,9 +1,6 @@
 package usb.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
@@ -19,7 +16,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,9 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -68,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -89,6 +84,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
@@ -295,10 +292,21 @@ fun FilesScreen(
         return
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        // A large font or short window must not squeeze file list out of existence.
-        // The compact partition row scrolls inside its cap; folder block keeps rest.
-        val headerMaxHeight = maxHeight * 0.45f
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val headerMaxHeight = if (viewportHeightPx > 0) {
+        with(density) { (viewportHeightPx * 0.45f).toDp() }
+    } else {
+        // First frame only; the onSizeChanged callback replaces this immediately.
+        220.dp
+    }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { viewportHeightPx = it.height },
+    ) {
+        // A large font or short window must not squeeze the file list out of existence.
+        // The compact partition row scrolls inside its cap; folder block keeps the rest.
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -850,7 +858,7 @@ private fun FilesPickScreen(
             userScrollEnabled = true
         ) {
             if (copying != null) {
-                item(key = "pick-copy") {
+                item(key = "pick-copy", contentType = "operation") {
                     SectionCard(
                         title = stringResource(R.string.import_title),
                         titleColor = MaterialTheme.colorScheme.onSurface,
@@ -865,7 +873,7 @@ private fun FilesPickScreen(
             }
 
             if (state.isoImportSafInFlight != null) {
-                item(key = "pick-inspecting") {
+                item(key = "pick-inspecting", contentType = "status") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -886,7 +894,7 @@ private fun FilesPickScreen(
                 }
             }
             state.isoImportError?.let { problem ->
-                item(key = "pick-import-error") {
+                item(key = "pick-import-error", contentType = "status") {
                     Text(
                         text = stringResource(unreadableText(problem)),
                         style = MaterialTheme.typography.bodySmall,
@@ -902,7 +910,7 @@ private fun FilesPickScreen(
             val pickListingState = target.listingState
             val pickError = target.error.ifEmpty { null }
             when {
-                pickListingState == FilesListingState.Failed.name -> item(key = "pick-error") {
+                pickListingState == FilesListingState.Failed.name -> item(key = "pick-error", contentType = "status") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -927,7 +935,7 @@ private fun FilesPickScreen(
                         }
                     }
                 }
-                pickListingState == FilesListingState.Loading.name -> item(key = "pick-loading") {
+                pickListingState == FilesListingState.Loading.name -> item(key = "pick-loading", contentType = "status") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -945,7 +953,7 @@ private fun FilesPickScreen(
                         )
                     }
                 }
-                pickListingState == FilesListingState.Stale.name -> item(key = "pick-not-loaded") {
+                pickListingState == FilesListingState.Stale.name -> item(key = "pick-not-loaded", contentType = "status") {
                     Text(
                         text = stringResource(R.string.import_folder_not_loaded),
                         style = MaterialTheme.typography.bodyMedium,
@@ -955,7 +963,7 @@ private fun FilesPickScreen(
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
-                pickRows.isEmpty() -> item(key = "pick-empty") {
+                pickRows.isEmpty() -> item(key = "pick-empty", contentType = "empty") {
                     val emptyText =
                         if (mode.target == FilesPickTarget.Folder &&
                             target.files.any { !it.isDirectory }
@@ -966,7 +974,11 @@ private fun FilesPickScreen(
                         }
                     EmptyHint(stringResource(emptyText))
                 }
-                    else -> items(pickRows, key = { "pick-file:${it.name}" }) { entry ->
+                    else -> items(
+                        pickRows,
+                        key = { "pick-file:${it.name}" },
+                        contentType = { "pick-row" },
+                    ) { entry ->
                     // Snapshot row: leaving content never sees live-list swaps mid-transition.
                     val picked = selectedPickState?.value?.takeIf { it.name == entry.name }
                         ?.takeIf { live -> live in pickRows }
@@ -1092,12 +1104,19 @@ private fun FolderCard(
 ) {
     val loadingDescription = stringResource(R.string.files_listing)
     val listState = rememberLazyListState()
-    val scrollKey = listOf(
+    val scrollKey = remember(
         state.selectedPartitionId,
         state.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
-    ).joinToString("|")
+    ) {
+        listOf(
+            state.selectedPartitionId,
+            state.currentPath,
+            state.device?.identity,
+            state.device?.attachGeneration,
+        ).joinToString("|")
+    }
     var lastScrollKey by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(scrollKey) {
         if (lastScrollKey != scrollKey) {
@@ -1156,7 +1175,7 @@ private fun FolderCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 userScrollEnabled = true
             ) {
-                item(key = "folder-subblock") {
+                item(key = "folder-subblock", contentType = "folder-subblock") {
                     FolderSubblock(
                         path = state.currentPath,
                         pathLabel = folderPathLabel(state.currentPath),
@@ -1181,7 +1200,7 @@ private fun FolderCard(
                     )
                 }
                 if (state.deviceBusy) {
-                    item(key = "busy") {
+                    item(key = "busy", contentType = "status") {
                         EmptyHint(
                             UiMessage.Key(UiMessageKey.WaitForOperation).localized(),
                             modifier = Modifier.padding(16.dp),
@@ -1189,13 +1208,13 @@ private fun FolderCard(
                     }
                 }
                 when {
-                    !state.deviceReady -> item(key = "presence") {
+                    !state.deviceReady -> item(key = "presence", contentType = "status") {
                         EmptyHint(
                             UiReducer.presenceMessage(state.presence).localized(),
                             modifier = Modifier.padding(16.dp),
                         )
                     }
-                    rowsState == FilesListingState.Loading.name -> item(key = "loading") {
+                    rowsState == FilesListingState.Loading.name -> item(key = "loading", contentType = "loading") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1206,26 +1225,26 @@ private fun FolderCard(
                             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
                         }
                     }
-                    rowsState == FilesListingState.Failed.name -> item(key = "error") {
+                    rowsState == FilesListingState.Failed.name -> item(key = "error", contentType = "status") {
                         EmptyHint(
                             rowsFailure?.let { OperationPresentation.failureText(it) }
                                 ?: stringResource(R.string.import_folder_read_failed),
                             modifier = Modifier.padding(16.dp),
                         )
                     }
-                    rowsState == FilesListingState.Stale.name -> item(key = "not-loaded") {
+                    rowsState == FilesListingState.Stale.name -> item(key = "not-loaded", contentType = "status") {
                         EmptyHint(
                             stringResource(R.string.import_folder_not_loaded),
                             modifier = Modifier.padding(16.dp),
                         )
                     }
-                    visibleRows.isEmpty() && rows.isNotEmpty() -> item(key = "filter-empty") {
+                    visibleRows.isEmpty() && rows.isNotEmpty() -> item(key = "filter-empty", contentType = "empty") {
                         EmptyHint(
                             stringResource(R.string.files_filter_empty),
                             modifier = Modifier.padding(16.dp),
                         )
                     }
-                    visibleRows.isEmpty() -> item(key = "empty") {
+                    visibleRows.isEmpty() -> item(key = "empty", contentType = "empty") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1238,7 +1257,11 @@ private fun FolderCard(
                             )
                         }
                     }
-                    else -> items(visibleRows, key = { "file:${it.name}" }) { entry ->
+                    else -> items(
+                        visibleRows,
+                        key = { "file:${it.name}" },
+                        contentType = { "file-row" },
+                    ) { entry ->
                         FileRow(
                             entry = entry,
                             actionsEnabled = canAct && !locked,
@@ -1294,114 +1317,99 @@ private fun FolderSubblock(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.fillMaxWidth(),
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val fullWidth = maxWidth
-            // The field grows leftwards from the 48 dp search button and shrinks back into
-            // a circle; breadcrumb/action chrome waits until the collapse finishes.
-            val searchWidth by animateDpAsState(
-                targetValue = if (searchOpen) fullWidth else 48.dp,
-                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                label = "files-search-width",
-            )
-            val searchProgress by animateFloatAsState(
-                targetValue = if (searchOpen) 1f else 0f,
-                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                label = "files-search-progress",
-            )
-            val collapsed = !searchOpen && searchProgress < 0.01f
-            val searchShape = RoundedCornerShape(24.dp + (12.dp - 24.dp) * searchProgress)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (collapsed) {
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        FolderBreadcrumbs(
-                            path = path,
-                            enabled = canAct,
-                            onOpen = onOpenPath,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .semantics { contentDescription = pathA11y },
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Direct swap: no overlapping branches, no animation frames, and no
+            // outgoing content left clickable or exposed to accessibility.
+            if (searchOpen) {
+                OutlinedTextField(
+                    value = filter,
+                    onValueChange = onFilterChange,
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = searchDescription,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                    FolderActionButton(
-                        glyph = Glyph.Search,
-                        description = searchDescription,
-                        // Local filter over the current snapshot: no stick work involved.
-                        enabled = true,
-                        onClick = onSearchToggle,
-                    )
-                    if (isLoading) {
+                    },
+                    trailingIcon = {
                         IconButton(
-                            onClick = onRefresh,
-                            enabled = canAct,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .semantics { contentDescription = refreshDescription },
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        }
-                    } else {
-                        FolderActionButton(
-                            glyph = Glyph.Refresh,
-                            description = refreshDescription,
-                            enabled = canAct,
-                            onClick = onRefresh,
-                        )
-                    }
-                    FolderActionButton(
-                        glyph = Glyph.FolderPlus,
-                        description = newFolderDescription,
-                        enabled = canWrite,
-                        onClick = onNewFolder,
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
-                    OutlinedTextField(
-                        value = filter,
-                        onValueChange = onFilterChange,
-                        singleLine = true,
-                        placeholder = {
-                            Text(
-                                text = searchDescription,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        trailingIcon = {
-                            IconButton(
-                                onClick = {
-                                    if (filter.isEmpty()) {
-                                        onSearchToggle()
-                                    } else {
-                                        onFilterChange("")
-                                    }
-                                },
-                                modifier = Modifier.semantics {
-                                    contentDescription = if (filter.isEmpty()) {
-                                        closeSearchDescription
-                                    } else {
-                                        clearSearchDescription
-                                    }
-                                },
-                            ) { GlyphIcon(Glyph.Close, size = 18.dp) }
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        shape = searchShape,
+                            onClick = {
+                                if (filter.isEmpty()) {
+                                    onSearchToggle()
+                                } else {
+                                    onFilterChange("")
+                                }
+                            },
+                            modifier = Modifier.semantics {
+                                contentDescription = if (filter.isEmpty()) {
+                                    closeSearchDescription
+                                } else {
+                                    clearSearchDescription
+                                }
+                            },
+                        ) { GlyphIcon(Glyph.Close, size = 18.dp) }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .focusRequester(focusRequester),
+                )
+            } else {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    FolderBreadcrumbs(
+                        path = path,
+                        enabled = canAct,
+                        onOpen = onOpenPath,
                         modifier = Modifier
-                            .width(searchWidth)
-                            .height(48.dp)
-                            .clip(searchShape)
-                            .focusRequester(focusRequester),
+                            .fillMaxWidth()
+                            .semantics { contentDescription = pathA11y },
                     )
                 }
+            }
+            if (!searchOpen) {
+                FolderActionButton(
+                    glyph = Glyph.Search,
+                    description = searchDescription,
+                    // Local filter over the current snapshot: no stick work involved.
+                    enabled = true,
+                    onClick = onSearchToggle,
+                )
+                if (isLoading) {
+                    IconButton(
+                        onClick = onRefresh,
+                        enabled = canAct,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = refreshDescription },
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                } else {
+                    FolderActionButton(
+                        glyph = Glyph.Refresh,
+                        description = refreshDescription,
+                        enabled = canAct,
+                        onClick = onRefresh,
+                    )
+                }
+                FolderActionButton(
+                    glyph = Glyph.FolderPlus,
+                    description = newFolderDescription,
+                    enabled = canWrite,
+                    onClick = onNewFolder,
+                )
             }
         }
     }
@@ -1709,6 +1717,17 @@ private fun FileRow(
         !actionsEnabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val sizeLabel = remember(entry.sizeBytes, numberLocale) {
+        DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale)
+    }
+    val baseColors = ListItemDefaults.colors()
+    val rowColors = remember(baseColors, contentColor, supportingColor) {
+        baseColors.copy(
+            containerColor = Color.Transparent,
+            headlineColor = contentColor,
+            supportingTextColor = supportingColor,
+        )
+    }
     ListItem(
         headlineContent = {
             Text(
@@ -1725,7 +1744,7 @@ private fun FileRow(
         supportingContent = if (!entry.isDirectory) {
             {
                 Text(
-                    text = DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale),
+                    text = sizeLabel,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
                         fontFeatureSettings = "tnum",
@@ -1764,11 +1783,7 @@ private fun FileRow(
         } else {
             null
         },
-        colors = ListItemDefaults.colors(
-            containerColor = Color.Transparent,
-            headlineColor = contentColor,
-            supportingColor = supportingColor,
-        ),
+        colors = rowColors,
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
@@ -1819,6 +1834,22 @@ private fun FilesPickRow(
         isSelected -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val sizeLabel = remember(entry.sizeBytes, numberLocale) {
+        DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale)
+    }
+    val containerColor = if (isSelected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        Color.Transparent
+    }
+    val baseColors = ListItemDefaults.colors()
+    val rowColors = remember(baseColors, containerColor, contentColor, supportingColor) {
+        baseColors.copy(
+            containerColor = containerColor,
+            headlineColor = contentColor,
+            supportingTextColor = supportingColor,
+        )
+    }
     ListItem(
         headlineContent = {
             Text(
@@ -1840,7 +1871,7 @@ private fun FilesPickRow(
                 )
             } else {
                 Text(
-                    text = DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale),
+                    text = sizeLabel,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
                         fontFeatureSettings = "tnum",
@@ -1861,15 +1892,7 @@ private fun FilesPickRow(
                 modifier = Modifier.size(24.dp),
             )
         },
-        colors = ListItemDefaults.colors(
-            containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                Color.Transparent
-            },
-            headlineColor = contentColor,
-            supportingColor = supportingColor,
-        ),
+        colors = rowColors,
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
