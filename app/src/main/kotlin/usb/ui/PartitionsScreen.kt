@@ -20,7 +20,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -34,6 +36,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -62,11 +67,12 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -76,8 +82,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
@@ -822,16 +826,17 @@ fun PartitionsScreen(
     val currentScheme = state.partitionScheme?.toPartitionScheme()
     val schemeBlocked = state.partitionTableAmbiguous || state.partitionTableDamaged || !state.tableValid
     val blockedHint = writeBlockHint(state)
-    val screenScroll = rememberScrollState()
     val latestState by rememberUpdatedState(state)
-    var viewportTop by remember { mutableFloatStateOf(0f) }
-    var layoutBlockBottomWindow by remember(state.selectedPartitionId) {
-        mutableFloatStateOf(Float.POSITIVE_INFINITY)
+    val listState = rememberLazyListState()
+    var sourceSheetOpen by remember(
+        state.device?.identity,
+        state.device?.attachGeneration,
+        state.selectedPartitionId,
+    ) { mutableStateOf(false) }
+    LaunchedEffect(state.actionsEnabled, sourceSheetOpen) {
+        if (!state.actionsEnabled) sourceSheetOpen = false
     }
-    // The pinned copy appears only after the whole Layout block has scrolled above
-    // the viewport; the block itself still owns the selector while visible.
-    val pinnedVisible =
-        selected != null && layoutBlockBottomWindow <= viewportTop
+    val formatTarget = filesystemMenuTarget?.takeIf { it.matches(latestState) }
 
     LaunchedEffect(
         state.device,
@@ -841,26 +846,27 @@ fun PartitionsScreen(
     ) {
         filesystemMenuTarget = null
     }
+    LaunchedEffect(filesystemMenuTarget, formatTarget) {
+        if (filesystemMenuTarget != null && formatTarget == null) {
+            filesystemMenuTarget = null
+        }
+    }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .onGloballyPositioned { viewportTop = it.positionInWindow().y },
-        ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(screenScroll)
-                .padding(top = if (pinnedVisible) 72.dp else 0.dp, bottom = 16.dp),
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Same per-screen hint as Files and Ventoy: while the USB lane is locked the
             // partition actions are disabled, and without this line the screen looks broken.
             if (state.deviceBusy) {
-                EmptyHint(UiMessage.Key(UiMessageKey.WaitForOperation).localized())
+                item(key = "busy-hint", contentType = "hint") {
+                    EmptyHint(UiMessage.Key(UiMessageKey.WaitForOperation).localized())
+                }
             }
+            item(key = "layout-card", contentType = "layout") {
             SectionCard(
                 title = stringResource(R.string.partitions_layout_title),
                 subtitle = diskGeometry(state)?.let { geometry ->
@@ -889,10 +895,6 @@ fun PartitionsScreen(
                         formatGroupedULong(geometry.lastLbaInclusive),
                         countLabel,
                     )
-                },
-                modifier = Modifier.onGloballyPositioned { coordinates ->
-                    layoutBlockBottomWindow =
-                        coordinates.positionInWindow().y + coordinates.size.height
                 },
                 titleColor = MaterialTheme.colorScheme.onSurface,
                 trailing = {
@@ -1112,10 +1114,10 @@ fun PartitionsScreen(
                     Text(stringResource(R.string.partitions_create_action))
                 }
             }
-
-
+            }
 
             selected?.let { live ->
+                item(key = "selected-partition-card", contentType = "selected") {
                 SelectedPartitionCard(
                     state = state,
                     selected = live,
@@ -1152,88 +1154,288 @@ fun PartitionsScreen(
                             labelText = part.volumeLabel.orEmpty()
                         }
                     },
-                    filesystemMenuTarget = filesystemMenuTarget,
                     onFilesystemMenu = { filesystemMenuTarget = it },
-                    latestState = latestState,
                 )
+                }
             }
 
-            state.pendingEfiWriteBinding?.let { binding ->
-                val target = state.partitions.firstOrNull { it.id == binding.partitionId }
-                val valid = target != null && binding.matches(state) && target.readOnly &&
-                    state.actionsEnabled && state.tableValid && !state.partitionTableAmbiguous &&
-                    !state.partitionTableDamaged
-                AlertDialog(
-                    onDismissRequest = { onIntent(UiIntent.DismissEfiWriteConfirmation) },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    tonalElevation = 6.dp,
-                    shape = MaterialTheme.shapes.extraLarge,
-                    title = { Text(stringResource(R.string.efi_confirm_title)) },
-                    text = {
-                        Text(
-                            stringResource(
-                                R.string.efi_confirm_body,
-                                target?.name?.ifBlank { target.id } ?: binding.partitionId,
-                                binding.device.identity,
-                                binding.startLba?.toString() ?: "?",
-                                binding.sectorCount?.toString() ?: "?",
-                            ),
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                if (valid) {
-                                    onIntent(UiIntent.ConfirmSetVtoyEfiWritable(binding))
-                                }
-                            },
-                            enabled = valid,
-                        ) { Text(stringResource(R.string.action_confirm)) }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { onIntent(UiIntent.DismissEfiWriteConfirmation) }) {
-                            Text(stringResource(R.string.action_cancel))
-                        }
-                    },
+            item(key = "raw-write-card", contentType = "raw-write") {
+                RawWriteSection(
+                    state = state,
+                    onIntent = onIntent,
+                    onSourceSheetOpen = { sourceSheetOpen = true },
                 )
             }
+        }
+        PinnedPartitionOverlay(
+            selected = selected,
+            partitions = orderedPartitions,
+            listState = listState,
+            state = state,
+            onIntent = onIntent,
+        )
+    }
 
-            RawWriteSection(
-                state = state,
-                onIntent = onIntent,
-                onPickImage = onPickImage,
+    EfiWriteConfirmationDialog(state = state, onIntent = onIntent)
+    PartitionFormatSheet(
+        state = state,
+        selected = selected,
+        target = formatTarget,
+        latestState = latestState,
+        onDismiss = { filesystemMenuTarget = null },
+        onIntent = onIntent,
+    )
+    RawSourceSheet(
+        state = state,
+        open = sourceSheetOpen,
+        onDismiss = { sourceSheetOpen = false },
+        onPickImage = onPickImage,
+        onIntent = onIntent,
+    )
+}
+
+@Composable
+private fun BoxScope.PinnedPartitionOverlay(
+    selected: PartitionTab?,
+    partitions: List<PartitionTab>,
+    listState: LazyListState,
+    state: AppUiState,
+    onIntent: (UiIntent) -> Unit,
+) {
+    // The pinned copy appears only after the Layout card has scrolled completely above
+    // the viewport; the card itself still owns the selector while visible. Keying off
+    // layoutInfo avoids the busy-hint item shifting the index.
+    val pinnedVisible by remember(selected != null) {
+        derivedStateOf {
+            if (selected == null) return@derivedStateOf false
+            val visible = listState.layoutInfo.visibleItemsInfo
+            visible.isNotEmpty() && visible.none { it.key == "layout-card" }
+        }
+    }
+    AnimatedVisibility(
+        visible = pinnedVisible,
+        enter = fadeIn(tween(140)) + expandVertically(tween(220), expandFrom = Alignment.Top) +
+            slideInVertically(tween(220)) { -it / 3 },
+        exit = fadeOut(tween(120)) +
+            shrinkVertically(tween(160), shrinkTowards = Alignment.Top) +
+            slideOutVertically(tween(160)) { -it / 3 },
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .zIndex(2f),
+    ) {
+        selected?.let { live ->
+            PartitionDropdown(
+                partitions = partitions,
+                selectedId = live.id,
+                writeAccessOf = state::partitionWriteAccess,
+                usageOf = state::partitionUsageSnapshot,
+                phaseOf = state::partitionUsagePhase,
+                sectorSize = state.diskSectorSize,
+                enabled = state.actionsEnabled,
+                onSelect = { onIntent(UiIntent.SelectPartition(it)) },
+                showLba = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
-        androidx.compose.animation.AnimatedVisibility(
-            visible = pinnedVisible,
-            enter = fadeIn(tween(140)) + expandVertically(tween(220), expandFrom = Alignment.Top) +
-                slideInVertically(tween(220)) { -it / 3 },
-            exit = fadeOut(tween(120)) +
-                shrinkVertically(tween(160), shrinkTowards = Alignment.Top) +
-                slideOutVertically(tween(160)) { -it / 3 },
+    }
+}
+
+@Composable
+private fun EfiWriteConfirmationDialog(
+    state: AppUiState,
+    onIntent: (UiIntent) -> Unit,
+) {
+    val binding = state.pendingEfiWriteBinding ?: return
+    val target = state.partitions.firstOrNull { it.id == binding.partitionId }
+    val valid = target != null && binding.matches(state) && target.readOnly &&
+        state.actionsEnabled && state.tableValid && !state.partitionTableAmbiguous &&
+        !state.partitionTableDamaged
+    AlertDialog(
+        onDismissRequest = { onIntent(UiIntent.DismissEfiWriteConfirmation) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        tonalElevation = 6.dp,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text(stringResource(R.string.efi_confirm_title)) },
+        text = {
+            Text(
+                stringResource(
+                    R.string.efi_confirm_body,
+                    target?.name?.ifBlank { target.id } ?: binding.partitionId,
+                    binding.device.identity,
+                    binding.startLba?.toString() ?: "?",
+                    binding.sectorCount?.toString() ?: "?",
+                ),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (valid) {
+                        onIntent(UiIntent.ConfirmSetVtoyEfiWritable(binding))
+                    }
+                },
+                enabled = valid,
+            ) { Text(stringResource(R.string.action_confirm)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { onIntent(UiIntent.DismissEfiWriteConfirmation) }) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PartitionFormatSheet(
+    state: AppUiState,
+    selected: PartitionTab?,
+    target: PartitionBinding?,
+    latestState: AppUiState,
+    onDismiss: () -> Unit,
+    onIntent: (UiIntent) -> Unit,
+) {
+    if (target == null || selected == null) return
+    var formatChoice by remember(target) {
+        mutableStateOf(
+            selected.filesystemId
+                ?.takeIf { it in FormatCatalog.supportedFormatIds() }
+                ?: state.selectedFormatId,
+        )
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 1.dp,
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
+        Column(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .zIndex(2f),
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp),
         ) {
-            selected?.let { live ->
-                PartitionDropdown(
-                    partitions = orderedPartitions,
-                    selectedId = live.id,
-                    writeAccessOf = state::partitionWriteAccess,
-                    usageOf = state::partitionUsageSnapshot,
-                    phaseOf = state::partitionUsagePhase,
-                    sectorSize = state.diskSectorSize,
-                    enabled = state.actionsEnabled,
-                    onSelect = { onIntent(UiIntent.SelectPartition(it)) },
-                    showLba = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                )
+            Text(
+                text = stringResource(
+                    R.string.partitions_format_sheet_title_named,
+                    selected.name.ifBlank { selected.id },
+                ),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            Column(modifier = Modifier.selectableGroup()) {
+                FormatCatalog.supportedFormatIds().forEach { formatId ->
+                    val formatSelected = formatChoice == formatId
+                    PopupChoiceBlock(
+                        selected = formatSelected,
+                        enabled = state.actionsEnabled,
+                        role = Role.RadioButton,
+                        onClick = {
+                            onDismiss()
+                            if (target.matches(latestState)) {
+                                formatChoice = formatId
+                                onIntent(
+                                    UiIntent.SelectFormatFilesystem(formatId),
+                                )
+                                onIntent(
+                                    UiIntent.RequestDestructive(
+                                        DestructiveAction.FORMAT_PARTITION,
+                                    ),
+                                )
+                            }
+                        },
+                    ) {
+                        ListItem(
+                            headlineContent = {
+                                Text(FormatCatalog.label(formatId))
+                            },
+                            supportingContent = {
+                                Text(formatDescription(formatId))
+                            },
+                            leadingContent = {
+                                RadioButton(
+                                    selected = formatSelected,
+                                    onClick = null,
+                                )
+                            },
+                            colors = ListItemDefaults.colors(
+                                containerColor = Color.Transparent,
+                            ),
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RawSourceSheet(
+    state: AppUiState,
+    open: Boolean,
+    onDismiss: () -> Unit,
+    onPickImage: () -> Unit,
+    onIntent: (UiIntent) -> Unit,
+) {
+    if (!open) return
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 1.dp,
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.partitions_raw_pick_image),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            PopupChoiceBlock(
+                onClick = {
+                    onDismiss()
+                    onPickImage()
+                },
+            ) {
+                ListItem(
+                    headlineContent = {
+                        Text(stringResource(R.string.partitions_raw_source_phone))
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
+            PopupChoiceBlock(
+                onClick = {
+                    onDismiss()
+                    onIntent(
+                        UiIntent.BeginFilesPick(
+                            purpose = FilesPickPurpose.RawSource,
+                            returnTab = ShellTab.Partitions,
+                            target = FilesPickTarget.File,
+                            partitionId = state.selectedPartitionId,
+                        ),
+                    )
+                },
+            ) {
+                ListItem(
+                    headlineContent = {
+                        Text(stringResource(R.string.partitions_raw_source_stick))
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
         }
     }
 }
@@ -1249,9 +1451,7 @@ private fun SelectedPartitionCard(
     onIntent: (UiIntent) -> Unit,
     onRename: (PartitionTab) -> Unit,
     onLabel: (PartitionTab) -> Unit,
-    filesystemMenuTarget: PartitionBinding?,
     onFilesystemMenu: (PartitionBinding?) -> Unit,
-    latestState: AppUiState,
     modifier: Modifier = Modifier,
 ) {
     SectionCard(
@@ -1407,84 +1607,6 @@ private fun SelectedPartitionCard(
                 }
             } else null,
         )
-        val formatTarget = filesystemMenuTarget?.takeIf { it.matches(latestState) }
-        if (filesystemMenuTarget != null && formatTarget == null) {
-            LaunchedEffect(filesystemMenuTarget) { onFilesystemMenu(null) }
-        }
-        if (formatTarget != null) {
-            var formatChoice by remember(formatTarget) {
-                mutableStateOf(
-                    selected.filesystemId
-                        ?.takeIf { it in FormatCatalog.supportedFormatIds() }
-                        ?: state.selectedFormatId,
-                )
-            }
-            ModalBottomSheet(
-                onDismissRequest = { onFilesystemMenu(null) },
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 1.dp,
-                shape = MaterialTheme.shapes.extraLarge,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(bottom = 16.dp),
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.partitions_format_sheet_title_named,
-                            selected.name.ifBlank { selected.id },
-                        ),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    )
-                    Column(modifier = Modifier.selectableGroup()) {
-                        FormatCatalog.supportedFormatIds().forEach { formatId ->
-                            val formatSelected = formatChoice == formatId
-                            PopupChoiceBlock(
-                                selected = formatSelected,
-                                enabled = state.actionsEnabled,
-                                role = Role.RadioButton,
-                                onClick = {
-                                    onFilesystemMenu(null)
-                                    if (formatTarget.matches(latestState)) {
-                                        formatChoice = formatId
-                                        onIntent(
-                                            UiIntent.SelectFormatFilesystem(formatId),
-                                        )
-                                        onIntent(
-                                            UiIntent.RequestDestructive(
-                                                DestructiveAction.FORMAT_PARTITION,
-                                            ),
-                                        )
-                                    }
-                                },
-                            ) {
-                                ListItem(
-                                    headlineContent = {
-                                        Text(FormatCatalog.label(formatId))
-                                    },
-                                    supportingContent = {
-                                        Text(formatDescription(formatId))
-                                    },
-                                    leadingContent = {
-                                        RadioButton(
-                                            selected = formatSelected,
-                                            onClick = null,
-                                        )
-                                    },
-                                    colors = ListItemDefaults.colors(
-                                        containerColor = Color.Transparent,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
         Button(
             onClick = {
                 onIntent(UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION))
@@ -1583,16 +1705,8 @@ private fun FactRow(
 private fun RawWriteSection(
     state: AppUiState,
     onIntent: (UiIntent) -> Unit,
-    onPickImage: () -> Unit,
+    onSourceSheetOpen: () -> Unit,
 ) {
-    var sourceSheetOpen by remember(
-        state.device?.identity,
-        state.device?.attachGeneration,
-        state.selectedPartitionId,
-    ) { mutableStateOf(false) }
-    LaunchedEffect(state.actionsEnabled, sourceSheetOpen) {
-        if (!state.actionsEnabled) sourceSheetOpen = false
-    }
     val rawName = state.stagedRawImageLabel
         ?: state.imageName?.takeIf { it.isNotBlank() }
         ?: rawSourceName(state.imageUri)
@@ -1627,69 +1741,13 @@ private fun RawWriteSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Button(
-                    onClick = { sourceSheetOpen = true },
+                    onClick = onSourceSheetOpen,
                     enabled = state.actionsEnabled,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.partitions_raw_pick_image))
-                }
-                if (sourceSheetOpen) {
-                    ModalBottomSheet(
-                        onDismissRequest = { sourceSheetOpen = false },
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        tonalElevation = 1.dp,
-                        shape = MaterialTheme.shapes.extraLarge,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 420.dp)
-                                .verticalScroll(rememberScrollState())
-                                .padding(bottom = 16.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.partitions_raw_pick_image),
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                            )
-                            PopupChoiceBlock(
-                                onClick = {
-                                    sourceSheetOpen = false
-                                    onPickImage()
-                                },
-                            ) {
-                                ListItem(
-                                    headlineContent = {
-                                        Text(stringResource(R.string.partitions_raw_source_phone))
-                                    },
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                )
-                            }
-                            PopupChoiceBlock(
-                                onClick = {
-                                    sourceSheetOpen = false
-                                    onIntent(
-                                        UiIntent.BeginFilesPick(
-                                            purpose = FilesPickPurpose.RawSource,
-                                            returnTab = ShellTab.Partitions,
-                                            target = FilesPickTarget.File,
-                                            partitionId = state.selectedPartitionId,
-                                        ),
-                                    )
-                                },
-                            ) {
-                                ListItem(
-                                    headlineContent = {
-                                        Text(stringResource(R.string.partitions_raw_source_stick))
-                                    },
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                )
-                            }
-                        }
-                    }
                 }
             } else {
                 val sourceBytes = state.rawWriteDecodedBytes()
@@ -1770,14 +1828,14 @@ private fun RawWriteSection(
                 val selected = state.selectedPartition()
 
                 val geometry = state.rawGeometry
-                var customStart by remember(
+                var customStart by rememberSaveable(
                     state.device?.identity,
                     state.device?.attachGeneration,
                     state.selectedPartitionId,
                     state.imageUri,
                     state.stagedRawImagePath,
                 ) { mutableStateOf("0") }
-                var customStartMib by remember(
+                var customStartMib by rememberSaveable(
                     state.device?.identity,
                     state.device?.attachGeneration,
                     state.selectedPartitionId,

@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -46,12 +45,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -200,26 +202,39 @@ fun VentoyScreen(
         if (usbGone) scrollState.scrollTo(0)
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        // One scroll container: a short viewport or a large font scale never clips the
-        // empty state, and every card stays reachable by scrolling.
-        val viewportHeight = if (maxHeight.isFinite) maxHeight else 0.dp
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (usbGone) {
-                // Centered in the visible viewport. All cards stay mounted below, so an
-                // open editor or dialog keeps its composition and unsaved drafts.
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = viewportHeight),
-                    contentAlignment = Alignment.Center,
-                ) {
+    val density = LocalDensity.current
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    val viewportHeight = if (viewportHeightPx == 0) {
+        280.dp
+    } else {
+        with(density) { viewportHeightPx.toDp() }
+    }
+
+    // One scroll container: a large font scale never clips the empty state, and every
+    // card stays reachable by scrolling. All cards stay mounted below the empty state,
+    // so an open editor or dialog keeps its composition and unsaved drafts.
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { viewportHeightPx = it.height },
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (usbGone) {
+            // Full-viewport centering without deferred measurement: the outer box reports
+            // its height once laid out, and the empty state fills that height inside the
+            // scrolling column.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = viewportHeight),
+                contentAlignment = Alignment.Center,
+            ) {
                     UsbEmptyState(
                         presence = state.presence,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),

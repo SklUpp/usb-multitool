@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -47,8 +47,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.yield
 import usb.multitool.R
+
+/** LazyColumn index of the destructive-wipe block while a USB device is present. */
+private const val DANGER_ITEM_INDEX = 4
 
 /**
  * SAF document/tree URIs become one canonical display path: percent-decoded document id,
@@ -167,25 +169,22 @@ fun DiagnosticsScreen(
     val dangerStateLabel = stringResource(
         if (dangerExpanded) R.string.diagnostics_expanded else R.string.diagnostics_collapsed,
     )
-    // Scroll state is hoisted so expanding the danger block can bring its action into view.
-    val scrollState = rememberScrollState()
-    val wipeRequester = remember { BringIntoViewRequester() }
+    // Scroll state is hoisted so expanding the danger block can scroll its action into view.
+    val listState = rememberLazyListState()
     LaunchedEffect(dangerExpanded) {
-        if (dangerExpanded) {
-            // The expanded action is laid out in this frame; yield so the requester is attached.
-            yield()
-            wipeRequester.bringIntoView()
+        if (dangerExpanded && usbPresent) {
+            listState.animateScrollToItem(DANGER_ITEM_INDEX)
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(scrollState)
-            .padding(bottom = 16.dp),
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        state = listState,
+        contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (usbPresent) {
+            item(key = "checks", contentType = "card") {
             SectionCard(
                 title = stringResource(R.string.diagnostics_checks_title),
                 subtitle = stringResource(R.string.diagnostics_checks_subtitle),
@@ -247,10 +246,12 @@ fun DiagnosticsScreen(
                     OperationAction(state = state, onIntent = onIntent, ownerTab = ShellTab.Diagnostics)
                 }
             }
+            }
 
             val selectedPartition = state.selectedPartition()
             val exfatPartition = selectedPartition
                 ?.takeIf { it.filesystemId == usb.fs.FilesystemId.EXFAT }
+            item(key = "exfat", contentType = "card") {
             SectionCard(
                 title = stringResource(R.string.diagnostics_exfat_title),
                 subtitle = stringResource(R.string.diagnostics_exfat_subtitle),
@@ -319,7 +320,9 @@ fun DiagnosticsScreen(
                         }
                 }
             }
+            }
 
+            item(key = "f3", contentType = "card") {
             SectionCard(
                 title = stringResource(R.string.diagnostics_f3_title),
                 subtitle = stringResource(R.string.diagnostics_f3_subtitle),
@@ -377,8 +380,10 @@ fun DiagnosticsScreen(
                     )
                 }
             }
+            }
         }
 
+        item(key = "backups", contentType = "card") {
         SectionCard(
             title = stringResource(R.string.diagnostics_backups_title),
             trailing = {
@@ -788,13 +793,17 @@ fun DiagnosticsScreen(
                 )
             }
         }
+        }
 
         if (!usbPresent) {
-            EmptyHint(UiReducer.presenceMessage(state.presence).localized())
+            item(key = "presence-hint", contentType = "hint") {
+                EmptyHint(UiReducer.presenceMessage(state.presence).localized())
+            }
         }
 
         if (usbPresent) {
-        Surface(
+            item(key = "danger", contentType = "danger") {
+            Surface(
             shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -841,8 +850,7 @@ fun DiagnosticsScreen(
                         onClick = { onIntent(UiIntent.RequestDestructive(DestructiveAction.WIPE)) },
                         enabled = state.actionsEnabled,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .bringIntoViewRequester(wipeRequester),
+                            .fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError,
@@ -853,6 +861,7 @@ fun DiagnosticsScreen(
                 }
             }
         }
+            }
         }
     }
 }
