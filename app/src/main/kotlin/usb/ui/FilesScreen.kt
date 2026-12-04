@@ -720,12 +720,15 @@ private fun FilesPickScreen(
         }
     }
 
-    val entries =
+    // One filtered snapshot per listing: directory mode would otherwise rescan state.files
+    // on every progress tick, and the AnimatedContent target repeats the same scan.
+    val entries = remember(state.files, mode.target) {
         if (mode.target == FilesPickTarget.Folder) {
             state.files.filter { it.isDirectory }
         } else {
             state.files
         }
+    }
     // Two-step file choice: a tap only marks the row; the explicit button confirms it.
     // Path or attachment changes make the old row meaningless, so they reset the mark.
     val selectsFile = mode.target == FilesPickTarget.File
@@ -749,7 +752,9 @@ private fun FilesPickScreen(
             null
         }
     // Equality, not name: a replacement entry with the same name but new size is stale.
-    val selectedPickEntry = selectedPickState?.value?.takeIf { selected -> selected in entries }
+    val selectedPickEntry = remember(selectedPickState?.value, entries) {
+        selectedPickState?.value?.takeIf { it in entries }
+    }
     LaunchedEffect(entries, selectedPickState?.value, listingUsable) {
         val pickerState = selectedPickState
         if (pickerState != null &&
@@ -821,10 +826,19 @@ private fun FilesPickScreen(
             )
         }
         AnimatedContent(
-            targetState = directoryContentKey(
-                state,
-                if (mode.target == FilesPickTarget.Folder) state.files.filter { it.isDirectory } else state.files,
-            ),
+            // Keyed on the facts the slot carries: a progress tick must not rebuild the
+            // target and rescan both lists in equality checks against the previous slot.
+            targetState = remember(
+                state.files,
+                entries,
+                state.selectedPartitionId,
+                state.currentPath,
+                state.device?.identity,
+                state.device?.attachGeneration,
+                state.filesListGeneration,
+                state.filesListingState,
+                state.filesFailure,
+            ) { directoryContentKey(state, entries) },
             transitionSpec = {
                 directoryContentTransform(reducedMotion = reducedMotion)
             },
@@ -1424,7 +1438,7 @@ private fun FolderBreadcrumbs(
     modifier: Modifier = Modifier,
 ) {
     val rootLabel = stringResource(R.string.files_breadcrumb_root)
-    val parts = path.trim('/').split('/').filter { it.isNotBlank() }
+    val parts = remember(path) { path.trim('/').split('/').filter { it.isNotBlank() } }
     val breadcrumbScroll = rememberScrollState()
     // A deep path must open on the current folder, not on the root end.
     LaunchedEffect(path, breadcrumbScroll.maxValue) {
