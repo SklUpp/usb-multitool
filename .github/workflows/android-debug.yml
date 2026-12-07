@@ -162,6 +162,17 @@ jobs:
       - name: Verify 16 KB page-size alignment
         run: ./scripts/check-16kb-alignment.sh app/build/outputs/apk/debug/*.apk
 
+      - name: Verify fixed debug signature
+        run: |
+          apk=$(find app/build/outputs/apk/debug -name '*.apk' -type f | head -n 1)
+          test -n "$apk"
+          certs=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk")
+          echo "$certs"
+          # The debug channel key is pinned so updates always install over the previous APK.
+          expected="B93050C9E961211C1F665430BFF00AE31D21D21837DB89B144E0E06CE46CA7A7"
+          actual=$(printf '%s\n' "$certs" | awk -F': ' '/SHA-256 digest/ {print $2; exit}' | tr -d ':' | tr 'a-f' 'A-F')
+          test "$actual" = "$expected"
+
       - name: Lint debug
         run: ./gradlew :app:lintDebug --no-daemon
 
@@ -210,7 +221,7 @@ jobs:
           set -euo pipefail
           short="${SHORT_SHA:0:7}"
           sha256=$(awk '{print $1}' dist/usb-multitool-debug.apk.sha256)
-          notes=$(printf 'Automated debug prerelease from `%s` (%s).\n\n- SHA-256: `%s`\n- Workflow run: %s/actions/runs/%s\n\n> Debug keystore is ephemeral per CI runner; uninstall an earlier debug build before installing a newer one if signatures differ.' \
+          notes=$(printf 'Automated debug prerelease from `%s` (%s).\n\n- SHA-256: `%s`\n- Workflow run: %s/actions/runs/%s\n\n> Signed with the pinned CI debug key (certificate SHA-256 `B9:30:50:C9:E9:61:21:1C:1F:66:54:30:BF:F0:0A:E3:1D:21:D2:18:37:DB:89:B1:44:E0:E0:6C:E4:6C:A7:A7`), so each new debug APK updates the previous one in place (one-time uninstall only for builds published before the key was pinned).' \
             "$GITHUB_REF_NAME" "$GITHUB_SHA" "$sha256" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "$GITHUB_RUN_ID")
           title="Debug Latest ($short)"
           assets=(dist/usb-multitool-debug.apk dist/usb-multitool-debug.apk.sha256)

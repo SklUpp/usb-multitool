@@ -99,7 +99,7 @@ Sector size is detected automatically from the drive.
 
 Signed builds are published in [Releases](../../releases) with a SHA-256 checksum. The app is not distributed through Google Play or F-Droid.
 
-For a debug build, open the [`android-debug` workflow](https://github.com/SklUpp/usb-multitool/actions/workflows/android-debug.yml), run it manually (**Run workflow**) and download the `app-debug-apk` artifact. It uses a debug key and is for testing only.
+CI publishes debug builds to [Releases](https://github.com/SklUpp/usb-multitool/releases) (prerelease `debug-latest`); the same APK is the `app-debug-apk` artifact of the [`android-debug` workflow](https://github.com/SklUpp/usb-multitool/actions/workflows/android-debug.yml). It is signed with the fixed debug key `ci/debug.keystore`, so it installs over the previous debug build in place.
 
 Installing the APK requires allowing installation from unknown sources.
 

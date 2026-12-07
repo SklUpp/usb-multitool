@@ -99,7 +99,7 @@ Repair перезаписывает метаданные ФС и может из
 
 Подписанные сборки публикуются в [Releases](../../releases) с контрольной суммой SHA-256. Приложение не распространяется через Google Play или F-Droid.
 
-Отладочную сборку можно получить из GitHub Actions: откройте [workflow `android-debug`](https://github.com/SklUpp/usb-multitool/actions/workflows/android-debug.yml), запустите вручную (**Run workflow**) и скачайте артефакт `app-debug-apk`. Такая сборка подписана отладочным ключом и предназначена для тестирования.
+Отладочную сборку публикует CI в [Releases](https://github.com/SklUpp/usb-multitool/releases) (prerelease `debug-latest`); её же можно скачать артефактом `app-debug-apk` из [workflow `android-debug`](https://github.com/SklUpp/usb-multitool/actions/workflows/android-debug.yml). Сборка подписана фиксированным отладочным ключом `ci/debug.keystore`, поэтому ставится поверх предыдущей отладочной без удаления.
 
 Для установки APK нужно разрешить установку из неизвестных источников.
 

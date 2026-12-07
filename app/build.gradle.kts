@@ -92,7 +92,28 @@ android {
         null
     }
 
+    // Fixed debug channel key: CI runners otherwise mint a random debug.keystore per job,
+    // so every APK had a different signature and updates could not install in place.
+    // The key is public on purpose (same trust level as Android's stock debug key).
+    val ciDebugKeystore = rootProject.file("ci/debug.keystore")
+    val ciDebugSigning =
+        if (ciDebugKeystore.exists()) {
+            signingConfigs.create("ciDebug") {
+                storeFile = ciDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        } else {
+            null
+        }
+
     buildTypes {
+        debug {
+            if (ciDebugSigning != null) {
+                signingConfig = ciDebugSigning
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
