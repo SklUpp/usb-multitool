@@ -1706,6 +1706,21 @@ internal object VentoyReducer {
             }
         }
 
+        UiIntent.RecheckVentoyInstalledRelease ->
+            when {
+                !state.actionsEnabled ->
+                    ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
+                state.installedVentoyReadError == null -> ReduceResult(state)
+                else ->
+                    // Hide the Retry row before the probe lands so repeated taps cannot
+                    // queue duplicate full probes. A repeated failure republishes the
+                    // error through SetVentoyInstalledRelease, restoring the row.
+                    ReduceResult(
+                        state.copy(installedVentoyReadError = null),
+                        effects = listOf(UiEffect.RecheckVentoyInstalledRelease),
+                    )
+            }
+
         is UiIntent.RequestBindAutounattend ->
             if (!state.actionsEnabled) {
                 ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
