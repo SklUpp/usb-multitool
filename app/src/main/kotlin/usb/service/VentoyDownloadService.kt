@@ -224,7 +224,7 @@ class VentoyDownloadService : Service() {
             if (bytes - lastBytes < PROGRESS_STEP_BYTES && percent == lastPercent) return
             lastBytes = bytes
             lastPercent = percent
-            _events.tryEmit(VentoyDownloadEvent.Progress(requestToken, release, bytes, total))
+            _events.tryEmit(VentoyDownloadEvent.Progress(requestToken, bytes, total))
             updateNotification(release, bytes, total, percent)
         }
     }
@@ -234,7 +234,11 @@ class VentoyDownloadService : Service() {
             if (percent >= 0) {
                 getString(R.string.ventoy_download_progress_percent, release, percent)
             } else if (bytes > 0L) {
-                getString(R.string.ventoy_download_progress_downloaded, release, formatBinarySize(bytes))
+                getString(
+                    R.string.ventoy_download_progress_downloaded,
+                    release,
+                    formatBinarySize(bytes, java.util.Locale.getDefault()),
+                )
             } else {
                 getString(R.string.ventoy_download_progress, release)
             }
@@ -299,7 +303,6 @@ class VentoyDownloadService : Service() {
         /** In-flight throughput; emitted at most every [PROGRESS_STEP_BYTES] or 1% steps. */
         data class Progress(
             override val requestToken: Long,
-            val release: String,
             val bytes: Long,
             val total: Long,
         ) : VentoyDownloadEvent

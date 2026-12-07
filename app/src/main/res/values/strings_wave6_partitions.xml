@@ -16,7 +16,7 @@
     </plurals>
     <!-- Layout subtitle count: "N partitions (M special)". -->
     <string name="partitions_layout_count_with_special">%1$s (%2$s)</string>
-    <!-- Synchronized monospace range lines. -->
+    <!-- One synchronized monospace range line. -->
     <!-- Operation status phase while Write/Sync/Verify runs. -->
     <string name="op_phase_write">Write</string>
     <string name="op_phase_sync">Sync</string>

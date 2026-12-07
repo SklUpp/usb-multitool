@@ -1006,7 +1006,8 @@
     <string name="ventoy_persistence_note">Выберите ISO, уже записанный на флешку, пресет и создайте .dat. Для Debian и Kali также нужен /persistence.conf.</string>
     <string name="ventoy_persistence_iso">ISO на флешке</string>
     <string name="ventoy_persistence_dat">Путь к .dat</string>
-    <string name="ventoy_persistence_iso_empty">На флешке не найдено ISO-образов.</string>
+        <string name="ventoy_persistence_iso_loading">Чтение списка файлов…</string>
+<string name="ventoy_persistence_iso_empty">На флешке не найдено ISO-образов.</string>
     <string name="ventoy_persistence_preset">Пресет</string>
     <string name="ventoy_persistence_label">Метка файловой системы</string>
     <string name="ventoy_persistence_size">Размер, МиБ</string>

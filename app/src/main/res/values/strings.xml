@@ -1005,7 +1005,8 @@
     <string name="ventoy_persistence_note">Pick an ISO already on the stick, choose a preset, then create the .dat. Debian and Kali also need /persistence.conf.</string>
     <string name="ventoy_persistence_iso">ISO on the stick</string>
     <string name="ventoy_persistence_dat">Target .dat path</string>
-    <string name="ventoy_persistence_iso_empty">No ISO images found on the stick.</string>
+        <string name="ventoy_persistence_iso_loading">Reading the file list…</string>
+<string name="ventoy_persistence_iso_empty">No ISO images found on the stick.</string>
     <string name="ventoy_persistence_preset">Preset</string>
     <string name="ventoy_persistence_label">Filesystem label</string>
     <string name="ventoy_persistence_size">Size, MiB</string>

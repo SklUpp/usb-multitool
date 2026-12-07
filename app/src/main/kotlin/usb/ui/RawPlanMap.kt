@@ -442,7 +442,7 @@ private fun RawUnifiedMap(
                     maxPanPx = maxPanPx,
                     viewportPx = availablePx,
                     contentPx = contentPx,
-                    // Read the pan inside draw/semantics only: an eager value recomposed
+                    // The map reads pan only in draw/gesture phases: an eager value recomposed
                     // the whole map on every drag frame and made the thumb lag.
                     pan = { currentPan() },
                     onPanChange = ::panTo,

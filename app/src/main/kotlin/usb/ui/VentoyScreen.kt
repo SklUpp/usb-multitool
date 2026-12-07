@@ -1229,6 +1229,7 @@ private fun VentoyPersistenceCard(
     }
     var presetMenu by remember { mutableStateOf(false) }
     var isoDialog by remember { mutableStateOf(false) }
+    var isoDraft by remember { mutableStateOf("") }
     var datDialog by remember { mutableStateOf(false) }
     var datDraft by remember { mutableStateOf("") }
 
@@ -1256,7 +1257,10 @@ private fun VentoyPersistenceCard(
             value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
             action = stringResource(R.string.action_choose),
             enabled = state.actionsEnabled,
-            onClick = { isoDialog = true },
+            onClick = {
+                isoDraft = isoPath
+                isoDialog = true
+            },
         )
         if (state.windowsIsoCandidatesError != null && candidates.isEmpty()) {
             Text(
@@ -1397,7 +1401,9 @@ private fun VentoyPersistenceCard(
             onDismissRequest = { isoDialog = false },
             title = { Text(stringResource(R.string.ventoy_persistence_iso)) },
             text = {
-                if (candidates.isEmpty()) {
+                if (state.windowsIsoCandidates == null) {
+                    Text(stringResource(R.string.ventoy_persistence_iso_loading))
+                } else if (candidates.isEmpty()) {
                     Text(stringResource(R.string.ventoy_persistence_iso_empty))
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
@@ -1406,18 +1412,15 @@ private fun VentoyPersistenceCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .selectable(
-                                        selected = candidate.path == isoPath,
+                                        selected = candidate.path == isoDraft,
                                         role = Role.RadioButton,
-                                        onClick = {
-                                            isoPath = candidate.path
-                                            datPath = persistenceDatPath(candidate.path)
-                                        },
+                                        onClick = { isoDraft = candidate.path },
                                     )
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 RadioButton(
-                                    selected = candidate.path == isoPath,
+                                    selected = candidate.path == isoDraft,
                                     onClick = null,
                                 )
                                 Column(modifier = Modifier.padding(start = 8.dp)) {
@@ -1437,7 +1440,15 @@ private fun VentoyPersistenceCard(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { isoDialog = false }) {
+                TextButton(
+                    onClick = {
+                        // Draft selection: Cancel must leave the current ISO untouched.
+                        isoPath = isoDraft
+                        datPath = persistenceDatPath(isoDraft)
+                        isoDialog = false
+                    },
+                    enabled = isoDraft.isNotBlank(),
+                ) {
                     Text(stringResource(R.string.action_confirm))
                 }
             },

@@ -60,10 +60,10 @@ data class RangeProbeAttachment(
 /**
  * Light, deterministic sampling of a planned raw range before confirmation.
  *
- * Samples at most [maxSamples] distinct sectors spread over the range (first and last
- * always included), reads exactly one sector per sample and only checks for non-zero
- * bytes. It never reads the whole range, never returns content and never guesses a
- * filesystem or image name from the bytes.
+ * Samples at most [maxSamples] base sectors spread over the range (first and last
+ * always included) and reads up to [SAMPLE_RUN_SECTORS] consecutive sectors from each
+ * base, checking only for non-zero bytes. It never reads the whole range, never returns
+ * content and never guesses a filesystem or image name from the bytes.
  */
 object RangeProbe {
     const val MAX_SAMPLES = 32
