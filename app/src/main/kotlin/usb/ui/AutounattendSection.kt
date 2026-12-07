@@ -35,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ModalBottomSheet
@@ -288,11 +289,24 @@ internal fun AutounattendSection(
                 if (template != null) {
                     EmptyHint(stringResource(R.string.unattend_missing))
                 }
-            is AutounattendState.Unreadable -> Text(
-                text = stringResource(unreadableText(file.problem)),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
+            is AutounattendState.Unreadable -> {
+                Text(
+                    text = stringResource(unreadableText(file.problem)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                // Never auto-retried: a broken file would reload forever. One explicit
+                // attempt per tap, and only while the read is idle.
+                if (template != null) {
+                    TextButton(
+                        onClick = { onIntent(UiIntent.LoadAutounattend(template)) },
+                        enabled = state.actionsEnabled && !state.autounattendLoadInFlight,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_retry))
+                    }
+                }
+            }
             is AutounattendState.Parsed -> {
                 val doc = file.document
                 if (doc.destructiveMarkers.isNotEmpty()) {
@@ -783,6 +797,7 @@ internal fun GlobalSettingsCard(
         val customPath = !source.isDefaultPath()
         val settings = state.ventoyGlobalSettings
         val pending = state.pendingVentoyControls
+        val sourceLoading = state.ventoySettingsSourceLoading
         val importedFileReady =
             customPath &&
                 (settings is VentoyGlobalSettings.Present || settings is VentoyGlobalSettings.Empty)
@@ -796,14 +811,31 @@ internal fun GlobalSettingsCard(
             } else {
                 null
             },
-            resetEnabled = state.actionsEnabled,
+            resetEnabled = state.actionsEnabled && !sourceLoading,
             // The picker also offers a phone document, which is read via SAF and needs no
             // stick; only USB writes need the attachment. A present but Busy stick keeps
             // the reducer guard and the icon disabled.
             onPick = { sourceMenuOpen = true },
-            pickEnabled = state.actionsEnabled || settingsGone,
+            pickEnabled = (state.actionsEnabled && !sourceLoading) || settingsGone,
             pickLabel = stringResource(R.string.ventoy_pick_settings_file_cd),
         )
+        if (sourceLoading) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                )
+                Text(
+                    text = stringResource(R.string.settings_source_status_reading),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         if (source is VentoySettingsSource.Document) {
             Text(
                 text = stringResource(R.string.settings_source_phone_note),
@@ -858,7 +890,7 @@ internal fun GlobalSettingsCard(
                     if (!settingsGone) {
                         TextButton(
                             onClick = { onIntent(UiIntent.LoadVentoyGlobalSettings) },
-                            enabled = state.actionsEnabled,
+                            enabled = state.actionsEnabled && !sourceLoading,
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text(
@@ -883,7 +915,7 @@ internal fun GlobalSettingsCard(
                     editorBaseline = state.pendingVentoyControls
                     editorOpen = true
                 },
-                enabled = state.actionsEnabled && settings != null,
+                enabled = state.actionsEnabled && settings != null && !sourceLoading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp),
@@ -920,7 +952,7 @@ internal fun GlobalSettingsCard(
         if (applyReviewOpen) {
             VentoyApplyDialog(
                 pending = pending,
-                enabled = state.actionsEnabled,
+                enabled = state.actionsEnabled && !sourceLoading,
                 onDismiss = { applyReviewOpen = false },
                 onWrite = {
                     applyReviewOpen = false

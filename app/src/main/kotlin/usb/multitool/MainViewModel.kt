@@ -1263,6 +1263,7 @@ class MainViewModel(
                 }
             }
             UiEffect.RunSelfTest -> runSelfTest()
+            UiEffect.RecheckVentoyInstalledRelease -> refreshPartitions()
         }
     }
     fun onSafImagePicked(uri: Uri) {

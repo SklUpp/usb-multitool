@@ -628,6 +628,9 @@ sealed class UiIntent {
         val error: String? = null,
     ) : UiIntent()
 
+    /** Re-run the read-only probe after [AppUiState.installedVentoyReadError]; never writes the stick. */
+    data object RecheckVentoyInstalledRelease : UiIntent()
+
     data class RequestBindAutounattend(
         val xmlName: String,
         val imagePaths: List<String>,
@@ -1175,6 +1178,9 @@ sealed interface UiEffect {
         /** File to read; the host does not fall back to the default path. */
         val source: VentoySettingsSource = VentoySettingsSource.Default,
     ) : UiEffect
+
+    /** Read-only probe that republishes the installed VENTOY_VERSION fact. */
+    data object RecheckVentoyInstalledRelease : UiEffect
 
     /** Read one directory level; [path] is normalized before it reaches the host. */
     data class LoadVentoyFolders(val requestToken: Long, val path: String = "/") : UiEffect

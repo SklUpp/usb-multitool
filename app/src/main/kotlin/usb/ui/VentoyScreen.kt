@@ -87,6 +87,12 @@ fun VentoyScreen(
 ) {
     // Absent/Disconnected hides device-gated actions; Busy keeps them with enabled guards.
     val usbGone = isUsbDetached(state.presence)
+    // Permission is not granted and an ejecting/just-ejected stick has no volume either.
+    // Only Busy keeps the cards reachable; these states get the same closed empty state.
+    val usbUnavailable = usbGone ||
+        state.presence == DevicePresence.PermissionRequired ||
+        state.ejectInFlight ||
+        state.ejected
     val releaseActionEnabled = state.actionsEnabled && state.ventoyInstallAvailable &&
         !state.ventoyDownloadInFlight &&
         (state.downloadedVentoyRelease != null || state.bundledVentoyRelease != null)
@@ -221,16 +227,16 @@ fun VentoyScreen(
                     state = state,
                     onIntent = onIntent,
                     releaseActionEnabled = releaseActionEnabled,
-                    showDeviceActions = !usbGone,
+                    showDeviceActions = !usbUnavailable,
                 )
                 // The centered empty state already names the missing device; only Busy
-                // and PermissionRequired still need the per-card hint. A confirmation
-                // already owns the screen, so it gets no duplicate availability hint.
+                // still needs the per-card hint. A confirmation already owns the screen,
+                // so it gets no duplicate availability hint.
                 when {
                     state.deviceBusy -> EmptyHint(
                         UiMessage.Key(UiMessageKey.WaitForOperation).localized(),
                     )
-                    !state.actionsEnabled && !usbGone && state.pendingConfirmation == null ->
+                    !state.actionsEnabled && !usbUnavailable && state.pendingConfirmation == null ->
                         EmptyHint(UiReducer.presenceMessage(state.presence).localized())
                 }
                 if (!state.ventoyInstallAvailable) {
@@ -280,7 +286,7 @@ fun VentoyScreen(
                 onPickWindowsFile = onPickWindowsFile,
             )
         }
-        if (usbGone) {
+        if (usbUnavailable) {
             // Opaque and scrollable on its own: large text never clips, and no card beneath
             // can be revealed, focused, or scrolled into.
             Surface(
@@ -392,6 +398,21 @@ private fun VentoyVersionRow(
                 overflow = TextOverflow.StartEllipsis,
                 softWrap = false,
             )
+        }
+        if (state.installedVentoyReadError != null) {
+            // Re-runs the read-only probe; the host posts a fresh installed-release fact.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(
+                    onClick = { onIntent(UiIntent.RecheckVentoyInstalledRelease) },
+                    enabled = state.actionsEnabled,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.settings_retry))
+                }
+            }
         }
         Row(
             modifier = Modifier
@@ -1186,17 +1207,22 @@ private fun VentoyPersistenceCard(
             onValueChange = { isoPath = it },
             label = { Text(stringResource(R.string.ventoy_persistence_iso)) },
             singleLine = true,
+            enabled = state.actionsEnabled,
             modifier = Modifier.fillMaxWidth(),
         )
         if (candidates.isNotEmpty()) {
             Box {
-                TextButton(onClick = { isoMenu = true }) {
+                TextButton(
+                    onClick = { isoMenu = true },
+                    enabled = state.actionsEnabled,
+                ) {
                     Text(isoPath.substringAfterLast('/'))
                 }
                 DropdownMenu(expanded = isoMenu, onDismissRequest = { isoMenu = false }) {
                     candidates.forEach { candidate ->
                         DropdownMenuItem(
                             text = { Text(candidate.name) },
+                            enabled = state.actionsEnabled,
                             onClick = {
                                 isoPath = candidate.path
                                 isoMenu = false
@@ -1204,6 +1230,19 @@ private fun VentoyPersistenceCard(
                         )
                     }
                 }
+            }
+        } else if (state.windowsIsoCandidatesError != null) {
+            // No dropdown without rows; the listing itself failed and can be retried.
+            Text(
+                text = stringResource(R.string.raw_stick_incomplete),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            TextButton(
+                onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
+                enabled = state.actionsEnabled,
+            ) {
+                Text(stringResource(R.string.settings_retry))
             }
         }
         Row(
@@ -1236,16 +1275,21 @@ private fun VentoyPersistenceCard(
             onValueChange = { datPath = it },
             label = { Text(stringResource(R.string.ventoy_persistence_dat)) },
             singleLine = true,
+            enabled = state.actionsEnabled,
             modifier = Modifier.fillMaxWidth(),
         )
         Box {
-            Button(onClick = { presetMenu = true }) {
+            Button(
+                onClick = { presetMenu = true },
+                enabled = state.actionsEnabled,
+            ) {
                 Text(persistencePresetLabel(preset))
             }
             DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
                 PersistencePresetUi.entries.forEach { option ->
                     DropdownMenuItem(
                         text = { Text(persistencePresetLabel(option)) },
+                        enabled = state.actionsEnabled,
                         onClick = {
                             preset = option
                             presetMenu = false
@@ -1259,6 +1303,7 @@ private fun VentoyPersistenceCard(
             onValueChange = { label = it },
             label = { Text(stringResource(R.string.ventoy_persistence_label)) },
             singleLine = true,
+            enabled = state.actionsEnabled,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
@@ -1266,6 +1311,7 @@ private fun VentoyPersistenceCard(
             onValueChange = { value -> sizeText = value.filter(Char::isDigit) },
             label = { Text(stringResource(R.string.ventoy_persistence_size)) },
             singleLine = true,
+            enabled = state.actionsEnabled,
             modifier = Modifier.fillMaxWidth(),
         )
         if (preset.needsPersistenceConf) {
@@ -1274,12 +1320,17 @@ private fun VentoyPersistenceCard(
                     .fillMaxWidth()
                     .toggleable(
                         value = createConf,
+                        enabled = state.actionsEnabled,
                         role = Role.Checkbox,
                         onValueChange = { createConf = it },
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(checked = createConf, onCheckedChange = null)
+                Checkbox(
+                    checked = createConf,
+                    onCheckedChange = null,
+                    enabled = state.actionsEnabled,
+                )
                 Text(
                     text = stringResource(R.string.ventoy_persistence_conf),
                     style = MaterialTheme.typography.bodySmall,
