@@ -477,12 +477,13 @@ class MainActivityPickerRecoveryTest {
             // deterministically before starting any GPT pick.
             File(app.filesDir, VentoyReleaseStore.DIR).mkdirs()
             val vm = MainViewModel(app)
-            val deadlineInit = System.currentTimeMillis() + 5_000L
+            // Generous budget: a loaded CI runner can take seconds to run init's IO read.
+            val deadlineInit = System.currentTimeMillis() + 30_000L
             while (vm.state.ventoyStoreState != VentoyReleaseStoreState.Corrupt &&
                 System.currentTimeMillis() < deadlineInit
             ) {
                 ShadowLooper.idleMainLooper()
-                Thread.yield()
+                Thread.sleep(5L)
             }
             assertEquals(VentoyReleaseStoreState.Corrupt, vm.state.ventoyStoreState)
 
