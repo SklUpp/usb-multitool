@@ -142,7 +142,7 @@ internal fun AutounattendSection(
     val template = state.windowsTemplatePath
     val document = (state.autounattendState as? AutounattendState.Parsed)?.document
     // Detached stick hides USB-gated rows below; help + live import status/cancel stay.
-    val xmlGone = state.presence == DevicePresence.Absent || state.presence == DevicePresence.Disconnected
+    val xmlGone = isUsbDetached(state.presence)
     // Shared by the path row and GenerateDialog so display cannot disagree with the write target.
     val prospectiveXmlPath =
         state.windowsSelectedImages.firstOrNull()?.let {
@@ -732,7 +732,7 @@ internal fun GlobalSettingsCard(
     onPickVentoySettingsFile: () -> Unit,
 ) {
     // Detached stick hides USB-gated rows; help stays mounted.
-    val settingsGone = state.presence == DevicePresence.Absent || state.presence == DevicePresence.Disconnected
+    val settingsGone = isUsbDetached(state.presence)
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var editorOpen by remember { mutableStateOf(false) }
     var editorBaseline by remember { mutableStateOf<List<VentoyControlSetting>?>(null) }

@@ -59,6 +59,7 @@ import usb.ui.AppUiState
 import usb.ui.BackupFolderAction
 import usb.ui.PendingBackupFolderAction
 import usb.ui.DevicePresence
+import usb.ui.isUsbDetached
 import usb.ui.FileEntry
 import usb.ui.OperationFailure
 import usb.ui.OperationProgress
@@ -785,7 +786,7 @@ class MainViewModel(
         val preserveNoDeviceOperation =
             intent is UiIntent.DeviceChanged &&
                 intent.device == null &&
-                (intent.presence == DevicePresence.Absent || intent.presence == DevicePresence.Disconnected) &&
+                isUsbDetached(intent.presence) &&
                 state.operation?.let { operationGenerations[it.token] == attachGeneration } == true
         val result = UiReducer.reduce(state, intent)
         var adjustedResult =

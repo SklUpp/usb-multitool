@@ -1485,10 +1485,7 @@ object UiReducer {
                 else -> null
             }
             // Ventoy/XML is scoped to the current attachment.
-            val keepVentoy =
-                sameStick &&
-                    intent.presence != DevicePresence.Disconnected &&
-                    intent.presence != DevicePresence.Absent
+            val keepVentoy = sameStick && !isUsbDetached(intent.presence)
             // Pick sessions/results live only while that exact stick is attached.
             val keepFilesPick = keepVentoy
             // The EFI write override belongs to one physical attachment: a partition
@@ -1527,8 +1524,7 @@ object UiReducer {
                 sameStick &&
                     state.selectedPartitionId != null &&
                     selected == state.selectedPartitionId &&
-                    intent.presence != DevicePresence.Disconnected &&
-                    intent.presence != DevicePresence.Absent
+                    !isUsbDetached(intent.presence)
             val path = if (keepPath) state.currentPath else "/"
             val reloadFiles =
                 intent.presence == DevicePresence.Ready && selected != null

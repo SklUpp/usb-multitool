@@ -97,6 +97,10 @@ internal fun rememberReducedMotion(context: Context): Boolean {
 internal fun usbContentAvailable(presence: DevicePresence): Boolean =
     presence == DevicePresence.Ready || presence == DevicePresence.Busy
 
+/** No stick to act on: absent or physically detached (unlike Busy/PermissionRequired). */
+internal fun isUsbDetached(presence: DevicePresence): Boolean =
+    presence == DevicePresence.Absent || presence == DevicePresence.Disconnected
+
 /**
  * Which tab may render its content. An open Files pick session stays mounted even when the
  * stick disappears: the reducer still owns exit/cancel, and hiding it would strand the

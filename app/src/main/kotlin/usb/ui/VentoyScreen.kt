@@ -45,15 +45,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -89,7 +86,7 @@ fun VentoyScreen(
     onRequestUsbPermission: () -> Unit = {},
 ) {
     // Absent/Disconnected hides device-gated actions; Busy keeps them with enabled guards.
-    val usbGone = state.presence == DevicePresence.Absent || state.presence == DevicePresence.Disconnected
+    val usbGone = isUsbDetached(state.presence)
     val releaseActionEnabled = state.actionsEnabled && state.ventoyInstallAvailable &&
         !state.ventoyDownloadInFlight &&
         (state.downloadedVentoyRelease != null || state.bundledVentoyRelease != null)
@@ -195,29 +192,11 @@ fun VentoyScreen(
 
 
     val scrollState = rememberScrollState()
-    // A detach inserts the empty state above the cards, so a remembered offset would leave
-    // the message off-screen. Only the presence change rewinds; later user scrolls and open
-    // dialogs/editors are untouched.
-    LaunchedEffect(usbGone) {
-        if (usbGone) scrollState.scrollTo(0)
-    }
 
-    val density = LocalDensity.current
-    var viewportHeightPx by remember { mutableIntStateOf(0) }
-    val viewportHeight = if (viewportHeightPx == 0) {
-        280.dp
-    } else {
-        with(density) { viewportHeightPx.toDp() }
-    }
-
-    // One scroll container: a large font scale never clips the empty state, and every
-    // card stays reachable by scrolling. All cards stay mounted below the empty state,
-    // so an open editor or dialog keeps its composition and unsaved drafts.
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .onSizeChanged { viewportHeightPx = it.height },
-    ) {
+    // All cards stay mounted so an open editor keeps its draft. While the stick is gone an
+    // opaque overlay covers them and owns input, so neither the cards nor their scroll is
+    // reachable behind the empty state.
+    Box(modifier = modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -225,24 +204,6 @@ fun VentoyScreen(
             .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (usbGone) {
-            // Full-viewport centering without deferred measurement: the outer box reports
-            // its height once laid out, and the empty state fills that height inside the
-            // scrolling column.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = viewportHeight),
-                contentAlignment = Alignment.Center,
-            ) {
-                    UsbEmptyState(
-                        presence = state.presence,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        onRequestPermission = onRequestUsbPermission,
-                        onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
-                    )
-                }
-            }
             SectionCard(
                 title = stringResource(R.string.ventoy_section_title),
                 titleColor = MaterialTheme.colorScheme.onSurface,
@@ -318,6 +279,28 @@ fun VentoyScreen(
                 onPickVentoySettingsFile = onPickVentoySettingsFile,
                 onPickWindowsFile = onPickWindowsFile,
             )
+        }
+        if (usbGone) {
+            // Opaque and scrollable on its own: large text never clips, and no card beneath
+            // can be revealed, focused, or scrolled into.
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    UsbEmptyState(
+                        presence = state.presence,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        onRequestPermission = onRequestUsbPermission,
+                        onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
+                    )
+                }
+            }
         }
     }
 }
@@ -722,8 +705,7 @@ private fun WindowsImageBlock(
     val chooseDescription = stringResource(R.string.ventoy_pick_windows_image_cd)
     // Detached stick keeps the row and its empty state, only the pick action is disabled:
     // the image is written to the stick, so no source can be chosen without one.
-    val canPickImage = state.actionsEnabled && state.presence != DevicePresence.Absent &&
-        state.presence != DevicePresence.Disconnected
+    val canPickImage = state.actionsEnabled && !isUsbDetached(state.presence)
 
     Column(
         modifier = Modifier.fillMaxWidth(),

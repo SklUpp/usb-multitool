@@ -266,10 +266,7 @@ internal object VentoyTransitions {
         // attachment must not discard it: the phone picker stays usable with no USB drive.
         // A stick that is present but Busy/PermissionRequired/unconfirmed still refuses,
         // exactly as before, so a pick cannot race an operation on that attachment.
-        val stickAttached =
-            state.device != null &&
-                state.presence != DevicePresence.Absent &&
-                state.presence != DevicePresence.Disconnected
+        val stickAttached = state.device != null && !isUsbDetached(state.presence)
         return when {
             intent.uri.isBlank() ->
                 ReduceResult(
