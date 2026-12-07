@@ -779,7 +779,15 @@ class MainViewModel(
                 val previous = state.stagedRawImagePath
                 if (previous != null && previous != intent.path) deleteOwnedOrReport(previous)
             }
-            is UiIntent.SetImage -> if (intent.uri != null && state.actionsEnabled) deleteOwnedOrReport(state.stagedRawImagePath)
+            is UiIntent.SetImage -> if (intent.uri != null &&
+                !state.isRunning &&
+                state.operation?.state != OperationState.Queued &&
+                state.pendingConfirmation == null
+            ) {
+                // Same lock as the reducer: whenever a new pick replaces the source it also
+                // clears the staged copy, so the file must not be orphaned on a detached stick.
+                deleteOwnedOrReport(state.stagedRawImagePath)
+            }
             else -> Unit
         }
         if (stagingMutationFailed) return

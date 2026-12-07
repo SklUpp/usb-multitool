@@ -79,9 +79,11 @@ object UiStateHostCheck {
             )
         require(ready.actionsEnabled)
 
+        // A result only lands while its listing is in flight; Loaded states ignore it.
+        val listing = ready.copy(filesListingState = FilesListingState.Loading)
         val listFailed =
             UiReducer.reduce(
-                ready,
+                listing,
                 UiIntent.FilesListFailed(
                     path = "/",
                     failure = OperationFailure.SafIo,
@@ -693,8 +695,9 @@ object UiStateHostCheck {
                 stagedRawImageLabel = "img.bin",
             )
             val absentSet = UiReducer.reduce(absent, UiIntent.SetImage("content://new.iso"))
-            require(absentSet.state.stagedRawImagePath == "/data/staging/raw-1-img.bin")
-            require(absentSet.state.imageUri == null)
+            // A pick outside a live operation replaces the source; the staged copy is dropped.
+            require(absentSet.state.stagedRawImagePath == null)
+            require(absentSet.state.imageUri == "content://new.iso")
             val cleared = UiReducer.reduce(absent, UiIntent.ClearStagedRawImage(deleteFile = true))
             require(cleared.state.stagedRawImagePath == null)
             require(cleared.state.stagedRawImageLabel == null)

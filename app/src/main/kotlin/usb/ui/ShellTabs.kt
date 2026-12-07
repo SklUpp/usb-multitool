@@ -89,12 +89,6 @@ internal fun rememberReducedMotion(context: Context): Boolean {
     return reduced
 }
 
-internal fun usbContentAvailable(presence: DevicePresence): Boolean =
-    presence == DevicePresence.Ready || presence == DevicePresence.Busy
-
-/** No stick to act on: absent or physically detached (unlike Busy/PermissionRequired). */
-internal fun isUsbDetached(presence: DevicePresence): Boolean =
-    presence == DevicePresence.Absent || presence == DevicePresence.Disconnected
 
 /**
  * Which tab may render its content. An open Files pick session stays mounted even when the

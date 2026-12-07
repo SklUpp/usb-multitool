@@ -10,12 +10,29 @@ trap cleanup EXIT
 STDLIB="/data/data/com.termux/files/usr/opt/kotlin/lib/kotlin-stdlib.jar"
 JDK7="/data/data/com.termux/files/usr/opt/kotlin/lib/kotlin-stdlib-jdk7.jar"
 JDK8="/data/data/com.termux/files/usr/opt/kotlin/lib/kotlin-stdlib-jdk8.jar"
-CP="$STDLIB:$JDK7:$JDK8"
+COROUTINES="/data/data/com.termux/files/usr/opt/kotlin/lib/kotlinx-coroutines-core-jvm.jar"
+CP="$STDLIB:$JDK7:$JDK8:$COROUTINES"
+
 
 # FilesystemSpace/FilesystemUsage come from the measurement backend; include them only once
 # that file exists, so this check keeps compiling while the backend lands separately.
 set -- \
   "$ROOT/app/src/main/kotlin/usb/FormatBytes.kt" \
+  "$ROOT/app/src/main/kotlin/usb/service/OperationToken.kt" \
+  "$ROOT/app/src/main/kotlin/usb/device/DiskException.kt" \
+  "$ROOT/app/src/main/kotlin/usb/operation/OperationFailureMarkers.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ui/OperationFailure.kt" \
+  "$ROOT/app/src/main/kotlin/usb/operation/DiskOperation.kt" \
+  "$ROOT/app/src/main/kotlin/usb/files/FilesOperationPolicy.kt" \
+  "$ROOT/app/src/main/kotlin/usb/files/transfer/TransferContracts.kt" \
+  "$ROOT/app/src/main/kotlin/usb/fs/BlockDeviceFatCallback.kt" \
+  "$ROOT/app/src/main/kotlin/usb/device/SmartTelemetry.kt" \
+  "$ROOT/app/src/main/kotlin/usb/partition/TableInitializer.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ventoy/XmlText.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ui/DevicePresencePolicy.kt" \
+  "$ROOT/app/src/main/kotlin/usb/diagnostics/DestructiveConfirmation.kt" \
+  "$ROOT/app/src/main/kotlin/usb/partition/GptBackup.kt" \
+  "$ROOT/app/src/main/kotlin/usb/device/ScsiCommand.kt" \
   "$ROOT/app/src/main/kotlin/usb/diagnostics/ScanReport.kt" \
   "$ROOT/app/src/main/kotlin/usb/diagnostics/RescueMap.kt" \
   "$ROOT/app/src/main/kotlin/usb/diagnostics/BackupArchive.kt" \
@@ -73,6 +90,19 @@ do
   }
   set -- "$@" "$src"
 done
+# ui/OperationFailure names OS and native-adjacent exception types; these stand-ins keep
+# the host check off Android/native code paths (see scripts/host-stubs).
+for stub in \
+  "$ROOT/scripts/host-stubs/FilesExceptions.kt" \
+  "$ROOT/scripts/host-stubs/ImageExceptions.kt" \
+  "$ROOT/scripts/host-stubs/MultitoolExceptions.kt" \
+  "$ROOT/scripts/host-stubs/VentoyExceptions.kt" \
+  "$ROOT/scripts/host-stubs/RestorePathStub.kt" \
+  "$ROOT/scripts/host-stubs/VentoyAssetsStub.kt"
+do
+  set -- "$@" "$stub"
+done
+
 kotlinc -cp "$CP" -d "$OUT" "$@"
 
 kotlin -cp "$OUT:$CP" usb.ui.UiStateHostCheck

@@ -1,20 +1,10 @@
 package usb.diagnostics
 
-import usb.device.UsbDisk
-
 /** User-confirmed disk identity and capacity for destructive mutations. */
 data class DestructiveConfirmation(
     val identity: String,
     val capacityBytes: ULong,
 ) {
-    /**
-     * Throws [ConfirmationMismatchException] before any sector write when the
-     * live disk does not match the identity/capacity the user confirmed.
-     */
-    fun requireMatch(identity: String, disk: UsbDisk) {
-        requireMatch(identity, disk.geometry.capacityBytes)
-    }
-
     fun requireMatch(identity: String, liveCapacityBytes: ULong) {
         if (this.identity != identity || capacityBytes != liveCapacityBytes) {
             throw ConfirmationMismatchException(
