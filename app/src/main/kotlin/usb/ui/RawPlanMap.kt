@@ -264,7 +264,10 @@ private fun RawUnifiedMap(
     val maxStart = if (sectorCount == null || sectorCount >= disk) 0UL else disk - sectorCount
     if (disk == 0UL) return
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val minPx = with(density) { 48.dp.toPx() }
+        // Sub-pixel blocks stay sub-pixel: a 48 dp floor per segment turned alignment gaps
+        // and small table areas into wide bands before and after the real partitions and
+        // forced the map to pan on open.
+        val minPx = with(density) { 2.dp.toPx() }
         val availablePx = with(density) { maxWidth.toPx() }
         val gapPx = with(density) { 4.dp.toPx() }
         val widthsPx = segments.map { segment ->
@@ -428,7 +431,11 @@ private fun RawUnifiedMap(
                             drawRect(rangeColor.copy(alpha = 0.38f), Offset(rx, 0f), Size(rw, size.height))
                             drawRect(rangeColor, Offset(rx, 0f), Size(rw, size.height), style = Stroke(3.dp.toPx()))
                         }
-                        drawRect(rangeColor, Offset(rx - 3.dp.toPx(), 0f), Size(6.dp.toPx(), size.height))
+                        // Keep the start marker fully inside the content: at LBA 0 or the
+                        // disk end it used to be drawn half outside and looked like overflow.
+                        val markerHalf = 3.dp.toPx()
+                        val markerX = rx.coerceIn(markerHalf, (size.width - markerHalf).coerceAtLeast(markerHalf))
+                        drawRect(rangeColor, Offset(markerX - markerHalf, 0f), Size(markerHalf * 2f, size.height))
                         geometry.snapPoints.forEach { point ->
                             val x = xForLba(point)
                             drawLine(snapTickColor, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())

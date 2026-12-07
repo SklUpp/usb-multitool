@@ -2434,11 +2434,20 @@ private fun PartitionSelectStrip(
     ) {
         // Keep tiny partitions selectable without hiding larger proportions. When the
         // minimum widths no longer fit, the strip scrolls instead of collapsing to pixels.
-        val strip = remember(segments, maxWidth) {
+        val strip = remember(segments, maxWidth, canCreateFree) {
             val minimumSegmentWidth = 18.dp
             val rawWidths = segments.map { segment ->
-                (maxWidth * (segmentSpan(segment).toDouble() / diskSectorCount.toDouble()).toFloat())
-                    .coerceAtLeast(minimumSegmentWidth)
+                val proportional =
+                    maxWidth * (segmentSpan(segment).toDouble() / diskSectorCount.toDouble()).toFloat()
+                // Only interactive blocks get a tap-sized floor. Inflating alignment gaps and
+                // free slivers made fake bands appear around the real disk and pushed the
+                // first partition past the left edge.
+                when {
+                    segment.partition != null -> proportional.coerceAtLeast(minimumSegmentWidth)
+                    segment.free != null && canCreateFree(segment.free) ->
+                        proportional.coerceAtLeast(minimumSegmentWidth)
+                    else -> proportional
+                }
             }
             val rawTotal = rawWidths.fold(0.dp) { total, width -> total + width }
             val widths = if (rawTotal < maxWidth && rawTotal > 0.dp) {
@@ -2464,6 +2473,11 @@ private fun PartitionSelectStrip(
             maxWidth,
             stripScroll.maxValue,
         ) {
+            // Widths can shrink when partitions change; a stale scroll offset would then
+            // draw the strip shifted past the left edge.
+            if (stripScroll.value > stripScroll.maxValue) {
+                stripScroll.scrollTo(stripScroll.maxValue)
+            }
             val selectedId = state.selectedPartitionId ?: return@LaunchedEffect
             if (contentWidth <= maxWidth) return@LaunchedEffect
             val index = segments.indexOfFirst { it.partition?.id == selectedId }
