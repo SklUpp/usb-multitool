@@ -36,7 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -454,61 +453,29 @@ fun FilesScreen(
     }
 
     if (showNewFolderDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                showNewFolderDialog = false
-                newFolderName = ""
-                newFolderPath = null
-                newFolderBinding = null
-            },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            iconContentColor = MaterialTheme.colorScheme.primary,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            tonalElevation = 6.dp,
-            title = { Text(stringResource(R.string.files_create_folder)) },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).imePadding(),
-                ) {
-                    OutlinedTextField(
-                        value = newFolderName,
-                        onValueChange = { newFolderName = it },
-                        label = { Text(stringResource(R.string.files_folder_name)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+        val dismissNewFolder = {
+            showNewFolderDialog = false
+            newFolderName = ""
+            newFolderPath = null
+            newFolderBinding = null
+        }
+        TextInputDialog(
+            title = stringResource(R.string.files_create_folder),
+            label = stringResource(R.string.files_folder_name),
+            value = newFolderName,
+            onValueChange = { newFolderName = it },
+            confirmEnabled = newFolderName.isNotBlank(),
+            confirmLabel = stringResource(R.string.action_create),
+            onConfirm = {
+                val name = newFolderName
+                val targetPath = newFolderPath
+                val binding = newFolderBinding
+                if (name.isNotEmpty() && targetPath != null && binding != null) {
+                    onIntent(UiIntent.CreateFolder(name, targetPath, binding))
                 }
+                dismissNewFolder()
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val name = newFolderName
-                        val targetPath = newFolderPath
-                        val binding = newFolderBinding
-                        if (name.isNotEmpty() && targetPath != null && binding != null) {
-                            onIntent(UiIntent.CreateFolder(name, targetPath, binding))
-                        }
-                        showNewFolderDialog = false
-                        newFolderName = ""
-                        newFolderPath = null
-                        newFolderBinding = null
-                    },
-                    enabled = newFolderName.isNotBlank(),
-                ) { Text(stringResource(R.string.action_create)) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showNewFolderDialog = false
-                        newFolderName = ""
-                        newFolderPath = null
-                        newFolderBinding = null
-                    },
-                ) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            onDismiss = dismissNewFolder,
         )
     }
 
@@ -523,42 +490,18 @@ fun FilesScreen(
     }
     liveRenameTarget?.let { target ->
         val binding = renameBinding
-        AlertDialog(
-            onDismissRequest = { renameTarget = null; renameBinding = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            iconContentColor = MaterialTheme.colorScheme.primary,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            tonalElevation = 6.dp,
-            title = { Text(stringResource(R.string.files_rename_title)) },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).imePadding(),
-                ) {
-                    OutlinedTextField(
-                        value = renameName,
-                        onValueChange = { renameName = it },
-                        label = { Text(stringResource(R.string.files_new_name)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+        TextInputDialog(
+            title = stringResource(R.string.files_rename_title),
+            label = stringResource(R.string.files_new_name),
+            value = renameName,
+            onValueChange = { renameName = it },
+            confirmEnabled = binding != null && renameName.isNotEmpty(),
+            onConfirm = {
+                if (binding != null) onIntent(UiIntent.RenameEntry(target.name, renameName, binding))
+                renameTarget = null
+                renameBinding = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (binding != null) onIntent(UiIntent.RenameEntry(target.name, renameName, binding))
-                        renameTarget = null
-                        renameBinding = null
-                    },
-                    enabled = binding != null && renameName.isNotEmpty(),
-                ) { Text(stringResource(R.string.action_confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null; renameBinding = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            onDismiss = { renameTarget = null; renameBinding = null },
         )
     }
 
@@ -572,12 +515,9 @@ fun FilesScreen(
             count == 1 -> stringResource(R.string.files_delete_confirm, singleName)
             else -> pluralStringResource(R.plurals.files_delete_files_confirm, count, count)
         }
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { pendingDeleteSelection = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             iconContentColor = MaterialTheme.colorScheme.error,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             tonalElevation = 6.dp,
             title = { Text(stringResource(R.string.action_delete)) },
             text = { Text(confirmText, modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) },
@@ -599,14 +539,11 @@ fun FilesScreen(
 
     state.pendingFilesBatchConflict?.let { conflict ->
         val replaceEnabled = !conflict.isDirectory
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = {
                 onIntent(UiIntent.ResolveFilesBatchConflict(FilesConflictDecision.Cancel))
             },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             iconContentColor = MaterialTheme.colorScheme.primary,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             tonalElevation = 6.dp,
             title = { Text(stringResource(R.string.import_overwrite_title)) },
             text = {

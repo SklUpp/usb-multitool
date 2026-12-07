@@ -1357,12 +1357,8 @@ private fun GlobalSettingsEditorDialog(
         }
     }
     if (discardConfirm) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { discardConfirm = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            shape = MaterialTheme.shapes.extraLarge,
             title = { Text(stringResource(R.string.editor_discard_title)) },
             text = { Text(stringResource(R.string.editor_discard_body)) },
             confirmButton = {
@@ -1586,12 +1582,8 @@ private fun AutounattendRawEditorDialog(
     }
 }
     if (discardConfirm) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { discardConfirm = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            shape = MaterialTheme.shapes.extraLarge,
             title = { Text(stringResource(R.string.editor_discard_title)) },
             text = { Text(stringResource(R.string.editor_discard_body)) },
             confirmButton = {

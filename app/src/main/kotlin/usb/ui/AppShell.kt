@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
@@ -39,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -56,6 +58,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.SnackbarHost
@@ -610,12 +613,8 @@ fun AppShell(
 
         state.linkOverwriteCandidate
             ?.let { candidate ->
-                AlertDialog(
+                AppAlertDialog(
                     onDismissRequest = { onIntent(UiIntent.DismissLinkOverwrite) },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    shape = MaterialTheme.shapes.extraLarge,
                     title = { Text(stringResource(R.string.status_overwrite_title)) },
                     text = {
                         Text(stringResource(R.string.status_link_exists, candidate.substringAfterLast('/')))
@@ -675,12 +674,8 @@ fun AppShell(
                     wipeSecondsLeft = (wipeSecondsLeft - 1).coerceAtLeast(0)
                 }
             }
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { onIntent(UiIntent.DismissConfirmation) },
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                shape = MaterialTheme.shapes.extraLarge,
                 title = {
                     Text(
                         text = confirmationTitle(confirmation),
@@ -988,12 +983,8 @@ private fun RunningExitAlertDialog(
 ) {
     val liveOperation = rememberLiveOperation(fallbackOperation, progressFlow)
     val cancelable = liveOperation?.cancelable == true
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = MaterialTheme.shapes.extraLarge,
         title = { Text(stringResource(R.string.operation_in_progress_title)) },
         text = {
             Text(
@@ -1065,12 +1056,8 @@ private fun StatusDialog(
         ?: readback
         ?: op?.resultMessage
         ?: statusLine
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -1163,12 +1150,8 @@ private fun StatusDialog(
         },
     )
     cancelTarget?.let { target ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { cancelTarget = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            shape = MaterialTheme.shapes.extraLarge,
             title = { Text(stringResource(R.string.cancel_operation_title)) },
             text = {
                 Text(
@@ -1195,6 +1178,96 @@ private fun StatusDialog(
             },
         )
     }
+}
+
+/**
+ * One alert-dialog shell for the whole app. Callers supply only the slots and the few
+ * attributes that actually differ; container, text colors, shape and elevation defaults
+ * stay here so dialogs cannot drift apart surface by surface.
+ */
+@Composable
+internal fun AppAlertDialog(
+    onDismissRequest: () -> Unit,
+    title: @Composable () -> Unit,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    tonalElevation: Dp = 0.dp,
+    iconContentColor: Color = AlertDialogDefaults.iconContentColor,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        iconContentColor = iconContentColor,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        tonalElevation = tonalElevation,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = title,
+        text = text,
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+    )
+}
+
+/**
+ * Single-field name prompt shared by the Files and Partitions surfaces. The caller owns
+ * the text, validation and confirm gating; only the dialog chrome and field layout live
+ * here.
+ */
+@Composable
+internal fun TextInputDialog(
+    title: String,
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    confirmEnabled: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    error: Boolean = false,
+    supportingText: String? = null,
+    confirmLabel: String = stringResource(R.string.action_confirm),
+) {
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
+        tonalElevation = 6.dp,
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 240.dp)
+                    .verticalScroll(rememberScrollState())
+                    .imePadding(),
+            ) {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    label = { Text(label) },
+                    singleLine = true,
+                    isError = error,
+                    supportingText = if (supportingText != null) {
+                        { Text(supportingText) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = confirmEnabled) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }
 
 /** One monospace journal row shared by the status dialog and the full log screen. */
@@ -1441,12 +1514,8 @@ private fun LogScreen(
     }
 
     if (confirmCopy) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { confirmCopy = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            shape = MaterialTheme.shapes.extraLarge,
             title = { Text(stringResource(R.string.log_copy_all)) },
             text = {
                 Column(

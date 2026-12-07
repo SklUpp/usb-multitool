@@ -45,7 +45,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -289,14 +288,10 @@ fun PartitionsScreen(
             sliderEnd > sliderStart
         val valid = regionFits && isAligned && fits && extraValid && mibInputsValid
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { createRegion = null },
             modifier = Modifier.imePadding(),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             tonalElevation = 6.dp,
-            shape = MaterialTheme.shapes.extraLarge,
             title = { Text(stringResource(R.string.partitions_create_title)) },
             text = {
                 Column(
@@ -717,46 +712,25 @@ fun PartitionsScreen(
     if (renameTarget != null) {
         val newName = renameText.trim()
         val nameOk = newName.isNotEmpty() && PartitionName.problem(newName) == null
-        AlertDialog(
-            onDismissRequest = { renameTargetId = null; renameBinding = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            tonalElevation = 6.dp,
-            shape = MaterialTheme.shapes.extraLarge,
-            title = { Text(stringResource(R.string.partitions_rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it.take(PartitionName.MAX_UTF16_UNITS * 2) },
-                    label = { Text(stringResource(R.string.partitions_new_name)) },
-                    singleLine = true,
-                    isError = renameText.isNotBlank() && !nameOk,
-                    supportingText = {
-                        Text(stringResource(R.string.partitions_name_support))
-                    },
+        TextInputDialog(
+            title = stringResource(R.string.partitions_rename_title),
+            label = stringResource(R.string.partitions_new_name),
+            value = renameText,
+            onValueChange = { renameText = it.take(PartitionName.MAX_UTF16_UNITS * 2) },
+            confirmEnabled = state.actionsEnabled && nameOk && newName != renameTarget.name,
+            error = renameText.isNotBlank() && !nameOk,
+            supportingText = stringResource(R.string.partitions_name_support),
+            onConfirm = {
+                onIntent(
+                    UiIntent.RequestRenamePartition(
+                        name = newName,
+                        target = renameBinding,
+                    ),
                 )
+                renameTargetId = null
+                renameBinding = null
             },
-            confirmButton = {
-                TextButton(
-                    enabled = state.actionsEnabled && nameOk && newName != renameTarget.name,
-                    onClick = {
-                        onIntent(
-                            UiIntent.RequestRenamePartition(
-                                name = newName,
-                                target = renameBinding,
-                            ),
-                        )
-                        renameTargetId = null
-                        renameBinding = null
-                    },
-                ) { Text(stringResource(R.string.action_confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTargetId = null; renameBinding = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            onDismiss = { renameTargetId = null; renameBinding = null },
         )
     }
 
@@ -773,46 +747,25 @@ fun PartitionsScreen(
         val newLabel = labelText.trim()
         val labelOk = newLabel.isNotEmpty() && newLabel != labelTarget.volumeLabel &&
             VolumeLabel.problem(newLabel, labelFs) == null
-        AlertDialog(
-            onDismissRequest = { labelTargetId = null; labelBinding = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            tonalElevation = 6.dp,
-            shape = MaterialTheme.shapes.extraLarge,
-            title = { Text(stringResource(R.string.partitions_rename_label_title)) },
-            text = {
-                OutlinedTextField(
-                    value = labelText,
-                    onValueChange = { labelText = it.take(VolumeLabel.maxChars(labelFs)) },
-                    label = { Text(stringResource(R.string.partitions_new_label)) },
-                    singleLine = true,
-                    isError = labelText.isNotBlank() && !labelOk,
-                    supportingText = {
-                        Text(stringResource(R.string.partitions_volume_label_support))
-                    },
+        TextInputDialog(
+            title = stringResource(R.string.partitions_rename_label_title),
+            label = stringResource(R.string.partitions_new_label),
+            value = labelText,
+            onValueChange = { labelText = it.take(VolumeLabel.maxChars(labelFs)) },
+            confirmEnabled = state.actionsEnabled && labelOk,
+            error = labelText.isNotBlank() && !labelOk,
+            supportingText = stringResource(R.string.partitions_volume_label_support),
+            onConfirm = {
+                onIntent(
+                    UiIntent.RequestRenameVolumeLabel(
+                        label = newLabel,
+                        target = labelBinding,
+                    ),
                 )
+                labelTargetId = null
+                labelBinding = null
             },
-            confirmButton = {
-                TextButton(
-                    enabled = state.actionsEnabled && labelOk,
-                    onClick = {
-                        onIntent(
-                            UiIntent.RequestRenameVolumeLabel(
-                                label = newLabel,
-                                target = labelBinding,
-                            ),
-                        )
-                        labelTargetId = null
-                        labelBinding = null
-                    },
-                ) { Text(stringResource(R.string.action_confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { labelTargetId = null; labelBinding = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            onDismiss = { labelTargetId = null; labelBinding = null },
         )
     }
 
@@ -1252,13 +1205,9 @@ private fun EfiWriteConfirmationDialog(
     val valid = target != null && binding.matches(state) && target.readOnly &&
         state.actionsEnabled && state.tableValid && !state.partitionTableAmbiguous &&
         !state.partitionTableDamaged
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = { onIntent(UiIntent.DismissEfiWriteConfirmation) },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         tonalElevation = 6.dp,
-        shape = MaterialTheme.shapes.extraLarge,
         title = { Text(stringResource(R.string.efi_confirm_title)) },
         text = {
             Text(
