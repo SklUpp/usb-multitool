@@ -646,7 +646,6 @@
     <string name="op_stage">Stage %1$s for raw write</string>
     <string name="op_format">Format %1$s</string>
     <string name="op_check_raw_range">Check raw range</string>
-    <string name="op_list_raw_sources">List raw sources</string>
     <string name="op_list_data_partition_files">List data partition files</string>
     <string name="op_read_xml_bindings">Read XML bindings</string>
     <string name="op_remove_xml_bindings">Remove XML bindings</string>

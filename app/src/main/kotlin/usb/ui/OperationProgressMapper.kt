@@ -151,7 +151,6 @@ object OperationPresentation {
             OperationTitle.Upload -> stringResource(R.string.op_upload)
             OperationTitle.AutounattendXmlLink -> stringResource(R.string.op_link_xml)
             OperationTitle.CheckRawRange -> stringResource(R.string.op_check_raw_range)
-            OperationTitle.ListRawSources -> stringResource(R.string.op_list_raw_sources)
             OperationTitle.ListDataPartitionFiles ->
                 stringResource(R.string.op_list_data_partition_files)
             OperationTitle.ReadXmlBindings -> stringResource(R.string.op_read_xml_bindings)

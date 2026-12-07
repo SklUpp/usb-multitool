@@ -203,7 +203,6 @@ internal object OperationReducer {
         state.copy(
             windowsIsoCandidates = null,
             windowsIsoCandidatesGeneration = state.windowsIsoCandidatesGeneration + 1,
-            windowsIsoCandidatesIdentity = null,
             windowsIsoCandidatesError = null,
             windowsImageLinks = null,
             windowsImageLinksGeneration = state.windowsImageLinksGeneration + 1,
