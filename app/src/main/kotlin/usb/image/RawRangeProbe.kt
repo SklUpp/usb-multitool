@@ -116,6 +116,8 @@ object RangeProbe {
             val run = minOf(SAMPLE_RUN_SECTORS.toULong(), rangeEnd - base).toInt()
             for (offset in 0 until run) {
                 val lba = base + offset.toULong()
+                // Runs of neighbouring samples may touch; count each sector once.
+                if (classified.isNotEmpty() && lba <= classified.last()) continue
                 buffer.clear()
                 try {
                     disk.read(lba, buffer)

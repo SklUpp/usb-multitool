@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -473,7 +472,6 @@ private fun PanSlider(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val context = LocalContext.current
     val description = stringResource(R.string.raw_map_pan_a11y)
     // Deferred read: drags invalidate the thumb/semantics, not the map composition.
     val percent by remember(maxPanPx) {
@@ -485,6 +483,8 @@ private fun PanSlider(
             }
         }
     }
+    // Recomposition stays inside this slider; the map itself never reads pan in composition.
+    val stateText = stringResource(R.string.raw_map_pan_state, percent)
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val thumbColor = MaterialTheme.colorScheme.primary
     BoxWithConstraints(modifier.fillMaxWidth().height(PAN_TOUCH_HEIGHT_DP.dp)) {
@@ -499,7 +499,7 @@ private fun PanSlider(
                 .fillMaxSize()
                 .semantics {
                     contentDescription = description
-                    stateDescription = context.getString(R.string.raw_map_pan_state, percent)
+                    stateDescription = stateText
                     progressBarRangeInfo = ProgressBarRangeInfo(percent / 100f, 0f..1f)
                     setProgress { target ->
                         onPanChange(target.coerceIn(0f, 1f) * maxPanPx)
