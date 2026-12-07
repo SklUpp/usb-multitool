@@ -310,7 +310,7 @@
     <string name="raw_write_warning_scheme">Partition layout unconfirmed: partition protection disabled.</string>
     <string name="raw_probe_action">Check the range for data</string>
     <string name="raw_probe_data_present">Data found in %1$d of %2$d sampled sectors.</string>
-    <string name="raw_probe_no_data_sampled">All %1$d sampled sectors are empty</string>
+    <string name="raw_probe_no_data_sampled">No data in %1$d sampled sectors; the rest of the range was not read.</string>
     <string name="raw_probe_unknown">Presence of data could not be checked.</string>
     <string name="raw_verify_readback_label">Verify write by readback</string>
     <string name="raw_readback_skipped">Readback verification was disabled</string>

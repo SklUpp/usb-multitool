@@ -68,6 +68,9 @@ data class RangeProbeAttachment(
 object RangeProbe {
     const val MAX_SAMPLES = 32
 
+    /** A sample reads this many consecutive sectors; isolated probes miss sparse data. */
+    const val SAMPLE_RUN_SECTORS = 4
+
     fun sample(
         disk: BlockDevice,
         range: RawWriteRange,
@@ -106,25 +109,31 @@ object RangeProbe {
         val buffer = ByteBuffer.allocate(sectorSize)
         val classified = mutableListOf<ULong>()
         var dataSectors = 0
-        for (lba in sampled) {
-            buffer.clear()
-            try {
-                disk.read(lba, buffer)
-            } catch (e: Exception) {
-                return RangeProbeResult(
-                    finding = RangeProbeFinding.Unknown,
-                    range = range,
-                    diskSectorCount = disk.sectorCount,
-                    sectorSize = sectorSize,
-                    sampledSectors = classified,
-                    attachment = attachment,
-                    requestId = requestId,
-                    detail = "${e.javaClass.simpleName}: ${e.message}",
-                )
+        val rangeEnd = range.startLba + range.sectorCount
+        for (base in sampled) {
+            // Consecutive sectors catch files whose first sectors are metadata and whose
+            // data starts a few sectors in, which isolated samples used to miss entirely.
+            val run = minOf(SAMPLE_RUN_SECTORS.toULong(), rangeEnd - base).toInt()
+            for (offset in 0 until run) {
+                val lba = base + offset.toULong()
+                buffer.clear()
+                try {
+                    disk.read(lba, buffer)
+                } catch (e: Exception) {
+                    return RangeProbeResult(
+                        finding = RangeProbeFinding.Unknown,
+                        range = range,
+                        diskSectorCount = disk.sectorCount,
+                        sectorSize = sectorSize,
+                        sampledSectors = classified,
+                        attachment = attachment,
+                        requestId = requestId,
+                        detail = "${e.javaClass.simpleName}: ${e.message}",
+                    )
+                }
+                classified += lba
+                if (buffer.array().any { it != 0.toByte() }) dataSectors++
             }
-            classified += lba
-            val data = buffer.array()
-            if (data.any { it != 0.toByte() }) dataSectors++
         }
         return RangeProbeResult(
             finding = if (dataSectors > 0) {

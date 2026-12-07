@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -441,7 +443,9 @@ private fun RawUnifiedMap(
                     maxPanPx = maxPanPx,
                     viewportPx = availablePx,
                     contentPx = contentPx,
-                    panPx = currentPan(),
+                    // Read the pan inside draw/semantics only: an eager value recomposed
+                    // the whole map on every drag frame and made the thumb lag.
+                    pan = { currentPan() },
                     onPanChange = ::panTo,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -464,14 +468,23 @@ private fun PanSlider(
     maxPanPx: Float,
     viewportPx: Float,
     contentPx: Float,
-    panPx: Float,
+    pan: () -> Float,
     onPanChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
+    val context = LocalContext.current
     val description = stringResource(R.string.raw_map_pan_a11y)
-    val fraction = if (maxPanPx > 0f) (panPx / maxPanPx).coerceIn(0f, 1f) else 0f
-    val state = stringResource(R.string.raw_map_pan_state, (fraction * 100f).roundToInt())
+    // Deferred read: drags invalidate the thumb/semantics, not the map composition.
+    val percent by remember(maxPanPx) {
+        derivedStateOf {
+            if (maxPanPx > 0f) {
+                ((pan().coerceIn(0f, maxPanPx) / maxPanPx) * 100f).roundToInt()
+            } else {
+                0
+            }
+        }
+    }
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val thumbColor = MaterialTheme.colorScheme.primary
     BoxWithConstraints(modifier.fillMaxWidth().height(PAN_TOUCH_HEIGHT_DP.dp)) {
@@ -481,15 +494,13 @@ private fun PanSlider(
             widthPx * (viewportPx / contentPx),
         ).coerceAtMost(widthPx)
         val travelPx = (widthPx - thumbPx).coerceAtLeast(0f)
-        val thumbX = thumbLeftForPan(travelPx, panPx, maxPanPx)
-        val thumbXNow by rememberUpdatedState(thumbX)
         Box(
             Modifier
                 .fillMaxSize()
                 .semantics {
                     contentDescription = description
-                    stateDescription = state
-                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                    stateDescription = context.getString(R.string.raw_map_pan_state, percent)
+                    progressBarRangeInfo = ProgressBarRangeInfo(percent / 100f, 0f..1f)
                     setProgress { target ->
                         onPanChange(target.coerceIn(0f, 1f) * maxPanPx)
                         true
@@ -499,8 +510,9 @@ private fun PanSlider(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         // Grab the thumb in place; a tap on the track jumps to that spot.
-                        val grab = if (down.position.x in thumbXNow..(thumbXNow + thumbPx)) {
-                            down.position.x - thumbXNow
+                        val thumbLeft = thumbLeftForPan(travelPx, pan(), maxPanPx)
+                        val grab = if (down.position.x in thumbLeft..(thumbLeft + thumbPx)) {
+                            down.position.x - thumbLeft
                         } else {
                             onPanChange(
                                 panForThumbLeft(travelPx, down.position.x - thumbPx / 2f, maxPanPx),
@@ -532,6 +544,7 @@ private fun PanSlider(
                     size = Size(size.width, trackH),
                     cornerRadius = CornerRadius(trackH / 2f),
                 )
+                val thumbX = thumbLeftForPan(travelPx, pan(), maxPanPx)
                 drawRoundRect(
                     color = thumbColor,
                     topLeft = Offset(thumbX, (visualBandPx - thumbH) / 2f),

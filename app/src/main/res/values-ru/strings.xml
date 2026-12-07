@@ -310,7 +310,7 @@
     <string name="raw_write_warning_scheme">Разметка не подтверждена: проверка защиты разделов отключена.</string>
     <string name="raw_probe_action">Проверить диапазон на данные</string>
     <string name="raw_probe_data_present">Данные найдены в %1$d из %2$d проверенных секторов.</string>
-    <string name="raw_probe_no_data_sampled">Все %1$d проверенных секторов пусты</string>
+    <string name="raw_probe_no_data_sampled">В %1$d проверенных секторах данных нет; остальной диапазон не читался.</string>
     <string name="raw_probe_unknown">Наличие данных проверить не удалось.</string>
     <string name="raw_verify_readback_label">Проверять запись чтением</string>
     <string name="raw_readback_skipped">Проверка чтением отключена</string>

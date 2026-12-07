@@ -2017,19 +2017,14 @@ private fun RawWriteSection(
                             fontFamily = FontFamily.Monospace,
                             fontFeatureSettings = "tnum",
                         )
+                        // One line carries both units; the map and the input fields
+                        // already repeat the start, so per-unit rows only added noise.
                         Text(
                             text = stringResource(
-                                R.string.partitions_raw_binding_lba,
+                                R.string.partitions_raw_binding,
                                 startLbaText,
                                 endLbaText,
                                 countText,
-                            ),
-                            style = monoFacts,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.partitions_raw_binding_mib,
                                 startMibText,
                                 endMibText,
                             ),
@@ -2092,28 +2087,9 @@ private fun RawWriteSection(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                is RawRangeWarning.OverlapsObjects -> warning.overlaps.forEach { overlap ->
-                                    val objectLabel = when (overlap.target.kind) {
-                                        RawObjectKind.Partition ->
-                                            overlap.target.name
-                                                ?: stringResource(R.string.raw_map_legend_partition)
-                                        RawObjectKind.BootArea ->
-                                            stringResource(R.string.raw_map_object_boot)
-                                        RawObjectKind.TableArea ->
-                                            stringResource(R.string.raw_map_object_table)
-                                    }
-                                    Text(
-                                        text = stringResource(
-                                            R.string.raw_map_overlap_line,
-                                            objectLabel,
-                                            overlap.target.startLba.toLong(),
-                                            (overlap.target.endLbaExclusive - 1UL).toLong(),
-                                            overlap.overlapSectors.toLong(),
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                // The map above already lists every covered object with
+                                // the same LBAs; printing them again duplicated the block.
+                                is RawRangeWarning.OverlapsObjects -> Unit
                             }
                         }
                     }
