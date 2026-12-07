@@ -773,6 +773,12 @@ data class AppUiState(
     /** Attach generation pinned at eject accept; completion must still match it. */
     val ejectAttachGeneration: Long? = null,
     /**
+     * Message from the last failed eject (the close's error text, or "" when unknown).
+     * Durable across unrelated status messages: cleared only by reconnect, rescan, or a
+     * different attachment, so writes stay blocked while the close is unconfirmed.
+     */
+    val volumeSyncUnconfirmed: String? = null,
+    /**
      * Successful eject marker: owned caches flushed and closed for this attachment.
      * No automatic reopen or probe may clear it; only explicit rescan or a new
      * attachment generation does.

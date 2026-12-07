@@ -1643,6 +1643,8 @@ object UiReducer {
                     // scoped log in the status dialog.
                     operationLogLines =
                         if (sameStick) state.operationLogLines else emptyList(),
+                    // A failed close blocks writes for that attachment only.
+                    volumeSyncUnconfirmed = state.volumeSyncUnconfirmed?.takeIf { sameStick },
                     presence = intent.presence,
                     device = device,
                     pendingEfiWriteBinding = retainedPendingEfi,
@@ -2549,7 +2551,8 @@ object UiReducer {
         UiIntent.RequestEject -> requestEject(state)
         UiIntent.ReconnectUsbVolume ->
             ReduceResult(
-                state.withStatus(UiMessage.Key(UiMessageKey.ReconnectUsbRequested)),
+                state.copy(volumeSyncUnconfirmed = null)
+                    .withStatus(UiMessage.Key(UiMessageKey.ReconnectUsbRequested)),
                 effects = listOf(UiEffect.ReconnectUsbVolume),
             )
         is UiIntent.EjectResulted -> ejectResulted(state, intent)
@@ -2782,6 +2785,7 @@ object UiReducer {
             return ReduceResult(
                 state.copy(
                     ejectInFlight = false,
+                    volumeSyncUnconfirmed = intent.message ?: "",
                     partitionUsagePhases = emptyMap(),
                     filesystemUsageBatchGeneration = state.filesystemUsageBatchGeneration + 1L,
                 ).withStatus(
@@ -2808,6 +2812,7 @@ object UiReducer {
                         ejected = false,
                         ejectIdentity = null,
                         ejectAttachGeneration = null,
+                        volumeSyncUnconfirmed = null,
                         filesListingState = FilesListingState.Stale,
                         filesystemUsage = null,
                         partitionUsage = emptyMap(),

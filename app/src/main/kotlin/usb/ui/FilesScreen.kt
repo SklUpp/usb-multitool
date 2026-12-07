@@ -148,13 +148,23 @@ internal fun directoryContentKey(
 /**
  * Warning that the volume close/sync is unconfirmed and writes must wait for reconnect.
  *
- * Only the reducer's keyed latch counts: failed eject releases and failed probe releases
- * publish it. Earlier fixes must not infer the latch from eject pins — those survive until
- * rescan and would block writes on a healthy volume after a tab round-trip.
+ * The durable [AppUiState.volumeSyncUnconfirmed] latch (failed eject) outlives unrelated
+ * status messages; the transient keyed status (failed probe) is also honored. Nothing is
+ * inferred from eject pins — those survive until rescan and would block writes on a
+ * healthy volume after a tab round-trip.
  */
-internal fun volumeSyncUnconfirmedWarning(state: AppUiState): UiMessage? =
-    (state.statusMessage as? UiMessage.Key)
+internal fun volumeSyncUnconfirmedWarning(state: AppUiState): UiMessage? {
+    // The durable eject latch survives unrelated status messages; the keyed probe latch
+    // is transient and still surfaces until the next status.
+    state.volumeSyncUnconfirmed?.let { text ->
+        return UiMessage.Key(
+            UiMessageKey.VolumeSyncUnconfirmed,
+            listOfNotNull(text.takeIf(String::isNotBlank)),
+        )
+    }
+    return (state.statusMessage as? UiMessage.Key)
         ?.takeIf { it.key == UiMessageKey.VolumeSyncUnconfirmed }
+}
 
 /** One warning surface for an unconfirmed close/sync, with the explicit reconnect path. */
 @Composable
