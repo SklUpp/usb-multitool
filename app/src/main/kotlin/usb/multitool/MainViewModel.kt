@@ -3558,6 +3558,14 @@ class MainViewModel(
                 onIntent(
                     UiIntent.VentoyReleaseDownloaded(event.requestToken, event.provenance),
                 )
+            is VentoyDownloadService.VentoyDownloadEvent.Progress ->
+                onIntent(
+                    UiIntent.VentoyReleaseDownloadProgressed(
+                        event.requestToken,
+                        event.bytes,
+                        event.total,
+                    ),
+                )
             is VentoyDownloadService.VentoyDownloadEvent.StoreChanged -> {
                 val message =
                     when (event.kind) {

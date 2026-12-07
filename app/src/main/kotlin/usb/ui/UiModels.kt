@@ -1097,6 +1097,11 @@ data class AppUiState(
     val ventoyDownloadInFlight: Boolean = false,
     /** Last download failure, kept until the next attempt; never replaces the release fact. */
     val ventoyDownloadError: String? = null,
+    /** Release whose archive is being downloaded; null when no download is in flight. */
+    val ventoyDownloadRelease: String? = null,
+    val ventoyDownloadBytes: Long = 0L,
+    /** Archive length from Content-Length, 0 while the server has not answered. */
+    val ventoyDownloadTotal: Long = 0L,
     /**
      * Official Plugson control-key catalog. Starts with the bundled pinned-release keys so
      * the picker works offline; a successful manual refresh replaces it. A network failure

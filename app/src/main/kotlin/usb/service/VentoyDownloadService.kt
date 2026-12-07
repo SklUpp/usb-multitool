@@ -22,7 +22,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import usb.formatBinarySize
 import usb.multitool.R
+import usb.ventoy.VentoyAssets
 import usb.ventoy.VentoyDownloader
 import usb.ventoy.VentoyReleaseProvenance
 import usb.ventoy.VentoyReleaseStore
@@ -98,6 +100,8 @@ class VentoyDownloadService : Service() {
         val app = applicationContext
         val ownJob = currentCoroutineContext()[Job]
         try {
+            val releaseName = upstreamVersion ?: VentoyAssets.PINNED_RELEASE
+            val progress = ProgressReporter(requestToken, releaseName)
             val downloaded =
                 if (upstreamVersion != null &&
                     VentoyDownloader.pinnedSourceOrNull(upstreamVersion) == null
@@ -106,6 +110,7 @@ class VentoyDownloadService : Service() {
                         cacheDir = app.cacheDir,
                         release = upstreamVersion,
                         isActive = { ownJob?.isActive == true },
+                        onProgress = progress::report,
                     )
                 } else {
                     val source = VentoyDownloader.pinnedDownloadSource(upstreamVersion)
@@ -113,6 +118,7 @@ class VentoyDownloadService : Service() {
                         cacheDir = app.cacheDir,
                         release = source.release,
                         isActive = { ownJob?.isActive == true },
+                        onProgress = progress::report,
                     )
                 }
             val stored =
@@ -205,6 +211,48 @@ class VentoyDownloadService : Service() {
         }
     }
 
+    /** Throttles byte callbacks so neither the UI flow nor the notification churns. */
+    private inner class ProgressReporter(
+        private val requestToken: Long,
+        private val release: String,
+    ) {
+        private var lastBytes = -1L
+        private var lastPercent = -1
+
+        fun report(bytes: Long, total: Long) {
+            val percent = if (total > 0) ((bytes * 100) / total).toInt().coerceIn(0, 100) else -1
+            if (bytes - lastBytes < PROGRESS_STEP_BYTES && percent == lastPercent) return
+            lastBytes = bytes
+            lastPercent = percent
+            _events.tryEmit(VentoyDownloadEvent.Progress(requestToken, release, bytes, total))
+            updateNotification(release, bytes, total, percent)
+        }
+    }
+
+    private fun updateNotification(release: String, bytes: Long, total: Long, percent: Int) {
+        val text =
+            if (percent >= 0) {
+                getString(R.string.ventoy_download_progress_percent, release, percent)
+            } else if (bytes > 0L) {
+                getString(R.string.ventoy_download_progress_downloaded, release, formatBinarySize(bytes))
+            } else {
+                getString(R.string.ventoy_download_progress, release)
+            }
+        val builder =
+            Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle(getString(R.string.app_name))
+                .setContentText(text)
+                .setSmallIcon(R.drawable.ic_stat_usb)
+                .setOngoing(true)
+                .setContentIntent(mainActivityIntent())
+        if (percent >= 0) {
+            builder.setProgress(100, percent, false)
+        } else {
+            builder.setProgress(0, 0, true)
+        }
+        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, builder.build())
+    }
+
     private fun mainActivityIntent(): PendingIntent {
         val intent = Intent(this, usb.multitool.MainActivity::class.java)
         return PendingIntent.getActivity(
@@ -248,6 +296,14 @@ class VentoyDownloadService : Service() {
             val requestedRelease: String,
         ) : VentoyDownloadEvent
 
+        /** In-flight throughput; emitted at most every [PROGRESS_STEP_BYTES] or 1% steps. */
+        data class Progress(
+            override val requestToken: Long,
+            val release: String,
+            val bytes: Long,
+            val total: Long,
+        ) : VentoyDownloadEvent
+
         data class Failed(
             override val requestToken: Long,
             val message: String,
@@ -269,6 +325,7 @@ class VentoyDownloadService : Service() {
         private const val NOTIFICATION_ID = 43
         private const val EXTRA_REQUEST_TOKEN = "usb.service.VentoyDownloadService.TOKEN"
         private const val EXTRA_UPSTREAM_VERSION = "usb.service.VentoyDownloadService.VERSION"
+        private const val PROGRESS_STEP_BYTES = 1L shl 20
 
         private val _events =
             MutableSharedFlow<VentoyDownloadEvent>(extraBufferCapacity = 8)

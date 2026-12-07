@@ -2488,20 +2488,23 @@ private fun PartitionSelectStrip(
             maxWidth,
             stripScroll.maxValue,
         ) {
-            val selectedId = state.selectedPartitionId
-            val index = if (selectedId == null) {
-                -1
-            } else {
-                segments.indexOfFirst { it.partition?.id == selectedId }
+            val selectedId = state.selectedPartitionId ?: return@LaunchedEffect
+            if (contentWidth <= maxWidth) return@LaunchedEffect
+            val index = segments.indexOfFirst { it.partition?.id == selectedId }
+            if (index < 0) return@LaunchedEffect
+            val before = widths.take(index).fold(0.dp) { total, width -> total + width }
+            // Reveal the selection with the least movement. Centring it pushed the start
+            // of the strip (and the selected border near an edge) off-screen on open.
+            val (beforePx, widthPx, viewportPx) = with(density) {
+                Triple(before.toPx(), widths[index].toPx(), maxWidth.toPx())
             }
-            if (index >= 0 && contentWidth > maxWidth) {
-                val before = widths.take(index).fold(0.dp) { total, width -> total + width }
-                val center = before + widths[index] / 2
-                val target = with(density) {
-                    (center - maxWidth / 2).toPx().toInt()
-                }
-                stripScroll.animateScrollTo(target.coerceIn(0, stripScroll.maxValue))
+            val current = stripScroll.value.toFloat()
+            val target = when {
+                beforePx < current -> beforePx
+                beforePx + widthPx > current + viewportPx -> beforePx + widthPx - viewportPx
+                else -> return@LaunchedEffect
             }
+            stripScroll.animateScrollTo(target.toInt().coerceIn(0, stripScroll.maxValue))
         }
         val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
         fun sizeLabel(segment: StripSegment): String {

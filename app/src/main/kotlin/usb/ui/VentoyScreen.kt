@@ -35,11 +35,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,6 +70,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.isFinite
 import usb.multitool.R
+import usb.formatBinarySize
 import usb.ventoy.FolderReadProblem
 
 private enum class DownloadPrompt {
@@ -462,6 +465,60 @@ private fun VentoyVersionRow(
                     .semantics { contentDescription = checkLabel },
             ) {
                 RefreshingIcon(busy = serverBusy)
+            }
+        }
+
+        if (state.ventoyDownloadInFlight) {
+            // The download lives in a foreground service, so the card must show it even
+            // after Activity recreation; silence here was the missing status users saw.
+            val release = state.ventoyDownloadRelease.orEmpty()
+            val bytes = state.ventoyDownloadBytes.coerceAtLeast(0L)
+            val total = state.ventoyDownloadTotal
+            val fraction = if (total > 0L) (bytes.toFloat() / total).coerceIn(0f, 1f) else 0f
+            val percent = if (total > 0L) ((bytes * 100L) / total).toInt().coerceIn(0, 100) else -1
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = when {
+                        percent >= 0 ->
+                            stringResource(R.string.ventoy_download_progress_percent, release, percent)
+                        bytes > 0L -> stringResource(
+                            R.string.ventoy_download_progress_downloaded,
+                            release,
+                            DeviceIdentity.formatCapacity(bytes.toULong(), LocalAppNumberLocale.current),
+                        )
+                        else -> stringResource(R.string.ventoy_download_progress, release)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (total > 0L) {
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 4.dp),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.ventoy_download_progress_bytes,
+                            DeviceIdentity.formatCapacity(bytes.toULong(), LocalAppNumberLocale.current),
+                            DeviceIdentity.formatCapacity(total.toULong(), LocalAppNumberLocale.current),
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 4.dp),
+                    )
+                }
             }
         }
 
@@ -1170,7 +1227,9 @@ private fun VentoyPersistenceCard(
         mutableStateOf(persistenceDatPath(isoPath))
     }
     var presetMenu by remember { mutableStateOf(false) }
-    var isoMenu by remember { mutableStateOf(false) }
+    var isoDialog by remember { mutableStateOf(false) }
+    var datDialog by remember { mutableStateOf(false) }
+    var datDraft by remember { mutableStateOf("") }
 
     val size = sizeText.toIntOrNull()
     val digest = state.ventoyIsoSha256[isoPath]
@@ -1191,37 +1250,14 @@ private fun VentoyPersistenceCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedTextField(
-            value = isoPath,
-            onValueChange = { isoPath = it },
-            label = { Text(stringResource(R.string.ventoy_persistence_iso)) },
-            singleLine = true,
+        PersistencePathRow(
+            label = stringResource(R.string.ventoy_persistence_iso),
+            value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
+            action = stringResource(R.string.action_choose),
             enabled = state.actionsEnabled,
-            modifier = Modifier.fillMaxWidth(),
+            onClick = { isoDialog = true },
         )
-        if (candidates.isNotEmpty()) {
-            Box {
-                TextButton(
-                    onClick = { isoMenu = true },
-                    enabled = state.actionsEnabled,
-                ) {
-                    Text(isoPath.substringAfterLast('/'))
-                }
-                DropdownMenu(expanded = isoMenu, onDismissRequest = { isoMenu = false }) {
-                    candidates.forEach { candidate ->
-                        DropdownMenuItem(
-                            text = { Text(candidate.name) },
-                            enabled = state.actionsEnabled,
-                            onClick = {
-                                isoPath = candidate.path
-                                isoMenu = false
-                            },
-                        )
-                    }
-                }
-            }
-        } else if (state.windowsIsoCandidatesError != null) {
-            // No dropdown without rows; the listing itself failed and can be retried.
+        if (state.windowsIsoCandidatesError != null && candidates.isEmpty()) {
             Text(
                 text = stringResource(R.string.raw_stick_incomplete),
                 style = MaterialTheme.typography.bodySmall,
@@ -1259,13 +1295,15 @@ private fun VentoyPersistenceCard(
                 Text(stringResource(R.string.ventoy_iso_sha256))
             }
         }
-        OutlinedTextField(
+        PersistencePathRow(
+            label = stringResource(R.string.ventoy_persistence_dat),
             value = datPath,
-            onValueChange = { datPath = it },
-            label = { Text(stringResource(R.string.ventoy_persistence_dat)) },
-            singleLine = true,
+            action = stringResource(R.string.action_change),
             enabled = state.actionsEnabled,
-            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                datDraft = datPath
+                datDialog = true
+            },
         )
         Box {
             Button(
@@ -1351,6 +1389,128 @@ private fun VentoyPersistenceCard(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.ventoy_persistence_create))
+        }
+    }
+    if (isoDialog) {
+        AlertDialog(
+            onDismissRequest = { isoDialog = false },
+            title = { Text(stringResource(R.string.ventoy_persistence_iso)) },
+            text = {
+                if (candidates.isEmpty()) {
+                    Text(stringResource(R.string.ventoy_persistence_iso_empty))
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                        items(candidates, key = { it.path }) { candidate ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .selectable(
+                                        selected = candidate.path == isoPath,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            isoPath = candidate.path
+                                            datPath = persistenceDatPath(candidate.path)
+                                        },
+                                    )
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = candidate.path == isoPath,
+                                    onClick = null,
+                                )
+                                Column(modifier = Modifier.padding(start = 8.dp)) {
+                                    Text(
+                                        text = candidate.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Text(
+                                        text = formatBinarySize(candidate.sizeBytes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { isoDialog = false }) {
+                    Text(stringResource(R.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { isoDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+    if (datDialog) {
+        AlertDialog(
+            onDismissRequest = { datDialog = false },
+            title = { Text(stringResource(R.string.ventoy_persistence_dat)) },
+            text = {
+                OutlinedTextField(
+                    value = datDraft,
+                    onValueChange = { datDraft = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datPath = datDraft.trim()
+                        datDialog = false
+                    },
+                    enabled = datDraft.isNotBlank(),
+                ) {
+                    Text(stringResource(R.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { datDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PersistencePathRow(
+    label: String,
+    value: String,
+    action: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        TextButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(action)
         }
     }
 }

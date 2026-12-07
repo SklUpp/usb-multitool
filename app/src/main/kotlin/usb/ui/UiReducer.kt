@@ -568,6 +568,12 @@ sealed class UiIntent {
         val requestToken: Long,
         val message: String,
     ) : UiIntent()
+    /** In-flight archive bytes from the foreground download service. */
+    data class VentoyReleaseDownloadProgressed(
+        val requestToken: Long,
+        val bytes: Long,
+        val total: Long,
+    ) : UiIntent()
     /**
      * The save failed after changing the readable store: either a recovered/promoted
      * release remains, or publication happened without a confirmed directory fsync.

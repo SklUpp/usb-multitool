@@ -167,6 +167,8 @@
     <string name="action_confirm_wait">Подтвердить (%1$d с)</string>
     <string name="action_delete">Удалить</string>
     <string name="action_remove">Удалить</string>
+    <string name="action_choose">Выбрать</string>
+    <string name="action_change">Изменить</string>
     <string name="action_create">Создать</string>
     <string name="header_ready">Готово</string>
     <string name="header_ejecting">Синхронизация и закрытие…</string>
@@ -356,6 +358,10 @@
     <string name="confirm_ventoy_provenance">SHA-256 закреплённого архива: %1$s\nИсточник: %2$s.</string>
     <string name="confirm_ventoy_unpinned">Нет доверенного SHA-256. Источник: %1$s.</string>
     <string name="ventoy_download_failed">Предупреждение загрузки/хранилища Ventoy.</string>
+    <string name="ventoy_download_progress">Загрузка Ventoy %1$s…</string>
+    <string name="ventoy_download_progress_percent">Загрузка Ventoy %1$s: %2$d%%</string>
+    <string name="ventoy_download_progress_downloaded">Загрузка Ventoy %1$s: %2$s</string>
+    <string name="ventoy_download_progress_bytes">%1$s из %2$s</string>
     <string name="ventoy_upstream_check_failed">Не удалось проверить версию upstream.</string>
     <string name="ventoy_install">Установить</string>
     <string name="ventoy_download_unpinned_warning_title">Загрузить неподписанный релиз?</string>
@@ -1000,6 +1006,7 @@
     <string name="ventoy_persistence_note">Выберите ISO, уже записанный на флешку, пресет и создайте .dat. Для Debian и Kali также нужен /persistence.conf.</string>
     <string name="ventoy_persistence_iso">ISO на флешке</string>
     <string name="ventoy_persistence_dat">Путь к .dat</string>
+    <string name="ventoy_persistence_iso_empty">На флешке не найдено ISO-образов.</string>
     <string name="ventoy_persistence_preset">Пресет</string>
     <string name="ventoy_persistence_label">Метка файловой системы</string>
     <string name="ventoy_persistence_size">Размер, МиБ</string>

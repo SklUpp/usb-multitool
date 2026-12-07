@@ -1572,6 +1572,9 @@ internal object VentoyReducer {
                         ventoyDownloadRequest = token,
                         ventoyDownloadInFlight = true,
                         ventoyDownloadError = null,
+                        ventoyDownloadRelease = state.upstreamVentoyRelease,
+                        ventoyDownloadBytes = 0L,
+                        ventoyDownloadTotal = 0L,
                     ),
                     effects = listOf(
                         UiEffect.DownloadVentoyRelease(
@@ -1599,6 +1602,9 @@ internal object VentoyReducer {
                         ventoyDownloadRequest = token,
                         ventoyDownloadInFlight = true,
                         ventoyDownloadError = null,
+                        ventoyDownloadRelease = intent.release,
+                        ventoyDownloadBytes = 0L,
+                        ventoyDownloadTotal = 0L,
                     ),
                     effects = listOf(
                         UiEffect.DownloadVentoyRelease(
@@ -1621,6 +1627,9 @@ internal object VentoyReducer {
                         ventoyStoreRevision = state.ventoyStoreRevision + 1L,
                         ventoyDownloadInFlight = false,
                         ventoyDownloadError = null,
+                        ventoyDownloadRelease = null,
+                        ventoyDownloadBytes = 0L,
+                        ventoyDownloadTotal = 0L,
                     ),
                 )
             }
@@ -1633,6 +1642,21 @@ internal object VentoyReducer {
                     state.copy(
                         ventoyDownloadInFlight = false,
                         ventoyDownloadError = intent.message,
+                        ventoyDownloadRelease = null,
+                        ventoyDownloadBytes = 0L,
+                        ventoyDownloadTotal = 0L,
+                    ),
+                )
+            }
+
+        is UiIntent.VentoyReleaseDownloadProgressed ->
+            if (intent.requestToken != state.ventoyDownloadRequest) {
+                ReduceResult(state)
+            } else {
+                ReduceResult(
+                    state.copy(
+                        ventoyDownloadBytes = intent.bytes.coerceAtLeast(0L),
+                        ventoyDownloadTotal = intent.total.coerceAtLeast(0L),
                     ),
                 )
             }
@@ -1648,6 +1672,9 @@ internal object VentoyReducer {
                         ventoyStoreRevision = state.ventoyStoreRevision + 1L,
                         ventoyDownloadInFlight = false,
                         ventoyDownloadError = intent.message,
+                        ventoyDownloadRelease = null,
+                        ventoyDownloadBytes = 0L,
+                        ventoyDownloadTotal = 0L,
                     ),
                 )
             }
@@ -1662,6 +1689,9 @@ internal object VentoyReducer {
                         ventoyStoreRevision = state.ventoyStoreRevision + 1L,
                         ventoyDownloadInFlight = false,
                         ventoyDownloadError = intent.message,
+                        ventoyDownloadRelease = null,
+                        ventoyDownloadBytes = 0L,
+                        ventoyDownloadTotal = 0L,
                     ),
                 )
             }
