@@ -190,6 +190,9 @@ sealed class UiIntent {
     /** Ask the host to reopen an unconfirmed volume; never a data operation. */
     data object ReconnectUsbVolume : UiIntent()
 
+    /** The reopen actually succeeded: the close failure is no longer unconfirmed. */
+    data object VolumeSyncConfirmed : UiIntent()
+
     data object ConfirmDestructive : UiIntent()
 
     data object DismissConfirmation : UiIntent()
@@ -2551,10 +2554,11 @@ object UiReducer {
         UiIntent.RequestEject -> requestEject(state)
         UiIntent.ReconnectUsbVolume ->
             ReduceResult(
-                state.copy(volumeSyncUnconfirmed = null)
-                    .withStatus(UiMessage.Key(UiMessageKey.ReconnectUsbRequested)),
+                state.withStatus(UiMessage.Key(UiMessageKey.ReconnectUsbRequested)),
                 effects = listOf(UiEffect.ReconnectUsbVolume),
             )
+        UiIntent.VolumeSyncConfirmed ->
+            ReduceResult(state.copy(volumeSyncUnconfirmed = null))
         is UiIntent.EjectResulted -> ejectResulted(state, intent)
         UiIntent.RequestEjectRescan -> requestEjectRescan(state)
 

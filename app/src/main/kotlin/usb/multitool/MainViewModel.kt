@@ -1972,6 +1972,8 @@ class MainViewModel(
             onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.NoDevice)))
             return
         }
+        // Close succeeded and the device is live again: the latch has served its purpose.
+        onIntent(UiIntent.VolumeSyncConfirmed)
         onUsbDeviceAttached(
             device,
             hasPermission = usbManager?.hasPermission(device) == true,
