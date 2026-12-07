@@ -27,7 +27,7 @@ class RangeProbeTest {
     @Test fun consecutiveSectorsDetectDataBetweenSamplePoints() {
         // Sector 2 sits between the first two isolated sample LBAs (0 and 3).
         val disk = RecordingDisk(sectorCount = 100UL, sectorSize = 512).apply {
-            bytes[2] = ByteArray(sectorSize) { 0x41 }
+            bytes[2UL] = ByteArray(sectorSize) { 0x41 }
         }
         val result = RangeProbe.sample(disk, RawWriteRange(0UL, 100UL))
         assertEquals(RangeProbeFinding.DataPresent, result.finding)
