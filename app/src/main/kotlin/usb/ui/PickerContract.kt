@@ -1,7 +1,7 @@
 package usb.ui
 
 /** Why a captured picker target no longer matches live state; messages stay at call sites. */
-enum class PickerVerdict { Ok, Busy, Unavailable, TargetChanged, TargetInvalid, SizeChanged }
+enum class PickerVerdict { Ok, Busy, TargetChanged, TargetInvalid }
 
 /**
  * One pending picker target. Main-thread only: staged in a Compose callback, claimed and

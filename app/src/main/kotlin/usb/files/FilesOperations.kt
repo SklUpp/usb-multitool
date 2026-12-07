@@ -19,9 +19,6 @@ import usb.saf.SafDocument
  * Compatibility facade over volume / download / upload / batch transfer services.
  * Prefer the services directly for new call sites.
  */
-@Deprecated("Use usb.files.transfer.DownloadCursor", ReplaceWith("DownloadCursor", "usb.files.transfer.DownloadCursor"))
-typealias BatchDownloadCursor = DownloadCursor
-
 object FilesOperations {
     fun list(volume: UsbFsVolume, path: String): List<UsbFsDirEntry> =
         VolumeMutationService.list(volume, path)

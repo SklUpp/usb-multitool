@@ -563,13 +563,6 @@ class UiStateMachineTest {
     }
 
     @Test
-    fun downloadActionDisabledForDirectorySelection() {
-        assertTrue(downloadActionEnabled(true, FileEntry("file.bin", false, 1uL)))
-        assertFalse(downloadActionEnabled(true, FileEntry("folder", true, 0uL)))
-        assertFalse(downloadActionEnabled(false, FileEntry("file.bin", false, 1uL)))
-    }
-
-    @Test
     fun createFolderRejectsDifferentDirectory() {
         val state = ready().copy(currentPath = "/docs")
         val intent = createFolderIntent(state, "reports")

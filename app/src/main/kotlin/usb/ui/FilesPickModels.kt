@@ -77,17 +77,6 @@ fun FilesDownloadBinding.matches(state: AppUiState): Boolean {
     return entry.sizeBytes == sizeBytes
 }
 
-/**
- * A loaded listing that still names the file but reports another size: the source
- * changed while the picker was open, so the pinned byte count is no longer valid.
- * An absent entry is not evidence of a change (listing may still be loading).
- */
-fun FilesDownloadBinding.listedSizeChanged(state: AppUiState): Boolean {
-    if (state.currentPath != directory) return false
-    return state.files.singleOrNull { it.name == name && !it.isDirectory }
-        ?.let { it.sizeBytes != sizeBytes } == true
-}
-
 /** One selected listing entry captured before a batch picker or confirmation. */
 data class FilesBatchItem(
     val name: String,
@@ -131,10 +120,6 @@ fun FilesBatchSelection.matches(state: AppUiState): Boolean {
     return true
 }
 
-/** Batch download uses a SAF tree when more than one entry or any directory is selected. */
-fun FilesBatchSelection.requiresTreeDestination(): Boolean =
-    items.size != 1 || items.single().isDirectory
-
 /** UI alias for transfer conflict decision; domain type lives in usb.files.transfer. */
 typealias FilesConflictDecision = usb.files.transfer.TransferDecision
 
@@ -153,12 +138,7 @@ data class FileEntry(
         get() = !isDirectory && name.endsWith(".iso", ignoreCase = true)
 }
 
-/** SAF CreateDocument download is valid only for a single regular file. */
-fun FileEntry.canDownload(): Boolean = !isDirectory
-fun downloadActionEnabled(canAct: Boolean, selection: FileEntry?): Boolean =
-    canAct && selection?.canDownload() == true
-
-/** Batch download allows folders; tree destination is required when [FilesBatchSelection.requiresTreeDestination]. */
+/** Batch download allows folders and multiple entries. */
 fun filesBatchDownloadEnabled(canAct: Boolean, items: List<FilesBatchItem>): Boolean =
     canAct && items.isNotEmpty()
 

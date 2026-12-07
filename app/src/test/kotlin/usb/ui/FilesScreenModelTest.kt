@@ -159,26 +159,6 @@ class FilesScreenModelTest {
         assertTrue(filesBatchDownloadEnabled(true, multi))
         assertTrue(filesBatchDeleteEnabled(true, multi))
         assertFalse(filesBatchRenameEnabled(true, multi))
-        assertTrue(FilesBatchSelection(
-            directory = "/",
-            items = multi,
-            identity = "id",
-            attachGeneration = 1L,
-            partitionId = "1",
-            startLba = 0uL,
-            sectorCount = 1uL,
-        ).requiresTreeDestination())
-        assertFalse(
-            FilesBatchSelection(
-                directory = "/",
-                items = listOf(FileEntry("win.iso", false, 42uL).toBatchItem()),
-                identity = "id",
-                attachGeneration = 1L,
-                partitionId = "1",
-                startLba = 0uL,
-                sectorCount = 1uL,
-            ).requiresTreeDestination(),
-        )
     }
 
     @Test
@@ -192,7 +172,6 @@ class FilesScreenModelTest {
                 listOf(FileEntry("a", false, 1uL).toBatchItem()),
             ),
         )
-        assertFalse(downloadActionEnabled(true, FileEntry("folder", true, 0uL)))
     }
 
     @Test

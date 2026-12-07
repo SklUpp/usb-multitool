@@ -10,9 +10,7 @@ data class VentoyReleaseComparison(
     val target: String?,
     /** Null when either side is absent or not dotted-numeric; 0 means identical. */
     val order: Int?,
-) {
-    val same: Boolean get() = order == 0
-}
+)
 
 fun ventoyTargetRelease(bundled: String?, downloaded: String?): String? =
     downloaded?.trim()?.takeIf { it.isNotEmpty() }

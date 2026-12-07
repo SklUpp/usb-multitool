@@ -90,18 +90,6 @@ class FilesBatchSelectionTest {
     }
 
     @Test
-    fun requiresTreeDestinationForMultiOrDirectory() {
-        assertFalse(selection(FilesBatchItem("a.bin", false, 1uL)).requiresTreeDestination())
-        assertTrue(selection(FilesBatchItem("docs", true, 0uL)).requiresTreeDestination())
-        assertTrue(
-            selection(
-                FilesBatchItem("a.bin", false, 1uL),
-                FilesBatchItem("b.bin", false, 2uL),
-            ).requiresTreeDestination(),
-        )
-    }
-
-    @Test
     fun batchEnablementRules() {
         val file = listOf(FilesBatchItem("a.bin", false, 1uL))
         val folder = listOf(FilesBatchItem("docs", true, 0uL))
@@ -123,9 +111,7 @@ class FilesBatchSelectionTest {
     }
 
     @Test
-    fun singleFileDownloadActionStillRejectsDirectories() {
-        assertTrue(downloadActionEnabled(true, FileEntry("a.bin", false, 1uL)))
-        assertFalse(downloadActionEnabled(true, FileEntry("docs", true, 0uL)))
+    fun operationTitleLabels() {
         assertEquals("Download 3 entries", OperationTitle.DownloadBatch(3).logLabel)
         assertEquals("Upload 2 entries", OperationTitle.UploadBatch(2).logLabel)
         assertEquals("Delete 4 entries", OperationTitle.DeleteBatch(4).logLabel)

@@ -1,8 +1,6 @@
 package usb.multitool
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import usb.device.DiskException
 import usb.device.UsbExclusiveClaim
@@ -16,7 +14,6 @@ class ProbeFailureClassifierTest {
             DevicePresence.Busy,
             ProbeFailureClassifier.presenceOf(UsbExclusiveClaim.BusyException()),
         )
-        assertFalse(ProbeFailureClassifier.isTransportDisconnect(UsbExclusiveClaim.BusyException()))
     }
 
     @Test
@@ -54,7 +51,6 @@ class ProbeFailureClassifierTest {
             DevicePresence.Disconnected,
             ProbeFailureClassifier.presenceOf(DiskException.Closed()),
         )
-        assertTrue(ProbeFailureClassifier.isTransportDisconnect(DiskException.Disconnected()))
     }
 
     @Test
@@ -70,16 +66,6 @@ class ProbeFailureClassifierTest {
         assertEquals(
             DevicePresence.Disconnected,
             ProbeFailureClassifier.presenceOf(DiskException.IoFailure("READ CAPACITY(16) failed")),
-        )
-        assertTrue(
-            ProbeFailureClassifier.isTransportDisconnect(
-                DiskException.IoFailure("READ CAPACITY(10) delivered 0 of 8 bytes"),
-            ),
-        )
-        assertFalse(
-            ProbeFailureClassifier.isTransportDisconnect(
-                DiskException.SenseError(0x70, 0x03, 0x11, 0x00),
-            ),
         )
     }
 

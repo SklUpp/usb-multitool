@@ -57,11 +57,9 @@ class VentoyReleaseUiTest {
     fun comparisonIsNumericAndReportsEquality() {
         val same = ventoyReleaseComparison("1.1.18", "1.1.18")
         assertEquals(0, same.order)
-        assertTrue(same.same)
 
         val newer = ventoyReleaseComparison("1.1.18", "1.2.0")
         assertTrue(newer.order!! > 0)
-        assertFalse(newer.same)
 
         val older = ventoyReleaseComparison("1.10.0", "1.9.9")
         assertTrue(older.order!! < 0)

@@ -43,7 +43,4 @@ internal object ProbeFailureClassifier {
         }
         return DevicePresence.Ready
     }
-
-    fun isTransportDisconnect(failure: Throwable?): Boolean =
-        presenceOf(failure) == DevicePresence.Disconnected
 }
