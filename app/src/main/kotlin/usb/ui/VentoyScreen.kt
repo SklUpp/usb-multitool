@@ -638,7 +638,7 @@ private fun VentoyVersionRow(
                         promptRequest = null
                     },
                 ) {
-                    Text(stringResource(R.string.ventoy_download_warning_cancel))
+                    Text(stringResource(R.string.action_cancel))
                 }
             },
         )

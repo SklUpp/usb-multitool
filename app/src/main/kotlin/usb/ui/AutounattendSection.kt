@@ -1138,7 +1138,7 @@ private fun GlobalSettingsEditorDialog(
             onApplied()
         }
     }
-    val closeLabel = stringResource(R.string.settings_cancel)
+    val closeLabel = stringResource(R.string.action_cancel)
     val applyLabel = stringResource(R.string.settings_apply)
     val listState = rememberLazyListState()
     val officialKeySet = remember(state.ventoyControlKeyCatalog) {
@@ -1335,7 +1335,7 @@ private fun GlobalSettingsEditorDialog(
                                     },
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
-                                    Text(stringResource(R.string.settings_cancel))
+                                    Text(stringResource(R.string.action_cancel))
                                 }
                                 TextButton(
                                     onClick = {
@@ -1461,7 +1461,7 @@ private fun AutounattendRawEditorDialog(
     val invalidMessage = stringResource(R.string.unattend_editor_invalid)
     val destructiveAckRequired = stringResource(R.string.unattend_editor_destructive_ack)
     val xmlFieldDescription = stringResource(R.string.unattend_editor_title)
-    val closeLabel = stringResource(R.string.settings_cancel)
+    val closeLabel = stringResource(R.string.action_cancel)
     val saveLabel = stringResource(R.string.settings_save)
     val invalidNameMessage = stringResource(R.string.unattend_xml_name_invalid)
     fun commitDraft() {
@@ -1964,7 +1964,7 @@ private fun KnownControlRow(
                 Text(
                     stringResource(
                         if (booleanKey) R.string.settings_reset_default
-                        else R.string.settings_remove,
+                        else R.string.action_remove,
                     ),
                 )
             }
@@ -2066,7 +2066,7 @@ private fun CompactStagedControls(
 ) {
     if (pending.isEmpty()) return
     val discardLabel = stringResource(R.string.settings_discard)
-    val removeLabel = stringResource(R.string.settings_remove)
+    val removeLabel = stringResource(R.string.action_remove)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -2189,7 +2189,7 @@ private fun VentoyApplyDialog(
     onWrite: () -> Unit,
 ) {
     if (pending.isEmpty()) return
-    val removeLabel = stringResource(R.string.settings_remove)
+    val removeLabel = stringResource(R.string.action_remove)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_apply_review_title)) },
@@ -2218,7 +2218,7 @@ private fun VentoyApplyDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.settings_cancel))
+                Text(stringResource(R.string.action_cancel))
             }
         },
     )
@@ -2574,7 +2574,7 @@ private fun OfficialControlKeyPickerDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(stringResource(R.string.settings_cancel))
+                Text(stringResource(R.string.action_cancel))
             }
         },
     )

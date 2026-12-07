@@ -166,6 +166,7 @@
     <string name="action_confirm">Подтвердить</string>
     <string name="action_confirm_wait">Подтвердить (%1$d с)</string>
     <string name="action_delete">Удалить</string>
+    <string name="action_remove">Удалить</string>
     <string name="action_create">Создать</string>
     <string name="header_ready">Готово</string>
     <string name="header_ejecting">Синхронизация и закрытие…</string>
@@ -364,7 +365,6 @@
     <string name="ventoy_download">Загрузить проверенный релиз</string>
     <string name="ventoy_download_warning_title">Скачать новый релиз Ventoy?</string>
     <string name="ventoy_download_warning_confirm">Скачать</string>
-    <string name="ventoy_download_warning_cancel">Отмена</string>
     <string name="ventoy_download_warning_body">Загрузка архива в память телефона.</string>
     <string name="ventoy_check_version">Проверить версию на сервере</string>
     <string name="ventoy_check_download">Проверить и загрузить релиз</string>
@@ -736,7 +736,6 @@
     <string name="settings_empty">Секция control пуста или отсутствует в /ventoy/ventoy.json.</string>
     <string name="settings_invalid">Недопустимо; ожидается %1$s</string>
     <string name="settings_raw">Значение: %1$s</string>
-    <string name="settings_remove">Удалить</string>
     <string name="settings_set_one">Задать 1</string>
     <string name="settings_set_zero">Задать 0</string>
     <string name="settings_title">Глобальные настройки Ventoy</string>
@@ -922,7 +921,6 @@
     <string name="settings_open_editor">Открыть редактор</string>
     <string name="settings_editor_title">Глобальные настройки</string>
     <string name="settings_editor_help">Настройка ventoy.json.</string>
-    <string name="settings_cancel">Отмена</string>
     <string name="settings_apply">Применить</string>
     <string name="settings_save">Сохранить</string>
     <string name="settings_source_status_reading">Чтение…</string>

@@ -732,7 +732,7 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
         )
     }
     if (confirmation.ventoyControls.isNotEmpty()) {
-        val removal = stringResource(R.string.settings_remove)
+        val removal = stringResource(R.string.action_remove)
         lines += stringResource(
             R.string.confirm_ventoy_settings,
             confirmation.ventoyControls.joinToString(", ") {

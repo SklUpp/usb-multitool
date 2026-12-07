@@ -166,6 +166,7 @@
     <string name="action_confirm">Confirm</string>
     <string name="action_confirm_wait">Confirm (%1$ds)</string>
     <string name="action_delete">Delete</string>
+    <string name="action_remove">Remove</string>
     <string name="action_create">Create</string>
     <string name="header_ready">Ready</string>
     <string name="header_ejecting">Syncing and closing…</string>
@@ -369,7 +370,6 @@
     <string name="ventoy_download">Download release</string>
     <string name="ventoy_download_warning_body">Downloading archive to phone storage.</string>
     <string name="ventoy_download_unpinned_warning_body">No trusted SHA-256 hash available for upstream %1$s. Archive integrity is verified only locally. Download to phone storage is safe; writing to USB requires explicit confirmation.</string>
-    <string name="ventoy_download_warning_cancel">Cancel</string>
     <string name="ventoy_download_unconfirmed">Release %1$s downloaded, but cache directory is not yet synced to disk.</string>
     <string name="ventoy_download_recovered">%1$s was not saved; stored %2$s remains available.</string>
     <string name="ventoy_promotion_unconfirmed">Failed to persist release %1$s: filesystem did not confirm the directory; stored release remains %2$s.</string>
@@ -735,7 +735,6 @@
     <string name="settings_empty">Control section empty or missing in /ventoy/ventoy.json.</string>
     <string name="settings_invalid">Invalid; expected %1$s</string>
     <string name="settings_raw">Value: %1$s</string>
-    <string name="settings_remove">Remove</string>
     <string name="settings_set_one">Set 1</string>
     <string name="settings_set_zero">Set 0</string>
     <string name="settings_title">Global Ventoy settings</string>
@@ -921,7 +920,6 @@
     <string name="settings_open_editor">Open editor</string>
     <string name="settings_editor_title">Global settings</string>
     <string name="settings_editor_help">ventoy.json settings.</string>
-    <string name="settings_cancel">Cancel</string>
     <string name="settings_apply">Apply</string>
     <string name="settings_save">Save</string>
     <string name="settings_source_status_reading">Reading…</string>
