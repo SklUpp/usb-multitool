@@ -289,24 +289,13 @@ fun VentoyScreen(
         if (usbUnavailable) {
             // Opaque and scrollable on its own: large text never clips, and no card beneath
             // can be revealed, focused, or scrolled into.
-            Surface(
+            DetachedUsbScaffold(
+                presence = state.presence,
+                onRequestPermission = onRequestUsbPermission,
+                onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
                 modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    UsbEmptyState(
-                        presence = state.presence,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        onRequestPermission = onRequestUsbPermission,
-                        onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
-                    )
-                }
-            }
+                opaque = true,
+            )
         }
     }
 }

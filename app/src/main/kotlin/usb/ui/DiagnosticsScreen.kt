@@ -805,12 +805,7 @@ fun DiagnosticsScreen(
 
         if (!usbPresent) {
             item(key = "presence-hint", contentType = "hint") {
-                val hint = if (state.presence == DevicePresence.Busy) {
-                    UiMessage.Key(UiMessageKey.WaitForOperation)
-                } else {
-                    UiReducer.presenceMessage(state.presence)
-                }
-                EmptyHint(hint.localized())
+                PresenceHint(state.presence)
             }
         }
 

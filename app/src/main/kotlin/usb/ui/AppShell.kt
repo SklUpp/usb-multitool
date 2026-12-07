@@ -1963,6 +1963,69 @@ internal fun UsbEmptyState(
 }
 
 /**
+ * Full-screen detached-drive placeholder. Shell tabs center it in an empty slot; the
+ * Ventoy screen uses [opaque] so a gone stick covers (and blocks) the mounted cards.
+ * Scrollable on its own so large text never clips.
+ */
+@Composable
+internal fun DetachedUsbScaffold(
+    presence: DevicePresence,
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    opaque: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    val body: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                UsbEmptyState(
+                    presence = presence,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    onRequestPermission = onRequestPermission,
+                    onOpenSettings = onOpenSettings,
+                )
+                content()
+            }
+        }
+    }
+    if (opaque) {
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) { body() }
+    } else {
+        Box(modifier = modifier.fillMaxSize()) { body() }
+    }
+}
+
+/**
+ * Presence-only hint: Busy names the running operation, every other state its own
+ * attach/permission reason. [busyIsWait] keeps the Files list variant, which shows the
+ * Busy presence text because its separate busy item already names the operation.
+ */
+@Composable
+internal fun PresenceHint(
+    presence: DevicePresence,
+    modifier: Modifier = Modifier,
+    busyIsWait: Boolean = true,
+) {
+    if (busyIsWait && presence == DevicePresence.Busy) {
+        EmptyHint(UiMessage.Key(UiMessageKey.WaitForOperation).localized(), modifier)
+    } else {
+        EmptyHint(UiReducer.presenceMessage(presence).localized(), modifier)
+    }
+}
+
+/**
  * Short always-visible hint plus an info button with the longer explanation. Used where
  * the short text alone could mislead (write-protection policy, partition boundaries).
  * Both strings come from resources and the icon keeps a 48 dp target.

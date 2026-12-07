@@ -18,12 +18,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.NavigationBar
@@ -43,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -365,21 +360,12 @@ internal fun ShellTabs(
                     label = "presence",
                 ) { showContent ->
                     if (!showContent) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            UsbEmptyState(
-                                presence = state.presence,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                onRequestPermission = onRequestUsbPermission,
-                                onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
-                            )
-                        }
+                        DetachedUsbScaffold(
+                            presence = state.presence,
+                            onRequestPermission = onRequestUsbPermission,
+                            onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     } else {
                         tabStateHolder.SaveableStateProvider(target.name) {
                         when (target) {

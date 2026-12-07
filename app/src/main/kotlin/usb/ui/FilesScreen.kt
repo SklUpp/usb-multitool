@@ -104,6 +104,7 @@ import usb.fs.FilesystemUsageReason
 import usb.fs.FilesystemUsageSnapshot
 import usb.multitool.R
 import usb.remainingSeconds
+import java.util.Locale
 
 /** Crossfade through: no horizontal translation, so the list can never overflow its box. */
 internal fun AnimatedContentTransitionScope<DirectoryContentTarget>.directoryContentTransform(
@@ -1206,9 +1207,10 @@ private fun FolderCard(
                 }
                 when {
                     !state.deviceReady -> item(key = "presence", contentType = "status") {
-                        EmptyHint(
-                            UiReducer.presenceMessage(state.presence).localized(),
+                        PresenceHint(
+                            state.presence,
                             modifier = Modifier.padding(16.dp),
+                            busyIsWait = false,
                         )
                     }
                     rowsState == FilesListingState.Loading.name -> item(key = "loading", contentType = "loading") {
@@ -1692,6 +1694,10 @@ internal fun WriteAccessBadge(access: PartitionWriteAccess) {
 }
 
 @Composable
+private fun rememberFileSize(bytes: ULong, locale: Locale): String =
+    remember(bytes, locale) { DeviceIdentity.formatCapacity(bytes, locale) }
+
+@Composable
 private fun FileRow(
     entry: FileEntry,
     actionsEnabled: Boolean,
@@ -1714,9 +1720,7 @@ private fun FileRow(
         !actionsEnabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val sizeLabel = remember(entry.sizeBytes, numberLocale) {
-        DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale)
-    }
+    val sizeLabel = rememberFileSize(entry.sizeBytes, numberLocale)
     val baseColors = ListItemDefaults.colors()
     val rowColors = remember(baseColors, contentColor, supportingColor) {
         baseColors.copy(
@@ -1831,9 +1835,7 @@ private fun FilesPickRow(
         isSelected -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val sizeLabel = remember(entry.sizeBytes, numberLocale) {
-        DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale)
-    }
+    val sizeLabel = rememberFileSize(entry.sizeBytes, numberLocale)
     val containerColor = if (isSelected) {
         MaterialTheme.colorScheme.secondaryContainer
     } else {
