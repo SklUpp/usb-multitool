@@ -49,20 +49,24 @@ internal fun ShellHeader(
 ) {
     val serialLabel = device?.serialNumber?.trim()?.takeIf { it.isNotEmpty() }
         ?.let { stringResource(R.string.header_serial, it) }
-    val subtitle = when (presence) {
-        DevicePresence.Ready -> buildString {
-            append(
-                device?.let {
-                    DeviceIdentity.formatCapacity(it.capacityBytes, LocalAppNumberLocale.current)
-                } ?: "USB",
-            )
-            partitionScheme?.name?.let { append(", ").append(it) }
-            serialLabel?.let { append(" · ").append(it) }
+    val subtitle = when {
+        ejectInFlight -> stringResource(R.string.header_ejecting)
+        ejected -> stringResource(R.string.header_ejected)
+        else -> when (presence) {
+            DevicePresence.Ready -> buildString {
+                append(
+                    device?.let {
+                        DeviceIdentity.formatCapacity(it.capacityBytes, LocalAppNumberLocale.current)
+                    } ?: "USB",
+                )
+                partitionScheme?.name?.let { append(", ").append(it) }
+                serialLabel?.let { append(" · ").append(it) }
+            }
+            DevicePresence.PermissionRequired -> stringResource(R.string.header_permission)
+            DevicePresence.Busy -> stringResource(R.string.header_busy)
+            DevicePresence.Disconnected -> stringResource(R.string.header_disconnected)
+            DevicePresence.Absent -> stringResource(R.string.header_absent)
         }
-        DevicePresence.PermissionRequired -> stringResource(R.string.header_permission)
-        DevicePresence.Busy -> stringResource(R.string.header_busy)
-        DevicePresence.Disconnected -> stringResource(R.string.header_disconnected)
-        DevicePresence.Absent -> stringResource(R.string.header_absent)
     }
     var moreOpen by remember { mutableStateOf(false) }
     LaunchedEffect(operationLocked) {

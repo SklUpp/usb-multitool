@@ -814,9 +814,21 @@ fun PartitionsScreen(
         ) {
             // Same per-screen hint as Files and Ventoy: while the USB lane is locked the
             // partition actions are disabled, and without this line the screen looks broken.
-            if (state.deviceBusy) {
+            val blockedReason: UiMessage? = when {
+                state.ejectInFlight -> UiMessage.Key(UiMessageKey.WaitForOperation)
+                state.ejected -> UiMessage.Key(UiMessageKey.EjectRescanRequired)
+                state.presence != DevicePresence.Ready ->
+                    if (state.deviceBusy) {
+                        UiMessage.Key(UiMessageKey.WaitForOperation)
+                    } else {
+                        UiReducer.presenceMessage(state.presence)
+                    }
+                state.deviceBusy -> UiMessage.Key(UiMessageKey.WaitForOperation)
+                else -> null
+            }
+            blockedReason?.let { reason ->
                 item(key = "busy-hint", contentType = "hint") {
-                    EmptyHint(UiMessage.Key(UiMessageKey.WaitForOperation).localized())
+                    EmptyHint(reason.localized())
                 }
             }
             item(key = "layout-card", contentType = "layout") {

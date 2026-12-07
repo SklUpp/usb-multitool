@@ -189,6 +189,11 @@ fun DiagnosticsScreen(
                 title = stringResource(R.string.diagnostics_checks_title),
                 subtitle = stringResource(R.string.diagnostics_checks_subtitle),
             ) {
+                // Busy disables every check below; name the reason instead of leaving
+                // a wall of grey controls with no explanation.
+                if (state.presence == DevicePresence.Busy) {
+                    EmptyHint(UiMessage.Key(UiMessageKey.WaitForOperation).localized())
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -395,6 +400,9 @@ fun DiagnosticsScreen(
                 )
             },
         ) {
+            if (!usbPresent) {
+                EmptyHint(stringResource(R.string.diagnostics_backups_no_device))
+            }
             val backupFolderReady = state.backupFolderUsable
             val resetSelectionLabel = stringResource(R.string.diagnostics_reset_selection)
             val chooseFolderLabel =
@@ -797,7 +805,12 @@ fun DiagnosticsScreen(
 
         if (!usbPresent) {
             item(key = "presence-hint", contentType = "hint") {
-                EmptyHint(UiReducer.presenceMessage(state.presence).localized())
+                val hint = if (state.presence == DevicePresence.Busy) {
+                    UiMessage.Key(UiMessageKey.WaitForOperation)
+                } else {
+                    UiReducer.presenceMessage(state.presence)
+                }
+                EmptyHint(hint.localized())
             }
         }
 
