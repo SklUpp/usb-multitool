@@ -11,7 +11,6 @@
     <string name="app_version_no_browser">Нет приложения, которое может открыть страницу проекта.</string>
 
     <string name="log_title_count">Журнал, %1$d</string>
-    <string name="log_collapse">Свернуть журнал</string>
     <string name="log_screen_title">Журнал</string>
     <string name="log_back">Назад к вкладкам</string>
     <string name="log_empty">Записей пока нет</string>
@@ -33,33 +32,18 @@
     <string name="files_listing">Читаю папку…</string>
 
     <string name="efi_section_title">Защита EFI</string>
-    <string name="efi_missing">Раздел EFI (ESP/VTOYEFI) не найден.</string>
-    <string name="efi_partition_label">Раздел</string>
     <string name="efi_allow_writes">Разрешить запись в EFI</string>
-    <string name="efi_allow_hint">Активно до отключения.</string>
-    <string name="efi_policy_info_title">Защита EFI от записи</string>
-    <string name="efi_policy_info_text">Блокировка LBA EFI защищает загрузчик ПК. Активна до отключения.</string>
     <string name="efi_confirm_title">Разрешить запись в EFI?</string>
     <string name="efi_confirm_body">Разрешить запись в %1$s на %2$s (LBA %3$s, %4$s сект.)? Повреждение EFI нарушит запуск ПК.</string>
 
     <string name="partitions_create_title">Создать раздел</string>
     <string name="partitions_create_free_sectors">Свободно %1$d секторов, %2$d байт/сектор.</string>
     <string name="partitions_create_no_aligned_space">В свободном регионе нет места, выровненного по 1 МиБ.</string>
-    <string name="partitions_range_short">Шаг шкалы: 1 МиБ. Риски кратны границам выравнивания разделов.</string>
-    <string name="partitions_range_info_title">Границы нового раздела</string>
-    <string name="partitions_range_info_text">Сетка выравнивания — 1 МиБ.</string>
     <string name="partitions_start_lba">Начальный LBA</string>
-    <string name="partitions_start_support">Кратно %1$d секторам (выравнивание по границе 1 МиБ)</string>
-    <string name="partitions_align_unavailable">Выравнивание 1 МиБ недоступно для этого размера сектора.</string>
-    <string name="partitions_align">Выровнять</string>
-    <string name="partitions_range_label">Границы, МиБ</string>
     <string name="partitions_range_a11y">Начало и конец нового раздела на сетке выравнивания целых МиБ.</string>
     <string name="partitions_range_a11y_state">Начало %1$d МиБ (LBA %2$d), конец %3$d МиБ (LBA %4$d), длина %5$d МиБ.</string>
-    <string name="partitions_range_ticks_a11y">Метки выравнивания по 1 МиБ. Подписанные значения: первый выровненный сектор и последний доступный сектор свободного блока.</string>
-    <string name="partitions_range_tick_edge_label">%1$d МиБ, LBA %2$d</string>
     <string name="partitions_create_start_mib">Начало, МиБ</string>
     <string name="partitions_create_end_mib">Конец, МиБ</string>
-    <string name="partitions_create_size_mib">Размер %1$d МиБ</string>
     <string name="partitions_create_start_error_greater_than_end">Начало должно быть ≤ конца</string>
     <string name="partitions_create_end_error_less_than_start">Конец должен быть больше начала</string>
     <string name="partitions_create_error_out_of_bounds">Должно быть от 0 до %1$d МиБ.</string>
@@ -152,7 +136,6 @@
 
     <string name="diagnostics_checks_title">Проверки</string>
     <string name="diagnostics_checks_subtitle">Чтение без изменения данных.</string>
-    <string name="diagnostics_info_empty">Для этой операции пока нет данных</string>
     <string name="diagnostics_perf_title">Производительность</string>
     <string name="diagnostics_perf_subtitle">Параметры вступят в силу со следующей операции.</string>
     <string name="diagnostics_perf_scsi_title">Размер блока SCSI</string>
@@ -165,7 +148,6 @@
     <string name="diagnostics_perf_value_mib">%1$d МиБ</string>
     <string name="diagnostics_reset_default">Сбросить по умолчанию</string>
     <string name="diagnostics_backups_title">Резервные копии</string>
-    <string name="diagnostics_backups_subtitle">Только чтение; файлы остаются в папке приложения.</string>
     <string name="diagnostics_backup_folder">Папка резервных копий</string>
     <string name="diagnostics_backup_folder_none">Не выбрана</string>
     <string name="diagnostics_backup_choose_folder">Выбрать папку</string>
@@ -174,7 +156,6 @@
     <string name="diagnostics_change_folder">Изменить…</string>
     <string name="diagnostics_create_image">Создать</string>
     <string name="diagnostics_create_gpt_copy">Сохранить</string>
-    <string name="diagnostics_backup_file_named">Файл: %1$s</string>
     <string name="diagnostics_gpt_restore_title">Восстановить GPT из файла</string>
     <string name="diagnostics_gpt_restore_subtitle">Запись основной и резервной GPT из дампа.</string>
     <string name="tab_files">Файлы</string>
@@ -202,12 +183,9 @@
     <string name="usb_empty_bot_note">Приложение использует USB BOT (bulk-only transport). Мосты только с UAS не поддерживаются.</string>
     <string name="usb_empty_grant">Разрешить доступ к USB</string>
     <string name="usb_empty_open_settings">Открыть настройки и справку</string>
-    <string name="header_used_accessibility">Занято %1$d%% ёмкости</string>
-    <string name="header_used_caption">Занято %1$d%%, %2$s</string>
     <string name="status_overwrite_title">Перезапись связи Ventoy</string>
     <string name="status_link_exists">Ссылка для %1$s уже существует.</string>
     <string name="status_overwrite">Перезаписать связь</string>
-    <string name="log_expand">Показать журнал</string>
     <string name="theme_dark">Тёмная</string>
     <string name="theme_light">Светлая</string>
     <string name="language_label">Язык</string>
@@ -258,11 +236,7 @@
     <string name="action_ventoy_link_xml">связывание XML-файла</string>
     <string name="action_ventoy_unattend_write">запись сгенерированного unattend XML.</string>
     <string name="action_ventoy_unattend_layout">очистка и разметка диска целевого ПК через unattend.</string>
-    <string name="files_section_partition">Разделы</string>
-    <string name="files_section_folder">Папка</string>
-    <string name="files_current_partition">Текущий раздел</string>
     <string name="files_no_partitions_hint">Разделы не найдены — создайте раздел на вкладке «Разделы».</string>
-    <string name="files_up">На уровень выше</string>
     <string name="files_create_folder">Создать папку</string>
     <string name="files_folder_name">Имя папки</string>
     <string name="files_clear_selection">Снять</string>
@@ -273,10 +247,6 @@
     <string name="files_write_driver_rw">Файловый драйвер смонтирован для чтения и записи; состояние носителя неизвестно.</string>
     <string name="files_write_unknown">Состояние записи не проверено</string>
     <string name="files_current_path">Текущая папка: %1$s</string>
-    <string name="files_statuses">Статусы</string>
-    <string name="files_statuses_expanded">Статусы развёрнуты</string>
-    <string name="files_statuses_collapsed">Статусы свёрнуты</string>
-    <string name="files_status_general">Статус</string>
     <string name="files_delete_folder_confirm">Удалить папку %1$s со всем содержимым?</string>
     <string name="files_delete_confirm">Удалить %1$s?</string>
     <string name="files_open_folder">Открыть папку</string>
@@ -286,10 +256,6 @@
     <string name="files_pick_device">Выбрать с устройства</string>
     <string name="files_pick_use_file">Использовать файл</string>
     <string name="files_pick_close">Закрыть выбор</string>
-    <string name="files_pick_title_image">Выбор образа Windows</string>
-    <string name="files_pick_title_raw">Выбор источника raw-образа</string>
-    <string name="files_pick_title_ventoy">Выбор ventoy.json</string>
-    <string name="files_pick_title_template">Выбор unattend XML</string>
     <string name="files_more_actions">Дополнительные действия с файлом</string>
     <string name="type_folder">Папка</string>
     <string name="type_iso">ISO-образ</string>
@@ -302,7 +268,6 @@
     <string name="partitions_no_image">Образ не выбран</string>
     <string name="filesystem_usage_label">Свободно в ФС</string>
     <string name="filesystem_usage_known">Свободно %1$s из %2$s</string>
-    <string name="filesystem_usage_unavailable">недоступно</string>
     <string name="journal_level_error">Ошибка</string>
     <string name="journal_level_warning">Предупреждение</string>
     <string name="journal_level_success">Успех</string>
@@ -312,13 +277,8 @@
     <string name="filesystem_usage_unavailable_closed">недоступно: том закрыт до запроса.</string>
     <string name="filesystem_usage_unavailable_io">недоступно: ошибка ввода-вывода</string>
     <string name="filesystem_usage_note">Свободно в ФС (отличается от неразмеченного места диска).</string>
-    <string name="diagnostics_pick_backup">Выбрать файл копии…</string>
     <string name="confirm_ack">Понимаю, что данные будут удалены.</string>
     <string name="confirm_ack_repair">Подтверждаю перенос заголовка резервной GPT в конец диска.</string>
-    <string name="partitions_raw_source_label">Источник записи</string>
-    <string name="partitions_raw_selected">Выбран для записи</string>
-    <string name="partitions_raw_source_saf">Файл импортирован с телефона</string>
-    <string name="partitions_raw_source_staged">Копия файла с флешки (временная, исходник не изменяется)</string>
     <string name="partitions_raw_write_action">Записать образ на носитель…</string>
     <string name="partitions_raw_overwrite_note">Запись перезапишет выбранный диапазон на носителе и потребует подтверждения.</string>
     <string name="partitions_raw_write_title">Посекторная запись файла</string>

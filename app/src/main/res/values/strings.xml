@@ -11,7 +11,6 @@
     <string name="app_version_no_browser">No app can open the project page.</string>
 
     <string name="log_title_count">Log, %1$d</string>
-    <string name="log_collapse">Collapse log</string>
     <string name="log_screen_title">Log</string>
     <string name="log_back">Back to tabs</string>
     <string name="log_empty">No entries yet</string>
@@ -33,33 +32,18 @@
     <string name="files_listing">Reading the folder…</string>
 
     <string name="efi_section_title">EFI protection</string>
-    <string name="efi_missing">EFI partition (ESP/VTOYEFI) not found.</string>
-    <string name="efi_partition_label">Partition</string>
     <string name="efi_allow_writes">Allow writes to EFI</string>
-    <string name="efi_allow_hint">Active until disconnect.</string>
-    <string name="efi_policy_info_title">EFI write protection</string>
-    <string name="efi_policy_info_text">EFI LBA lock protects bootloader. Active until disconnect.</string>
     <string name="efi_confirm_title">Allow EFI writes?</string>
     <string name="efi_confirm_body">Allow write to %1$s on %2$s (LBA %3$s, %4$s sectors)? EFI corruption breaks boot.</string>
 
     <string name="partitions_create_title">Create partition</string>
     <string name="partitions_create_free_sectors">Free %1$d sectors, %2$d bytes/sector.</string>
     <string name="partitions_create_no_aligned_space">No space aligned to 1 MiB in this free region.</string>
-    <string name="partitions_range_short">Scale step: 1 MiB. Ticks indicate alignment boundaries.</string>
-    <string name="partitions_range_info_title">New partition boundaries</string>
-    <string name="partitions_range_info_text">1 MiB alignment grid.</string>
     <string name="partitions_start_lba">Start LBA</string>
-    <string name="partitions_start_support">Multiple of %1$d sectors (1 MiB alignment boundary)</string>
-    <string name="partitions_align_unavailable">1 MiB alignment is unavailable for this sector size.</string>
-    <string name="partitions_align">Align</string>
-    <string name="partitions_range_label">Boundaries, MiB</string>
     <string name="partitions_range_a11y">New partition start and end on the whole-MiB alignment grid.</string>
     <string name="partitions_range_a11y_state">Start %1$d MiB (LBA %2$d), end %3$d MiB (LBA %4$d), length %5$d MiB.</string>
-    <string name="partitions_range_ticks_a11y">1 MiB alignment ticks. Labeled ends: first aligned sector and last selectable sector of the free region.</string>
-    <string name="partitions_range_tick_edge_label">%1$d MiB, LBA %2$d</string>
     <string name="partitions_create_start_mib">Start, MiB</string>
     <string name="partitions_create_end_mib">End, MiB</string>
-    <string name="partitions_create_size_mib">Size %1$d MiB</string>
     <string name="partitions_create_start_error_greater_than_end">Start must be ≤ end</string>
     <string name="partitions_create_end_error_less_than_start">End must be greater than start</string>
     <string name="partitions_create_error_out_of_bounds">Must be 0 to %1$d MiB</string>
@@ -152,7 +136,6 @@
 
     <string name="diagnostics_checks_title">Checks</string>
     <string name="diagnostics_checks_subtitle">Read-only. It does not change data.</string>
-    <string name="diagnostics_info_empty">No data for this operation yet</string>
     <string name="diagnostics_perf_title">Performance</string>
     <string name="diagnostics_perf_subtitle">Settings take effect on the next operation.</string>
     <string name="diagnostics_perf_scsi_title">SCSI chunk</string>
@@ -165,7 +148,6 @@
     <string name="diagnostics_perf_value_mib">%1$d MiB</string>
     <string name="diagnostics_reset_default">Reset to default</string>
     <string name="diagnostics_backups_title">Backups</string>
-    <string name="diagnostics_backups_subtitle">Read-only. Files stay in the app folder.</string>
     <string name="diagnostics_backup_folder">Backup folder</string>
     <string name="diagnostics_backup_folder_none">Not selected</string>
     <string name="diagnostics_backup_choose_folder">Choose folder</string>
@@ -174,7 +156,6 @@
     <string name="diagnostics_change_folder">Change…</string>
     <string name="diagnostics_create_image">Create</string>
     <string name="diagnostics_create_gpt_copy">Save</string>
-    <string name="diagnostics_backup_file_named">File: %1$s</string>
     <string name="diagnostics_gpt_restore_title">Restore GPT from file</string>
     <string name="diagnostics_gpt_restore_subtitle">Write primary and backup GPT from dump.</string>
     <string name="tab_files">Files</string>
@@ -202,12 +183,9 @@
     <string name="usb_empty_bot_note">This app uses USB BOT (bulk-only transport). UAS-only bridges are not supported.</string>
     <string name="usb_empty_grant">Grant USB permission</string>
     <string name="usb_empty_open_settings">Open settings and guide</string>
-    <string name="header_used_accessibility">Used %1$d%% of capacity</string>
-    <string name="header_used_caption">Used %1$d%%, %2$s</string>
     <string name="status_overwrite_title">Ventoy link overwrite</string>
     <string name="status_link_exists">Link for %1$s already exists.</string>
     <string name="status_overwrite">Overwrite link</string>
-    <string name="log_expand">Show journal</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
     <string name="language_label">Language</string>
@@ -258,11 +236,7 @@
     <string name="action_ventoy_link_xml">linking the XML file</string>
     <string name="action_ventoy_unattend_write">writing the generated unattend XML.</string>
     <string name="action_ventoy_unattend_layout">wiping and partitioning the target PC disk via unattend.</string>
-    <string name="files_section_partition">Partitions</string>
-    <string name="files_section_folder">Folder</string>
-    <string name="files_current_partition">Current partition</string>
     <string name="files_no_partitions_hint">No partitions found — create one on the. Partitions tab.</string>
-    <string name="files_up">Up one level</string>
     <string name="files_create_folder">New folder</string>
     <string name="files_folder_name">Folder name</string>
     <string name="files_clear_selection">Clear</string>
@@ -273,10 +247,6 @@
     <string name="files_write_driver_rw">Filesystem driver mounted read-write; medium write state unknown.</string>
     <string name="files_write_unknown">Write state not verified</string>
     <string name="files_current_path">Current folder: %1$s</string>
-    <string name="files_statuses">Statuses</string>
-    <string name="files_statuses_expanded">Statuses expanded</string>
-    <string name="files_statuses_collapsed">Statuses collapsed</string>
-    <string name="files_status_general">Status</string>
     <string name="files_delete_folder_confirm">Delete folder %1$s with all contents?</string>
     <string name="files_delete_confirm">Delete %1$s?</string>
     <string name="files_open_folder">Open folder</string>
@@ -286,10 +256,6 @@
     <string name="files_pick_device">Choose from device</string>
     <string name="files_pick_use_file">Use file</string>
     <string name="files_pick_close">Close picker</string>
-    <string name="files_pick_title_image">Choose Windows image</string>
-    <string name="files_pick_title_raw">Choose raw image source</string>
-    <string name="files_pick_title_ventoy">Choose ventoy.json</string>
-    <string name="files_pick_title_template">Choose unattend XML</string>
     <string name="files_more_actions">More file actions</string>
     <string name="type_folder">Folder</string>
     <string name="type_iso">ISO image</string>
@@ -302,7 +268,6 @@
     <string name="partitions_no_image">No image selected</string>
     <string name="filesystem_usage_label">Free in filesystem</string>
     <string name="filesystem_usage_known">Free %1$s of %2$s</string>
-    <string name="filesystem_usage_unavailable">unavailable</string>
     <string name="journal_level_error">Error</string>
     <string name="journal_level_warning">Warning</string>
     <string name="journal_level_success">Success</string>
@@ -312,13 +277,8 @@
     <string name="filesystem_usage_unavailable_closed">unavailable: volume closed before query.</string>
     <string name="filesystem_usage_unavailable_io">unavailable: I/O error</string>
     <string name="filesystem_usage_note">Free in filesystem (differs from unallocated disk space).</string>
-    <string name="diagnostics_pick_backup">Choose backup file…</string>
     <string name="confirm_ack">I understand the data will be erased.</string>
     <string name="confirm_ack_repair">Confirm relocating backup GPT header to disk end.</string>
-    <string name="partitions_raw_source_label">Write source</string>
-    <string name="partitions_raw_selected">Selected for writing</string>
-    <string name="partitions_raw_source_saf">File imported from the phone</string>
-    <string name="partitions_raw_source_staged">Copy of a file from the stick (temporary, source untouched)</string>
     <string name="partitions_raw_write_action">Write image to the medium…</string>
     <string name="partitions_raw_overwrite_note">Writing overwrites the chosen range on the medium and asks for confirmation.</string>
     <string name="partitions_raw_write_title">Sector-by-sector file write</string>

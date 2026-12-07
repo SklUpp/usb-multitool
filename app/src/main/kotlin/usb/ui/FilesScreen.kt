@@ -1925,7 +1925,7 @@ private fun FilesPickRow(
 /**
  * Explicit localized batch phase. Never a percent: one blocking `space()` call gives no
  * progress, so the UI may state only which phase holds the partition. Null stays null so
- * callers render nothing instead of inventing [R.string.filesystem_usage_unavailable].
+ * callers render nothing.
  */
 @Composable
 internal fun filesystemUsagePhaseText(phase: FilesystemUsagePhase?): String? =

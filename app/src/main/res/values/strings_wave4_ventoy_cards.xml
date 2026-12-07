@@ -2,13 +2,10 @@
 <resources>
     <!-- Compact ventoy.json / unattend.xml config cards (wave 4). -->
     <string name="wave4_file_not_selected">File not selected</string>
-    <string name="wave4_status_path_size">%1$s, %2$s</string>
     <string name="wave4_changed_badge">Changed</string>
     <string name="wave4_editor">Editor</string>
-    <string name="wave4_write">Write</string>
     <string name="wave4_choose_ellipsis">Choose…</string>
     <string name="wave4_reset_file">Clear selection</string>
-    <string name="wave4_pick_settings_file">Choose settings file</string>
     <string name="wave4_win11_section">Windows 11 quick options</string>
     <string name="wave4_win11_bypass_tpm">Skip TPM and. Secure Boot check.</string>
     <string name="wave4_win11_local_account">Local account without internet.</string>
