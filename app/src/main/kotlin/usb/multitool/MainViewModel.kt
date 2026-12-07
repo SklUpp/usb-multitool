@@ -223,7 +223,6 @@ class MainViewModel(
     private val backupGrantScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Survives ViewModel scope cancellation so completion can still release the handle. */
     private var activeHandle: OperationHandle? = null
-    private var rawSourceHandle: OperationHandle? = null
     internal val pendingDownloadBinding: FilesDownloadBinding?
         get() = safPicker.pendingDownloadBinding
     internal val pendingDownloadRequestId: Long
@@ -1038,15 +1037,6 @@ class MainViewModel(
                 } else {
                     onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.CannotStage)))
                 }
-            }
-
-            is UiEffect.LoadRawSources -> {
-                loadRawSourceCandidates(effect.binding, effect.requestGeneration)
-            }
-
-            UiEffect.CancelRawSources -> {
-                rawSourceHandle?.cancel()
-                rawSourceHandle = null
             }
 
             is UiEffect.MeasureRawSource -> rawMeasurement.measure(effect)
@@ -2164,53 +2154,6 @@ class MainViewModel(
     // ---------------------------------------------------------------------
     // Source choosers: raw image, Ventoy link candidates, and phone import.
     // ---------------------------------------------------------------------
-
-    private fun loadRawSourceCandidates(binding: PartitionBinding, generation: Long) {
-        val pin = currentAttachmentPin()
-        val identity = state.device?.identity
-        rawSourceHandle?.cancel()
-        rawSourceHandle = submitFilesOperation(
-            title = OperationTitle.ListRawSources,
-            quiet = true,
-            foregroundService = false,
-            listFailure = { failure, diagnostic ->
-                UiIntent.RawSourceCandidatesFailed(
-                    generation = generation,
-                    identity = identity,
-                    failure = failure,
-                    diagnostic = diagnostic,
-                )
-            },
-        ) { operation ->
-            require(binding.matches(state)) { "raw source partition changed" }
-            val volume = filesSession.volumeForLocked(pin, binding.partitionId)
-            val listing = usb.image.RawSourceChooser.list(
-                volume = volume,
-                root = "/",
-                maxEntries = 1000,
-                maxDepth = 4,
-                isActive = { operation.isActive() },
-            )
-            if (currentAttachmentPin() == pin && state.device?.identity == identity) {
-                post(
-                    UiIntent.RawSourceCandidatesLoaded(
-                        generation = generation,
-                        identity = identity,
-                        candidates = listing.candidates.map {
-                            usb.ui.RawSourceCandidate(
-                                path = it.path,
-                                name = it.name,
-                                sizeBytes = it.sizeBytes,
-                                partitionId = binding.partitionId,
-                            )
-                        },
-                        truncated = listing.truncated,
-                        unreadable = listing.unreadable.size,
-                    ),
-                )
-            }
-        }
-    }
 
     private fun loadWindowsImageCandidates(generation: Long) {
         val expected = attachment.snapshot()
@@ -4738,7 +4681,7 @@ class MainViewModel(
         title: OperationTitle,
         bytesTotal: Long = -1L,
         /**
-         * Bound failure intent (FilesListFailed / RawSourceCandidatesFailed).
+         * Bound failure intent (FilesListFailed).
          * Quiet work must supply this so errors never land as free Status on op B.
          */
         listFailure: ((OperationFailure?, String?) -> UiIntent)? = null,

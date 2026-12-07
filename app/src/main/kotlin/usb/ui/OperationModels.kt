@@ -67,10 +67,6 @@ sealed interface OperationTitle {
         override val logLabel: String get() = "Check raw range"
     }
 
-    data object ListRawSources : OperationTitle {
-        override val logLabel: String get() = "List raw sources"
-    }
-
     data object ListDataPartitionFiles : OperationTitle {
         override val logLabel: String get() = "List data partition files"
     }
@@ -238,7 +234,6 @@ fun OperationTitle.originTab(): ShellTab? =
         OperationTitle.ProbeDevice,
         OperationTitle.RefreshPartitions,
         OperationTitle.CheckRawRange,
-        OperationTitle.ListRawSources,
         -> ShellTab.Partitions
 
         OperationTitle.EjectDevice -> null

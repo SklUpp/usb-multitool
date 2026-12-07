@@ -819,7 +819,7 @@ class FilesCoordinator(
         title: OperationTitle,
         bytesTotal: Long = -1L,
         /**
-         * Bound failure intent (FilesListFailed / RawSourceCandidatesFailed).
+         * Bound failure intent (FilesListFailed).
          * Quiet work must supply this so errors never land as free Status on op B.
          */
         listFailure: ((OperationFailure?, String?) -> UiIntent)? = null,

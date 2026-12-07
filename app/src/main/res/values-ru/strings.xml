@@ -647,7 +647,6 @@
     <string name="op_stage">Подготовка %1$s к записи</string>
     <string name="op_format">Форматирование %1$s</string>
     <string name="op_check_raw_range">Проверка диапазона записи</string>
-    <string name="op_list_raw_sources">Список источников raw-записи</string>
     <string name="op_list_data_partition_files">Список файлов раздела данных</string>
     <string name="op_read_xml_bindings">Чтение XML-привязок</string>
     <string name="op_remove_xml_bindings">Удаление XML-привязок</string>

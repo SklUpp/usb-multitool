@@ -201,15 +201,6 @@ internal object PartitionsReducer {
         is UiIntent.CancelRawSourceMeasurement ->
             RawTransitions.cancelRawSourceMeasurement(state)
         UiIntent.RetryRawSourceMeasurement -> retryRawSourceMeasurement(state)
-        is UiIntent.LoadRawSourceCandidates ->
-            RawTransitions.loadRawSourceCandidates(state, intent)
-        is UiIntent.RawSourceCandidatesLoaded ->
-            RawTransitions.rawSourceCandidatesLoaded(state, intent)
-        is UiIntent.RawSourceCandidatesFailed ->
-            RawTransitions.rawSourceCandidatesFailed(state, intent)
-        is UiIntent.SelectRawSource ->
-            RawTransitions.selectRawSource(state, intent)
-        UiIntent.CancelRawSourceLoad -> RawTransitions.cancelRawSourceLoad(state)
 
         else -> null
     }

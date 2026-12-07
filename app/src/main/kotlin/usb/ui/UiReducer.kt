@@ -262,31 +262,6 @@ sealed class UiIntent {
     /** Restart a failed/cancelled decode-count pass for the still-selected source. */
     data object RetryRawSourceMeasurement : UiIntent()
 
-    /** Scan the selected partition for raw-write sources; no extension filter. */
-    data object LoadRawSourceCandidates : UiIntent()
-    data class RawSourceCandidatesLoaded(
-        val generation: Long,
-        val identity: String?,
-        val candidates: List<RawSourceCandidate>,
-        val truncated: Boolean = false,
-        val unreadable: Int = 0,
-    ) : UiIntent()
-
-    /**
-     * Bound raw-source scan failure. Applied only while [generation] and [identity]
-     * still match the open chooser request — never a free [Status] that can clobber B.
-     */
-    data class RawSourceCandidatesFailed(
-        val generation: Long,
-        val identity: String?,
-        val failure: OperationFailure? = null,
-        val diagnostic: String? = null,
-    ) : UiIntent()
-
-    /** Stage [path] from the selected partition; selection alone never writes. */
-    data class SelectRawSource(val path: String, val name: String) : UiIntent()
-    data object CancelRawSourceLoad : UiIntent()
-
     /** List `.iso` names from the real Ventoy data partition `/ISO`. */
     data object LoadWindowsIsoCandidates : UiIntent()
     data class WindowsIsoCandidatesLoaded(
@@ -1054,13 +1029,6 @@ sealed interface UiEffect {
         val probeRequestId: Long,
     ) : UiEffect
 
-    data class LoadRawSources(
-        val binding: PartitionBinding,
-        val requestGeneration: Long,
-    ) : UiEffect
-
-    data object CancelRawSources : UiEffect
-
     /** Disown any running phone-file inspection; the USB guard ends only on host Finished. */
     data object CancelIsoImportInspection : UiEffect
 
@@ -1404,11 +1372,6 @@ object UiReducer {
                         // Drop parked phases so an explicit reselect can resume missing keys.
                         partitionUsagePhases = emptyMap(),
                         filesystemUsageBatchGeneration = state.filesystemUsageBatchGeneration + 1L,
-                        rawSourceCandidates = null,
-                        rawSourceCandidatesGeneration = state.rawSourceCandidatesGeneration + 1,
-                        rawSourceCandidatesIdentity = null,
-                        rawSourceCandidatesTruncated = false,
-                        rawSourceCandidatesFailure = null,
                         pendingIsoImport = null,
                         deferredIsoImport = null,
                         isoImportError = null,
@@ -1774,20 +1737,6 @@ object UiReducer {
                     // the host completion (EjectResulted) clears the flight, not the probe.
                     ejectInFlight = state.ejectInFlight && (ejectStillPinned || sameStick),
                     pendingConfirmation = confirmationAfter,
-                    rawSourceCandidates =
-                        if (probingRetain) state.rawSourceCandidates else null,
-                    rawSourceCandidatesGeneration =
-                        if (probingRetain) {
-                            state.rawSourceCandidatesGeneration
-                        } else {
-                            state.rawSourceCandidatesGeneration + 1
-                        },
-                    rawSourceCandidatesIdentity =
-                        if (probingRetain) state.rawSourceCandidatesIdentity else null,
-                    rawSourceCandidatesTruncated =
-                        if (probingRetain) state.rawSourceCandidatesTruncated else false,
-                    rawSourceCandidatesFailure =
-                        if (probingRetain) state.rawSourceCandidatesFailure else null,
                     windowsIsoCandidates =
                         if (keepVentoy) state.windowsIsoCandidates else null,
                     windowsIsoCandidatesGeneration =
@@ -1796,8 +1745,6 @@ object UiReducer {
                         } else {
                             state.windowsIsoCandidatesGeneration + 1
                         },
-                    windowsIsoCandidatesIdentity =
-                        if (keepVentoy) state.windowsIsoCandidatesIdentity else null,
                     windowsIsoCandidatesError =
                         if (keepVentoy) state.windowsIsoCandidatesError else null,
                     // Same-stick probes (onStart re-read) must not orphan an inspected

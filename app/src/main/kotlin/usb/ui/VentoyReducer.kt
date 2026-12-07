@@ -177,7 +177,6 @@ internal object VentoyReducer {
                         state.copy(
                             windowsIsoCandidates = null,
                             windowsIsoCandidatesGeneration = generation,
-                            windowsIsoCandidatesIdentity = device.identity,
                             windowsIsoCandidatesError = null,
                         ),
                         effects = listOf(

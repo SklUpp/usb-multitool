@@ -804,22 +804,10 @@ data class AppUiState(
     /** Provider SIZE for [imageUri] when it reported one. */
     val imageSizeBytes: Long? = null,
     /**
-     * Async raw-source scan for the selected partition. Null = not loaded yet;
-     * empty = loaded and none. Only accepted for [rawSourceCandidatesGeneration]
-     * and [rawSourceCandidatesIdentity].
+     * Async scanned image catalog for the selected partition (Ventoy link candidates).
      */
-    val rawSourceCandidates: List<RawSourceCandidate>? = null,
-    val rawSourceCandidatesGeneration: Long = 0L,
-    val rawSourceCandidatesIdentity: String? = null,
-    val rawSourceCandidatesTruncated: Boolean = false,
-    /**
-     * Bound scan failure for the current [rawSourceCandidatesGeneration].
-     * Stale chooser errors must not land here or in [statusMessage].
-     */
-    val rawSourceCandidatesFailure: OperationFailure? = null,
     val windowsIsoCandidates: List<RawSourceCandidate>? = null,
     val windowsIsoCandidatesGeneration: Long = 0L,
-    val windowsIsoCandidatesIdentity: String? = null,
     /**
      * Host note when the file listing was incomplete. Never rendered verbatim: the UI shows a
      * localized sentence and keeps this as the diagnostic detail.

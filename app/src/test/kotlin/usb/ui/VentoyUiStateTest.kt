@@ -89,7 +89,6 @@ class VentoyUiStateTest {
             RawSourceCandidate(path = pathA, name = "win11.iso", sizeBytes = 1L, partitionId = "1"),
         ),
         windowsIsoCandidatesGeneration = 3L,
-        windowsIsoCandidatesIdentity = state.device?.identity,
         ventoyGlobalSettings = usb.ventoy.VentoyGlobalSettings.Empty,
         ventoyFolderPath = "/",
         ventoyFolders = listOf("/ISO"),
@@ -203,7 +202,6 @@ class VentoyUiStateTest {
         assertEquals(listOf(pathA), next.windowsSelectedImages)
         // Partition-scoped file browser still resets.
         assertTrue(next.files.isEmpty())
-        assertNull(next.rawSourceCandidates)
     }
 
     // --- ToggleWindowsImage ---
