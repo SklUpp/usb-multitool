@@ -982,7 +982,7 @@ private fun RunningExitAlertDialog(
     onDismiss: () -> Unit,
 ) {
     val liveOperation = rememberLiveOperation(fallbackOperation, progressFlow)
-    val cancelable = liveOperation?.cancelable == true
+    val cancelable = OperationPresentation.isCancelable(liveOperation)
     AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.operation_in_progress_title)) },
@@ -1035,8 +1035,7 @@ private fun StatusDialog(
     onDismiss: () -> Unit,
 ) {
     val op = rememberLiveOperation(fallbackOperation, progressFlow)
-    val running = op?.state == OperationState.Running || op?.state == OperationState.Queued
-    val cancelable = running && op?.cancelable == true
+    val cancelable = OperationPresentation.isCancelable(op)
     var cancelTarget by remember(op?.token) { mutableStateOf<OperationProgress?>(null) }
     val closeLabel = stringResource(R.string.shell_status_close)
     val failureText = op?.failure

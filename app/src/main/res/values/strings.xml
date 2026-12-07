@@ -151,6 +151,7 @@
     <string name="diagnostics_backup_folder">Backup folder</string>
     <string name="diagnostics_backup_folder_none">Not selected</string>
     <string name="diagnostics_backup_choose_folder">Choose folder</string>
+    <string name="diagnostics_backups_no_device">Connect a USB drive to start a backup. Folder and restore-file selection stay available.</string>
     <string name="diagnostics_reset_selection">Reset selection</string>
     <string name="diagnostics_pick_folder">Choose folder…</string>
     <string name="diagnostics_change_folder">Change…</string>
@@ -167,6 +168,8 @@
     <string name="action_delete">Delete</string>
     <string name="action_create">Create</string>
     <string name="header_ready">Ready</string>
+    <string name="header_ejecting">Syncing and closing…</string>
+    <string name="header_ejected">Ejected — safe to unplug</string>
     <string name="header_permission">USB permission required</string>
     <string name="header_busy">Device busy</string>
     <string name="header_disconnected">Device disconnected</string>

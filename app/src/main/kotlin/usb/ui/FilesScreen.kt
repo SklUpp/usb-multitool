@@ -146,6 +146,45 @@ internal fun directoryContentKey(
     )
 
 /**
+ * Warning that the volume close/sync is unconfirmed and writes must wait for reconnect.
+ *
+ * Only the reducer's keyed latch counts: failed eject releases and failed probe releases
+ * publish it. Earlier fixes must not infer the latch from eject pins — those survive until
+ * rescan and would block writes on a healthy volume after a tab round-trip.
+ */
+internal fun volumeSyncUnconfirmedWarning(state: AppUiState): UiMessage? =
+    (state.statusMessage as? UiMessage.Key)
+        ?.takeIf { it.key == UiMessageKey.VolumeSyncUnconfirmed }
+
+/** One warning surface for an unconfirmed close/sync, with the explicit reconnect path. */
+@Composable
+private fun VolumeSyncUnconfirmedCard(
+    message: UiMessage,
+    onReconnect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = message.localized(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Button(onClick = onReconnect) {
+                Text(stringResource(R.string.files_reconnect_usb))
+            }
+        }
+    }
+}
+
+/**
  * Files tab over real volume of selected partition.
  *
  * Compact partition choice row carries measured filesystem space; folder block owns path,
@@ -234,58 +273,64 @@ fun FilesScreen(
     val writeAccess = selected?.let(state::partitionWriteAccess) ?: PartitionWriteAccess.Unknown
     val volumeWritable = writeAccess != PartitionWriteAccess.ReadOnly &&
         writeAccess != PartitionWriteAccess.DriverReadOnly
-    val canWrite = canAct && volumeWritable
+    // An unconfirmed close/sync stays read-only until the volume is reconnected.
+    val syncWarning = volumeSyncUnconfirmedWarning(state)
+    val canWrite = canAct && volumeWritable && syncWarning == null
     val uploading = state.operation?.takeIf {
         it.title is OperationTitle.UploadBatch && !it.state.isTerminal()
     }
     val uploadDescription = stringResource(R.string.files_copy_from_phone)
 
-    // Blocked release marks an unconfirmed volume close/sync after a failed probe
-    // release: partitions are cleared and presence stays Busy with no live operation.
-    // The close error alone does not prove Android claimed the device, and an
-    // Android-side unmount/eject does not reset this latch.
-    val blockedRelease = (state.statusMessage as? UiMessage.Key)
-        ?.takeIf { it.key == UiMessageKey.VolumeSyncUnconfirmed }
-    val systemBlocked = state.presence == DevicePresence.Busy &&
-        (state.operation == null || state.operation.state.isTerminal()) && blockedRelease != null
     if (state.filesVolumes.isEmpty()) {
-        if (!systemBlocked) {
-            Column(
-                modifier = modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                EmptyHint(stringResource(R.string.files_no_partitions_hint))
-                Button(
-                    onClick = { onIntent(UiIntent.SelectTab(ShellTab.Partitions)) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.files_no_partitions_cta))
+        val probing = state.operation?.takeIf {
+            it.state == OperationState.Running || it.state == OperationState.Queued
+        }?.title == OperationTitle.ProbeDevice
+        val probeStatus = (state.statusMessage as? UiMessage.Key)?.takeIf {
+            it.key == UiMessageKey.Probing ||
+                it.key == UiMessageKey.ProbeFailed ||
+                it.key == UiMessageKey.ProbeCancelled
+        }
+        // Never replace a concrete reason (not ready, busy, probe, eject) with the
+        // generic "no partitions" hint: the list is empty because of that reason.
+        val emptyReason: UiMessage? = when {
+            syncWarning != null -> null
+            probing -> UiMessage.Key(UiMessageKey.Probing)
+            probeStatus != null -> probeStatus
+            state.ejectInFlight -> UiMessage.Key(UiMessageKey.WaitForOperation)
+            state.ejected -> UiMessage.Key(UiMessageKey.EjectRescanRequired)
+            state.presence != DevicePresence.Ready ->
+                if (state.deviceBusy) {
+                    UiMessage.Key(UiMessageKey.WaitForOperation)
+                } else {
+                    UiReducer.presenceMessage(state.presence)
                 }
+            state.deviceBusy -> UiMessage.Key(UiMessageKey.WaitForOperation)
+            else -> null
+        }
+        when {
+            syncWarning != null -> {
+                VolumeSyncUnconfirmedCard(
+                    message = syncWarning,
+                    onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
+                    modifier = modifier,
+                )
+                return
             }
-            return
+            emptyReason != null -> {
+                EmptyHint(emptyReason.localized(), modifier = modifier)
+                return
+            }
         }
         Column(
             modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.tertiaryContainer,
+            EmptyHint(stringResource(R.string.files_no_partitions_hint))
+            Button(
+                onClick = { onIntent(UiIntent.SelectTab(ShellTab.Partitions)) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = blockedRelease!!.localized(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    )
-                    Button(onClick = { onIntent(UiIntent.ReconnectUsbVolume) }) {
-                        Text(stringResource(R.string.files_reconnect_usb))
-                    }
-                }
+                Text(stringResource(R.string.files_no_partitions_cta))
             }
         }
         return
@@ -329,22 +374,13 @@ fun FilesScreen(
                 if (uploading == null) {
                     OperationAction(state = state, onIntent = onIntent, ownerTab = ShellTab.Files)
                 }
-                // Matches the empty-partitions branch below: the same known blocked
-                // release state renders the localized card here too, since partitions
-                // can be retained while the volume refuses to remount.
-                if (systemBlocked) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = blockedRelease!!.localized(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                    }
+                // Partitions can be retained while the volume refuses to remount; show
+                // the same warning and reconnect path as the empty-partitions branch.
+                syncWarning?.let { warning ->
+                    VolumeSyncUnconfirmedCard(
+                        message = warning,
+                        onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
+                    )
                 }
             }
             FolderCard(

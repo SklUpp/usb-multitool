@@ -2778,8 +2778,12 @@ object UiReducer {
                     ejectInFlight = false,
                     partitionUsagePhases = emptyMap(),
                     filesystemUsageBatchGeneration = state.filesystemUsageBatchGeneration + 1L,
-                ).withStatus(intent.message?.let(UiMessage::Raw)
-                        ?: UiMessage.Key(UiMessageKey.VolumeSyncUnconfirmed)),
+                ).withStatus(
+                    UiMessage.Key(
+                        UiMessageKey.VolumeSyncUnconfirmed,
+                        intent.message?.let { listOf(it) } ?: emptyList(),
+                    ),
+                ),
             )
         }
     }
@@ -2803,6 +2807,11 @@ object UiReducer {
                         partitionUsage = emptyMap(),
                         partitionUsagePhases = emptyMap(),
                         filesystemUsageBatchGeneration = state.filesystemUsageBatchGeneration + 1L,
+                        // An explicit rescan is a fresh attach attempt: drop a stale
+                        // sync-unconfirmed latch so it cannot outlive the recovery path.
+                        statusMessage = state.statusMessage.takeUnless {
+                            it is UiMessage.Key && it.key == UiMessageKey.VolumeSyncUnconfirmed
+                        },
                     ),
                     effects = listOf(UiEffect.RescanAfterEject(state.ejectGeneration)),
                 )
