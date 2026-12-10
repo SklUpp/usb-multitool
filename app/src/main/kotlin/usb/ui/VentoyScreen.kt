@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -35,13 +33,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -56,11 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
@@ -69,12 +62,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.unit.isFinite
 import usb.multitool.R
 import usb.formatBinarySize
-import usb.ventoy.FolderReadProblem
 
 private enum class DownloadPrompt {
     Generic,
@@ -620,6 +609,11 @@ private fun VentoyVersionRow(
                     )
                 }
             }
+            Text(
+                text = stringResource(R.string.vd_version_actions_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             // A corrupt/unknown store blocks install and update; without this button the
             // only way out was an unlisted intent, so the tab looked dead.
             if (state.ventoyStoreState is usb.ventoy.VentoyReleaseStoreState.Corrupt ||
@@ -763,327 +757,10 @@ private fun RefreshingIcon(busy: Boolean) {
     }
 }
 
-
-
-
-
-
-/**
- * Windows image selection and copy status block placed inside the unified Windows section.
- * Phone import and device file selection via real callbacks, with
- * honest copying progress and confirmation gates.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WindowsImageBlock(
-    state: AppUiState,
-    onIntent: (UiIntent) -> Unit,
-) {
-    val sourceDialogIdentity = state.device?.identity
-    val sourceDialogGeneration = state.device?.attachGeneration
-    var imageSourcePrompt by remember(
-        state.device?.identity,
-        state.device?.attachGeneration,
-    ) { mutableStateOf(false) }
-
-    val selectedImage = state.filesPickSelections[FilesPickPurpose.WindowsImage]
-    val operation = state.operation
-    val isOpActive = operation?.state == OperationState.Running || operation?.state == OperationState.Queued
-    val isImageImportTarget = isOpActive &&
-        operation?.title is OperationTitle.ImportTarget &&
-        state.filesPickMode?.purpose == FilesPickPurpose.WindowsImage
-
-    val isImageInspecting = (state.isoImportSafInFlight != null || state.isoImportUsbInFlight != null) &&
-        state.filesPickMode?.purpose == FilesPickPurpose.WindowsImage
-
-    val copyingTarget = (operation?.title as? OperationTitle.ImportTarget)?.targetName
-        ?: selectedImage?.name
-
-    val fileText = when {
-        isImageImportTarget && copyingTarget != null ->
-            stringResource(R.string.windows_copying_image, copyingTarget)
-        isImageImportTarget ->
-            stringResource(R.string.windows_copying_generic)
-        selectedImage != null ->
-            stringResource(R.string.windows_file_status, selectedImage.path)
-        else ->
-            stringResource(R.string.windows_file_none)
-    }
-    val hasFile = selectedImage != null || isImageImportTarget
-
-    val chooseDescription = stringResource(R.string.ventoy_pick_windows_image_cd)
-    // Detached stick keeps the row and its empty state, only the pick action is disabled:
-    // the image is written to the stick, so no source can be chosen without one.
-    val canPickImage = state.actionsEnabled && !isUsbDetached(state.presence)
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = fileText,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = if (hasFile) FontFamily.Monospace else FontFamily.Default,
-                ),
-                color = if (hasFile) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                softWrap = true,
-                modifier = Modifier.weight(1f),
-            )
-            FilledTonalIconButton(
-                onClick = { imageSourcePrompt = true },
-                enabled = canPickImage,
-                modifier = Modifier
-                    .size(48.dp)
-                    .semantics { contentDescription = chooseDescription },
-            ) {
-                GlyphIcon(Glyph.File, size = 20.dp)
-            }
-        }
-
-        selectedImage?.path?.let { path ->
-            val digest = state.ventoyIsoSha256[path]
-            val hashing = state.ventoyIsoHashingPath == path
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = if (hashing) {
-                        stringResource(R.string.ventoy_iso_sha256_busy)
-                    } else if (digest != null) {
-                        stringResource(R.string.ventoy_iso_sha256_value, digest)
-                    } else {
-                        stringResource(R.string.ventoy_iso_sha256_missing)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = { onIntent(UiIntent.ComputeVentoyIsoSha256(path)) },
-                    enabled = state.actionsEnabled && !hashing,
-                ) {
-                    Text(stringResource(R.string.ventoy_iso_sha256))
-                }
-            }
-        }
-
-        if (state.filesPickMode?.purpose == FilesPickPurpose.WindowsImage) {
-            if (isImageInspecting) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.import_inspecting),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { onIntent(UiIntent.CancelWindowsIsoImport) }) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                }
-            }
-
-            state.isoImportError?.let { problem ->
-                Text(
-                    text = stringResource(unreadableText(problem)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                TextButton(onClick = { onIntent(UiIntent.CancelWindowsIsoImport) }) {
-                    Text(stringResource(R.string.import_error_dismiss))
-                }
-            }
-        }
-    }
-
-    if (imageSourcePrompt) {
-        ModalBottomSheet(
-            onDismissRequest = { imageSourcePrompt = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 1.dp,
-        ) {
-            Text(
-                text = chooseDescription,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.raw_choose_stick)) },
-                leadingContent = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_pick_file_usb_duotone),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        imageSourcePrompt = false
-                        onIntent(
-                            UiIntent.BeginFilesPick(
-                                purpose = FilesPickPurpose.WindowsImage,
-                                returnTab = ShellTab.Ventoy,
-                                launchSource = FilesPickLaunchSource.Files,
-                                expectedIdentity = sourceDialogIdentity,
-                                expectedAttachGeneration = sourceDialogGeneration,
-                            ),
-                        )
-                    },
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.raw_choose_phone)) },
-                leadingContent = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_pick_file_phone_duotone),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        imageSourcePrompt = false
-                        onIntent(
-                            UiIntent.BeginFilesPick(
-                                purpose = FilesPickPurpose.WindowsImage,
-                                returnTab = ShellTab.Ventoy,
-                                launchSource = FilesPickLaunchSource.Phone,
-                                expectedIdentity = sourceDialogIdentity,
-                                expectedAttachGeneration = sourceDialogGeneration,
-                            ),
-                        )
-                    },
-            )
-        }
-    }
-
-    state.pendingIsoImport?.takeIf { it.kind == WindowsImportKind.Image }?.let { proposal ->
-        ImportOverwriteDialog(
-            proposal = proposal,
-            actionsEnabled = state.actionsEnabled,
-            onReplace = { onIntent(UiIntent.ConfirmWindowsIsoImport(true)) },
-            onCancel = { onIntent(UiIntent.CancelWindowsIsoImport) },
-        )
-    }
-}
-
-/**
- * One existing directory level at a time. Tapping a row enters that folder, Up goes to the
- * parent, and the confirm button chooses the folder that is open right now. A listing that
- * was not read for the current path, or that failed, cannot confirm anything: it is
- * "unreadable", never "gone", and it never emits a hint about a remembered destination.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun ImportFolderDialog(
-    currentPath: String,
-    folders: List<String>?,
-    folderError: FolderReadProblem?,
-    loading: Boolean,
-    blocked: Boolean,
-    onEnter: (String) -> Unit,
-    onUp: () -> Unit,
-    onRefresh: () -> Unit,
-    onPick: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val listed = folders.orEmpty()
-    val trusted = folders != null && folderError == null && !loading
-    val cancelDescription = stringResource(R.string.action_cancel)
-    val parent = usb.ventoy.folderParent(currentPath)
-    val errorText =
-        when (folderError) {
-            FolderReadProblem.Missing -> stringResource(R.string.import_folder_missing)
-            FolderReadProblem.NotDirectory -> stringResource(R.string.import_folder_not_directory)
-            FolderReadProblem.Unreadable -> stringResource(R.string.import_folder_read_failed)
-            null -> null
-        }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
-    ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.import_folder_title), style = MaterialTheme.typography.titleLarge)
-                Text(text = stringResource(R.string.import_folder_current, currentPath), style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), softWrap = true, modifier = Modifier.semantics { heading() })
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.semantics { contentDescription = cancelDescription }) { GlyphIcon(Glyph.Close) }
-        }
-        Text(text = stringResource(R.string.import_folder_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
-        if (blocked) {
-            Text(text = stringResource(R.string.import_folder_blocked), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp))
-        }
-        if (loading && listed.isNotEmpty()) {
-            Text(text = stringResource(R.string.import_folder_refreshing), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp))
-        }
-        when {
-            errorText != null -> ListItem(headlineContent = { Text(text = normalizeProviderText(errorText), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) })
-            loading && listed.isEmpty() -> ListItem(headlineContent = { Text(text = stringResource(R.string.import_folder_loading), style = MaterialTheme.typography.bodySmall) })
-            folders == null && !blocked -> ListItem(headlineContent = { Text(text = stringResource(R.string.import_folder_not_loaded), style = MaterialTheme.typography.bodySmall) })
-            folders == null -> Unit
-            listed.isEmpty() -> ListItem(headlineContent = { Text(text = stringResource(R.string.import_folder_empty), style = MaterialTheme.typography.bodySmall) })
-            else -> LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                items(items = listed, key = { it }) { folder ->
-                    val name = usb.ventoy.folderName(folder)
-                    val openLabel = stringResource(R.string.import_folder_open, name)
-                    PopupChoiceBlock(enabled = !blocked, onClick = { onEnter(folder) }) {
-                        ListItem(
-                            headlineContent = { Text(text = "$name/", style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), maxLines = 1, overflow = TextOverflow.StartEllipsis, softWrap = false) },
-                            leadingContent = {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_file_folder),
-                                    contentDescription = null,
-                                )
-                            },
-                            colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                            modifier = Modifier.clearAndSetSemantics { contentDescription = openLabel },
-                        )
-                    }
-                }
-            }
-        }
-        PopupChoiceBlock(enabled = trusted && !blocked, onClick = { onPick(currentPath) }) {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.import_folder_use)) },
-                supportingContent = { Text(text = stringResource(R.string.import_destination_line, currentPath), style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), softWrap = true) },
-                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-            )
-        }
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (parent != null) {
-                TextButton(onClick = onUp, enabled = !blocked) { Text(stringResource(R.string.import_folder_up)) }
-            }
-            TextButton(onClick = onRefresh, enabled = !blocked) { Text(stringResource(R.string.unattend_refresh)) }
-        }
-    }
-}
-
 /**
  * Existing target: replacing it is destructive, and a template that brings layout or
- * destructive sections needs a second explicit tick. Nothing here deletes the phone copy.
+ * destructive sections is acknowledged by the same single tick. Nothing here deletes the
+ * phone copy.
  *
  * Shared with Files/Autounattend. AlertDialog containerColor can equal background with no
  * visible edge; this uses a tonal MD3 container with no stroke. Body scrolls at fontScale 2.0.
@@ -1096,8 +773,7 @@ internal fun ImportOverwriteDialog(
     onReplace: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    var overwriteAck by remember(proposal) { mutableStateOf(false) }
-    var markersAck by remember(proposal) { mutableStateOf(proposal.templateMarkers.isEmpty()) }
+    var destructiveAck by remember(proposal) { mutableStateOf(false) }
 
     BasicAlertDialog(
         onDismissRequest = onCancel,
@@ -1170,51 +846,33 @@ internal fun ImportOverwriteDialog(
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .toggleable(
-                                    value = markersAck,
-                                    enabled = actionsEnabled,
-                                    role = Role.Checkbox,
-                                    onValueChange = { markersAck = it },
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Checkbox(
-                                checked = markersAck,
-                                onCheckedChange = null,
-                                enabled = actionsEnabled,
-                            )
-                            Text(
-                                text = stringResource(R.string.import_markers_ack),
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
                     }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .toggleable(
-                                value = overwriteAck,
+                                value = destructiveAck,
                                 enabled = actionsEnabled,
                                 role = Role.Checkbox,
-                                onValueChange = { overwriteAck = it },
+                                onValueChange = { destructiveAck = it },
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Checkbox(
-                            checked = overwriteAck,
+                            checked = destructiveAck,
                             onCheckedChange = null,
                             enabled = actionsEnabled,
                         )
                         Text(
-                            text = stringResource(R.string.import_overwrite_ack),
+                            text = stringResource(
+                                if (proposal.templateMarkers.isEmpty()) {
+                                    R.string.import_overwrite_ack
+                                } else {
+                                    R.string.import_markers_ack
+                                },
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
                         )
@@ -1233,7 +891,7 @@ internal fun ImportOverwriteDialog(
                     }
                     TextButton(
                         onClick = onReplace,
-                        enabled = actionsEnabled && overwriteAck && markersAck,
+                        enabled = actionsEnabled && destructiveAck,
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
