@@ -128,6 +128,7 @@ internal class UsbOpenBoundary(
             is ExtVolume -> FilesystemId.EXT
             is NtfsVolume -> FilesystemId.NTFS
             is usb.fs.IsoVolume -> FilesystemId.ISO
+            is usb.fs.UdfVolume -> FilesystemId.ISO
             else -> null
         }
         return MountedFilesVolume(

@@ -1646,12 +1646,13 @@ object DiagnosticsReportExporter {
         fun quote(value: String): String = buildString {
             append('"')
             for (ch in value) {
-                when (ch) {
-                    '\\' -> append("\\\\")
-                    '"' -> append("\\\"")
-                    '\n' -> append("\\n")
-                    '\r' -> append("\\r")
-                    '\t' -> append("\\t")
+                when {
+                    ch == '\\' -> append("\\\\")
+                    ch == '"' -> append("\\\"")
+                    ch == '\n' -> append("\\n")
+                    ch == '\r' -> append("\\r")
+                    ch == '\t' -> append("\\t")
+                    ch < ' ' -> append(String.format(java.util.Locale.US, "\\u%04x", ch.code))
                     else -> append(ch)
                 }
             }
@@ -1698,7 +1699,7 @@ object DiagnosticsReportExporter {
     ): String {
         fun cell(value: String?): String {
             val text = value.orEmpty()
-            return if (text.any { it == ',' || it == '"' || it == '\n' }) {
+            return if (text.any { it == ',' || it == '"' || it == '\n' || it.isISOControl() }) {
                 '"' + text.replace("\"", "\"\"") + '"'
             } else {
                 text
@@ -1711,7 +1712,7 @@ object DiagnosticsReportExporter {
             val serial = cell(device?.serialNumber)
             val dataRows = rows(smart, extra)
             if (dataRows.isEmpty()) {
-                appendLine("$deviceLabel,$capacity,$serial,,,,")
+                appendLine("$deviceLabel,$capacity,$serial,,,,,")
             } else {
                 for (row in dataRows) {
                     appendLine(

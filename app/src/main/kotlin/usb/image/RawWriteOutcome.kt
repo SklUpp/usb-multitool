@@ -9,6 +9,9 @@ import usb.partition.RawWriteRange
 sealed interface ReadbackVerdict {
     data object Verified : ReadbackVerdict
 
+    /** Every decoded byte matched for a full pass, or only the sampled head/tail for Quick. */
+    data object VerifiedSampled : ReadbackVerdict
+
     /** The user disabled the optional readback pass; write success is not proof of content. */
     data object Skipped : ReadbackVerdict
 

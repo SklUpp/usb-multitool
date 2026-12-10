@@ -148,7 +148,7 @@ internal fun SmartDetailsRoute(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text(row.name, style = MaterialTheme.typography.labelMedium)
+                            Text(smartRowLabel(row), style = MaterialTheme.typography.labelMedium)
                             Text(
                                 text = row.value,
                                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -157,7 +157,7 @@ internal fun SmartDetailsRoute(
                             )
                             row.status?.let {
                                 Text(
-                                    text = it,
+                                    text = smartStatusLabel(it),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -352,22 +352,17 @@ internal fun VentoyPluginsRoute(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val draft = VentoyPluginSettings(
+                    themeFile = themeFile.trim(),
+                    menuAliasImage = menuAliasImage.trim(),
+                    menuAliasLabel = menuAliasLabel.trim(),
+                    autoMemdiskImage = autoMemdiskImage.trim(),
+                    injectionImage = injectionImage.trim(),
+                    injectionArchive = injectionArchive.trim(),
+                )
                 FilledTonalButton(
-                    onClick = {
-                        onIntent(
-                            UiIntent.SaveVentoyPlugins(
-                                VentoyPluginSettings(
-                                    themeFile = themeFile.trim(),
-                                    menuAliasImage = menuAliasImage.trim(),
-                                    menuAliasLabel = menuAliasLabel.trim(),
-                                    autoMemdiskImage = autoMemdiskImage.trim(),
-                                    injectionImage = injectionImage.trim(),
-                                    injectionArchive = injectionArchive.trim(),
-                                ),
-                            ),
-                        )
-                    },
-                    enabled = state.actionsEnabled && !state.ventoyPlugins.isEmpty,
+                    onClick = { onIntent(UiIntent.SaveVentoyPlugins(draft)) },
+                    enabled = state.actionsEnabled && !draft.isEmpty,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.ventoy_plugins_save))
@@ -375,4 +370,29 @@ internal fun VentoyPluginsRoute(
             }
         }
     }
+}
+
+/** Localized label for the fixed SMART summary rows; raw ATA rows keep the catalog label. */
+@Composable
+private fun smartRowLabel(row: SmartAttributeRow): String {
+    val res = when (row.id) {
+        "model" -> R.string.smart_row_model
+        "serial" -> R.string.smart_row_serial
+        "firmware" -> R.string.smart_row_firmware
+        "availability" -> R.string.smart_row_availability
+        "attributes" -> R.string.smart_row_attributes
+        "reallocated" -> R.string.smart_row_reallocated
+        "checksum" -> R.string.smart_row_checksum
+        "detail" -> R.string.smart_row_detail
+        else -> return row.name
+    }
+    return stringResource(res)
+}
+
+@Composable
+private fun smartStatusLabel(status: String): String = when (status) {
+    "Normal" -> stringResource(R.string.smart_status_normal)
+    "Warning" -> stringResource(R.string.smart_status_warning)
+    "Critical" -> stringResource(R.string.smart_status_critical)
+    else -> status
 }

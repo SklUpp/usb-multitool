@@ -756,6 +756,15 @@ class MainActivity : ComponentActivity() {
         applySystemBarIconAppearance(darkTheme)
     }
 
+    /** Resolves System mode against the current uiMode so bar icons match the Compose theme. */
+    private fun resolveDarkTheme(): Boolean {
+        val systemDark =
+            (resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return viewModel.state.isDarkTheme(systemDark)
+    }
+
     private fun applySystemBarIconAppearance(darkTheme: Boolean) {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = !darkTheme
@@ -765,7 +774,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        configureSystemBars(viewModel.state.darkTheme)
+        configureSystemBars(resolveDarkTheme())
         // The map-vs-image choice can be pending while the picker is in front across
         // Activity recreation; lose it and the result would be applied as the wrong kind.
         rescuePickMapOnly = savedInstanceState?.getBoolean(STATE_RESCUE_PICK_MAP_ONLY) ?: false
@@ -823,7 +832,7 @@ class MainActivity : ComponentActivity() {
         }
         requestPermissionsIfNeeded()
         setContent {
-            val darkTheme = viewModel.state.darkTheme
+            val darkTheme = viewModel.state.isDarkTheme(androidx.compose.foundation.isSystemInDarkTheme())
             SideEffect { applySystemBarIconAppearance(darkTheme) }
             AppShell(
                 state = viewModel.state,

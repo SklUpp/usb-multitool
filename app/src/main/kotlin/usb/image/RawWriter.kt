@@ -169,7 +169,7 @@ object RawWriter {
             handle.cancel()
             admission.acquire()
         }
-        val needsDigestPass = !source.snapshot && expectedSha256 != null
+        val needsDigestPass = expectedSha256 != null
         var knownRaw = source.decodedSizeForRawWrite
         if (knownRaw != null && !needsDigestPass) {
             // The declared length is only a hint until magic is read: a mislabeled
@@ -197,9 +197,9 @@ object RawWriter {
             }
             knownRaw = checked.bytes
         }
-        if (!source.snapshot && expectedSha256 != null && measuredSha != expectedSha256) {
+        if (expectedSha256 != null && measuredSha != expectedSha256) {
             throw SourceChangedException(
-                "source digest changed after confirmation; refusing to write",
+                "source digest does not match the expected SHA-256; refusing to write",
             )
         }
         val known = knownRaw ?: throw IllegalStateException("decoded size is unknown")
@@ -575,7 +575,9 @@ object RawWriter {
                         ),
                     )
                 }
-            val writtenPrefixMatches = outcome.verdict is ReadbackVerdict.Verified
+            val writtenPrefixMatches =
+                outcome.verdict is ReadbackVerdict.Verified ||
+                    outcome.verdict is ReadbackVerdict.VerifiedSampled
             val verdict: ReadbackVerdict =
                 if (attemptedWriteFailed && writtenPrefixMatches) {
                     // Content happens to match, but the failed request is not proof enough:
@@ -845,7 +847,15 @@ object RawWriter {
                 }
             }
         }
-        if (mismatched == 0UL) return ReadbackOutcome(ReadbackVerdict.Verified)
+        if (mismatched == 0UL) {
+            return ReadbackOutcome(
+                if (mode == RawVerifyMode.Quick) {
+                    ReadbackVerdict.VerifiedSampled
+                } else {
+                    ReadbackVerdict.Verified
+                },
+            )
+        }
         return ReadbackOutcome(
             ReadbackVerdict.Mismatch(mismatched, firstMismatchLba ?: startLba),
         )

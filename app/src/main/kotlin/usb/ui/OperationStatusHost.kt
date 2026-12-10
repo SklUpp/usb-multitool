@@ -168,6 +168,8 @@ private fun computeOperationStatusFacts(
     // Data-integrity result: stays visible after the operation ends, unlike a snackbar.
     val readback = op.rawWriteResult?.let { result ->
         val text = when (val verdict = result.readback) {
+            ReadbackVerdict.VerifiedSampled ->
+                resources.getString(R.string.raw_readback_verified_sampled)
             ReadbackVerdict.Verified ->
                 if (result.writtenBytes.toULong() == result.range.byteLength(diskSectorSize)) {
                     resources.getString(R.string.raw_readback_verified)
@@ -199,7 +201,7 @@ private fun computeOperationStatusFacts(
         val tone = when (result.readback) {
             is ReadbackVerdict.Mismatch, is ReadbackVerdict.Incomplete -> StatusTone.Error
             is ReadbackVerdict.Unverified, ReadbackVerdict.Skipped -> StatusTone.Warning
-            ReadbackVerdict.Verified -> StatusTone.Success
+            ReadbackVerdict.Verified, ReadbackVerdict.VerifiedSampled -> StatusTone.Success
         }
         val average = result.averageBytesPerSecond?.let {
             resources.getString(R.string.raw_average_speed, formatBinaryBytesPerSecond(it, numberLocale))

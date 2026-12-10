@@ -150,9 +150,12 @@ internal object PartitionsReducer {
             RawTransitions.rawSourceMeasurementStarted(state, intent)
         is UiIntent.SetRawVerifyReadback -> setRawVerifyReadback(state, intent.enabled)
         is UiIntent.SetRawVerifyMode -> {
-            when (val mode = intent.mode) {
+            when (intent.mode) {
                 RawVerifyMode.None -> setRawVerifyReadback(state, enabled = false)
-                RawVerifyMode.Quick -> ReduceResult(state.withRawVerifyMode(mode))
+                RawVerifyMode.Quick ->
+                    setRawVerifyReadback(state, enabled = true).let { result ->
+                        ReduceResult(result.state.copy(rawVerifyMode = RawVerifyMode.Quick), result.effects)
+                    }
                 RawVerifyMode.Full ->
                     setRawVerifyReadback(state, enabled = true).let { result ->
                         ReduceResult(result.state.copy(rawVerifyMode = RawVerifyMode.Full), result.effects)

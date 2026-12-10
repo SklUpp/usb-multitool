@@ -195,7 +195,7 @@ class RawWriterTest {
                 verifyMode = RawVerifyMode.Quick,
             )
         assertEquals(RawWriteStatus.Completed, quick.state)
-        assertEquals(ReadbackVerdict.Verified, quick.readback)
+        assertEquals(ReadbackVerdict.VerifiedSampled, quick.readback)
         val headEnd = (16 * 1024 * 1024 / sectorSize).toULong()
         val tailStart = (20 * 1024 * 1024 / sectorSize).toULong()
         assertTrue(disk.reads.any { it < headEnd })

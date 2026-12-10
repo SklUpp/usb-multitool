@@ -316,7 +316,11 @@ class UdfVolume(
         if (depth > UDF_MAX_ALLOCATION_DEPTH) {
             throw IOException("UDF allocation extent chain too deep")
         }
-        val end = start + length
+        val endLong = start.toLong() + length.toLong()
+        if (start < 0 || length < 0 || endLong > bytes.size) {
+            throw IOException("UDF allocation descriptor range is out of bounds")
+        }
+        val end = endLong.toInt()
         var position = start
         when (type) {
             AD_TYPE_SHORT -> while (position + 8 <= end) {
@@ -368,6 +372,9 @@ class UdfVolume(
                     throw IOException("missing UDF allocation extent descriptor")
                 }
                 val continuationLength = udfU32ToInt(continuation, 20)
+                if (continuationLength < 0 || continuationLength > continuation.size - 24) {
+                    throw IOException("UDF allocation extent descriptor overruns its block")
+                }
                 readAllocationDescriptors(
                     bytes = continuation,
                     start = 24,
@@ -515,11 +522,12 @@ class UdfVolume(
             if (length < 2 || position + length > end) break
             val partitionNumber = when (type) {
                 1 -> if (length >= 6) udfLe16(logicalVolume, position + 4) else null
-                // Type 2 (virtual/sparable/metadata) maps carry the partition number at 36.
-                // Physical metadata partitions still resolve through that number.
+                // Type 2 (virtual/metadata) map: EntityID occupies bytes 4..35, the volume
+                // sequence number sits at 36, and the partition number at 38 (OSTA UDF 2.00
+                // §2.2.8). 0xFFFF means the map does not name a usable partition.
                 2 -> when {
-                    length >= 38 -> udfLe16(logicalVolume, position + 36)
-                    length >= 6 -> udfLe16(logicalVolume, position + 4)
+                    length >= 40 -> udfLe16(logicalVolume, position + 38)
+                        .takeIf { it != 0xFFFF }
                     else -> null
                 }
                 else -> null
