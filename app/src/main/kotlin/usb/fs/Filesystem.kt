@@ -2,6 +2,7 @@ package usb.fs
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import usb.device.BlockDevice
 import usb.partition.VirtualPartition
 
 object Filesystem {
@@ -16,8 +17,15 @@ object Filesystem {
                 )
             FilesystemId.NTFS -> NtfsFs.getLabel(partition)
             FilesystemId.EXT -> extVolumeLabel(partition)
-            FilesystemId.ISO -> runCatching { IsoVolume(partition).volumeLabel }
-                .getOrNull()
+            FilesystemId.ISO -> runCatching {
+                openIsoOrUdf(partition).use { volume ->
+                    when (volume) {
+                        is IsoVolume -> volume.volumeLabel
+                        is UdfVolume -> volume.volumeLabel
+                        else -> null
+                    }
+                }
+            }.getOrNull()
         }?.trim()?.takeIf { it.isNotEmpty() }
 
     fun probe(partition: VirtualPartition): FilesystemId {
@@ -28,10 +36,24 @@ object Filesystem {
         if (isExfat(sector)) return FilesystemId.EXFAT
         if (isFat(sector)) return FilesystemId.FAT
         if (isNtfs(sector)) return FilesystemId.NTFS
-        if (IsoVolume.probe(partition)) return FilesystemId.ISO
+        if (IsoVolume.probe(partition) || UdfVolume.probe(partition)) {
+            return FilesystemId.ISO
+        }
         if (isExt(partition)) return FilesystemId.EXT
         throw UnsupportedFilesystemException("no supported filesystem signature")
     }
+
+    /**
+     * Open an ISO9660/Joliet volume when present, otherwise a read-only UDF volume.
+     * Pure UDF images (for example Windows ISOs) have no `CD001` descriptor, so the
+     * ISO probe must fail before UDF is tried; hybrid images keep Joliet names.
+     */
+    fun openIsoOrUdf(device: BlockDevice): UsbFsVolume =
+        when {
+            IsoVolume.probe(device) -> IsoVolume(device)
+            UdfVolume.probe(device) -> UdfVolume(device)
+            else -> throw UnsupportedFilesystemException("neither ISO9660 nor UDF signature")
+        }
 
     private fun isExfat(boot: ByteArray): Boolean =
         boot.size >= 11 &&

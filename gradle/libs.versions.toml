@@ -17,6 +17,7 @@ robolectric = "4.17"
 mockk = "1.14.2"
 commonsCompress = "1.26.2"
 xz = "1.10"
+zstdJni = "1.5.7-11"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -34,7 +35,7 @@ robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
-tukaani-xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
+zstd-jni = { group = "com.github.luben", name = "zstd-jni", version.ref = "zstdJni" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -210,9 +210,17 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.commons.compress)
     implementation(libs.xz)
+    implementation(libs.zstd.jni) {
+        // zstd-jni publishes a jar for desktop JVMs and an AAR with Android natives.
+        // Termux/Android must load the AAR payload, not the desktop jar.
+        artifact { type = "aar" }
+    }
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // Host unit tests run on the JVM: the jar artifact carries desktop natives so zstd
+    // code under test can load them; the AAR above supplies Android natives for the app.
+    testImplementation(libs.zstd.jni)
     testImplementation(libs.robolectric)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)

@@ -69,3 +69,6 @@
     boolean cancelled();
     void progress(long, long);
 }
+
+# Keep zstd-jni JNI entry points and native method names untouched by R8.
+-keep class com.github.luben.zstd.** { *; }

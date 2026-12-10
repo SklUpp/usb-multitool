@@ -1,6 +1,7 @@
 package usb.image
 
 import android.net.Uri
+import com.github.luben.zstd.ZstdInputStreamNoFinalizer
 import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.io.IOException
@@ -423,7 +424,10 @@ class ImageSource private constructor(
 
     private fun noteFormat(detected: ImageFormat) {
         format = detected
-        if (detected == ImageFormat.GZIP || detected == ImageFormat.XZ) {
+        if (detected == ImageFormat.GZIP ||
+            detected == ImageFormat.XZ ||
+            detected == ImageFormat.ZSTD
+        ) {
             declaredDecodedSize = null
         }
     }
@@ -479,7 +483,7 @@ class ImageSource private constructor(
         ): ImageSource {
             val named = displayName?.let(::detectImageFormat)
             val provisional = when (named) {
-                ImageFormat.GZIP, ImageFormat.XZ, ImageFormat.ISO -> named
+                ImageFormat.GZIP, ImageFormat.XZ, ImageFormat.ZSTD, ImageFormat.ISO -> named
                 else -> ImageFormat.IMG
             }
             // SIZE from the provider is the on-disk/compressed length. Do not publish it as
@@ -633,6 +637,7 @@ class ImageSource private constructor(
             val decoded: InputStream = when (format) {
                 ImageFormat.GZIP -> GZIPInputStream(raw)
                 ImageFormat.XZ -> XZCompressorInputStream(raw, true, 65_536)
+                ImageFormat.ZSTD -> ZstdInputStreamNoFinalizer(raw)
                 ImageFormat.ISO, ImageFormat.IMG -> raw
             }
             return CountedInputStream(decoded, decodedSize)

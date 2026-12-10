@@ -10,6 +10,7 @@ enum class ImageFormat {
     IMG,
     GZIP,
     XZ,
+    ZSTD,
 }
 
 /**
@@ -19,7 +20,7 @@ enum class ImageFormat {
 object ImageFormatNames {
     fun isCompressed(name: String?): Boolean =
         when (detectImageFormat(name.orEmpty())) {
-            ImageFormat.GZIP, ImageFormat.XZ -> true
+            ImageFormat.GZIP, ImageFormat.XZ, ImageFormat.ZSTD -> true
             ImageFormat.ISO, ImageFormat.IMG -> false
         }
 
@@ -56,9 +57,17 @@ object ImageFormatNames {
         ) {
             return true
         }
-        return false
+        return isZstdMagic(bytes, length)
     }
 }
+
+/** Zstandard frame magic `28 B5 2F FD` (little-endian 0xFD2FB528). */
+private fun isZstdMagic(bytes: ByteArray, length: Int): Boolean =
+    length >= 4 &&
+        bytes[0] == 0x28.toByte() &&
+        bytes[1] == 0xB5.toByte() &&
+        bytes[2] == 0x2F.toByte() &&
+        bytes[3] == 0xFD.toByte()
 
 /** Name-based format; compressed magic still wins in [classifyImageContent]. */
 fun detectImageFormat(name: String): ImageFormat {
@@ -68,6 +77,10 @@ fun detectImageFormat(name: String): ImageFormat {
             ImageFormat.GZIP
         lower.endsWith(".xz") || lower.endsWith(".img.xz") || lower.endsWith(".iso.xz") ->
             ImageFormat.XZ
+        lower.endsWith(".zst") || lower.endsWith(".zstd") ||
+            lower.endsWith(".img.zst") || lower.endsWith(".iso.zst") ||
+            lower.endsWith(".img.zstd") || lower.endsWith(".iso.zstd") ->
+            ImageFormat.ZSTD
         lower.endsWith(".iso") -> ImageFormat.ISO
         else -> ImageFormat.IMG
     }
@@ -88,6 +101,7 @@ fun detectImageFormatBytes(bytes: ByteArray): ImageFormat {
     ) {
         return ImageFormat.XZ
     }
+    if (isZstdMagic(bytes, bytes.size)) return ImageFormat.ZSTD
     return ImageFormat.IMG
 }
 
@@ -98,11 +112,14 @@ fun detectImageFormatBytes(bytes: ByteArray): ImageFormat {
  */
 fun classifyImageContent(displayName: String?, header: ByteArray): ImageFormat {
     val magic = detectImageFormatBytes(header)
-    if (magic == ImageFormat.GZIP || magic == ImageFormat.XZ) return magic
+    if (magic == ImageFormat.GZIP || magic == ImageFormat.XZ || magic == ImageFormat.ZSTD) {
+        return magic
+    }
     val named = displayName?.let(::detectImageFormat)
     return when (named) {
         ImageFormat.GZIP -> ImageFormat.GZIP
         ImageFormat.XZ -> ImageFormat.XZ
+        ImageFormat.ZSTD -> ImageFormat.ZSTD
         ImageFormat.ISO -> ImageFormat.ISO
         else -> ImageFormat.IMG
     }
