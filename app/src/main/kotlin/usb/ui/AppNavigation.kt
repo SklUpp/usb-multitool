@@ -217,6 +217,11 @@ internal fun DiagnosticsExportDialog(
         title = { Text(stringResource(R.string.smart_export_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.vd_diag_export_serial_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 DiagnosticsExportFormat.entries.forEach { format ->
                     TextButton(
                         onClick = {
@@ -326,6 +331,11 @@ internal fun VentoyPluginsRoute(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Text(
+                    text = stringResource(R.string.vd_plugins_intro),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 OutlinedTextField(
                     value = themeFile,
                     onValueChange = { themeFile = it },
@@ -336,23 +346,25 @@ internal fun VentoyPluginsRoute(
                 OutlinedTextField(
                     value = menuAliasImage,
                     onValueChange = { menuAliasImage = it },
-                    label = { Text(stringResource(R.string.ventoy_plugins_menu_alias)) },
+                    label = { Text(stringResource(R.string.vd_plugins_menu_alias_image_label)) },
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
+                    isError = menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = menuAliasLabel,
                     onValueChange = { menuAliasLabel = it },
-                    label = { Text(stringResource(R.string.ventoy_plugins_menu_alias)) },
+                    label = { Text(stringResource(R.string.vd_plugins_menu_alias_text_label)) },
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_label_hint)) },
+                    isError = menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = autoMemdiskImage,
                     onValueChange = { autoMemdiskImage = it },
-                    label = { Text(stringResource(R.string.ventoy_plugins_auto_memdisk)) },
+                    label = { Text(stringResource(R.string.vd_plugins_auto_memdisk_image_label)) },
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -360,19 +372,23 @@ internal fun VentoyPluginsRoute(
                 OutlinedTextField(
                     value = injectionImage,
                     onValueChange = { injectionImage = it },
-                    label = { Text(stringResource(R.string.ventoy_plugins_injection)) },
+                    label = { Text(stringResource(R.string.vd_plugins_injection_image_label)) },
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
+                    isError = injectionImage.isBlank() != injectionArchive.isBlank(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = injectionArchive,
                     onValueChange = { injectionArchive = it },
-                    label = { Text(stringResource(R.string.ventoy_plugins_injection)) },
+                    label = { Text(stringResource(R.string.vd_plugins_injection_archive_label)) },
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_archive_hint)) },
+                    isError = injectionImage.isBlank() != injectionArchive.isBlank(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val menuAliasHalfFilled = menuAliasImage.isBlank() != menuAliasLabel.isBlank()
+                val injectionHalfFilled = injectionImage.isBlank() != injectionArchive.isBlank()
                 val draft = VentoyPluginSettings(
                     themeFile = themeFile.trim(),
                     menuAliasImage = menuAliasImage.trim(),
@@ -381,9 +397,26 @@ internal fun VentoyPluginsRoute(
                     injectionImage = injectionImage.trim(),
                     injectionArchive = injectionArchive.trim(),
                 )
+                // A group that is half filled would silently drop one side in ventoy.json;
+                // name the missing half and keep Save disabled instead of guessing.
+                if (menuAliasHalfFilled) {
+                    Text(
+                        text = stringResource(R.string.vd_plugins_menu_alias_half),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (injectionHalfFilled) {
+                    Text(
+                        text = stringResource(R.string.vd_plugins_injection_half),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 FilledTonalButton(
                     onClick = { onIntent(UiIntent.SaveVentoyPlugins(draft)) },
-                    enabled = state.actionsEnabled && !draft.isEmpty,
+                    enabled = state.actionsEnabled && !draft.isEmpty &&
+                        !menuAliasHalfFilled && !injectionHalfFilled,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.ventoy_plugins_save))

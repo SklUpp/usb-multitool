@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Редактор плагинов Ventoy: отдельные подписи для полей групп. -->
+    <string name="vd_plugins_intro">Меняются только заполненные разделы ventoy.json. Заполненные записи псевдонима меню и внедрения добавляются или обновляются на месте.</string>
+    <string name="vd_plugins_menu_alias_image_label">Псевдоним меню: путь к образу</string>
+    <string name="vd_plugins_menu_alias_text_label">Псевдоним меню: текст в меню</string>
+    <string name="vd_plugins_auto_memdisk_image_label">auto_memdisk: путь к образу</string>
+    <string name="vd_plugins_injection_image_label">Внедрение: путь к образу</string>
+    <string name="vd_plugins_injection_archive_label">Внедрение: путь к архиву</string>
+    <string name="vd_plugins_menu_alias_half">Для псевдонима меню нужны и путь к образу, и текст в меню — или ни одного.</string>
+    <string name="vd_plugins_injection_half">Для внедрения нужны и путь к образу, и путь к архиву — или ни одного.</string>
+
+    <!-- Пояснение к действиям версии Ventoy. -->
+    <string name="vd_version_actions_note">Обновление сохраняет файлы на разделе данных. Установка стирает весь накопитель.</string>
+
+    <!-- Разделы диагностики: копия, восстановление, ремонт GPT. -->
+    <string name="vd_diag_section_backup">Резервная копия</string>
+    <string name="vd_diag_section_restore">Восстановление</string>
+    <string name="vd_diag_section_repair">Ремонт GPT</string>
+    <string name="vd_diag_repair_hint">Переносит резервную GPT в конец диска; разделы не меняются.</string>
+    <string name="vd_diag_backup_folder_change">Изменить…</string>
+    <string name="vd_diag_backup_folder_hint">Сюда записываются образы восстановления и копии GPT.</string>
+    <string name="vd_diag_create_rescue_hint">Сохранить текущие секторы и карту накопителя.</string>
+    <string name="vd_diag_create_gpt_hint">Сохранить основную и резервную таблицы GPT.</string>
+    <string name="vd_diag_restore_files_hint">Файлы читаются с накопителя или телефона.</string>
+    <string name="vd_diag_pick_rescue_file">Образ или карта…</string>
+    <string name="vd_diag_pick_rescue_folder">Папка…</string>
+    <string name="vd_diag_pick_map_button">Выбрать карту…</string>
+    <string name="vd_diag_pick_gpt_file_button">Файл GPT…</string>
+    <string name="vd_diag_clear_button">Очистить</string>
+
+    <!-- Экспорт отчёта диагностики: формат и серийный номер накопителя. -->
+    <string name="vd_diag_export_txt">Экспорт отчёта (.txt)</string>
+    <string name="vd_diag_export_title">Экспортировать отчёт диагностики?</string>
+    <string name="vd_diag_export_serial_warning">Отчёт .txt содержит модель накопителя, его серийный номер и журнал устройства. Передавайте его только туда, где это допустимо.</string>
+    <string name="vd_diag_export_confirm">Экспорт .txt</string>
+
+    <!-- Дополнительная группа генератора Autounattend. -->
+    <string name="vd_unattend_advanced">Дополнительно</string>
+    <string name="vd_unattend_advanced_hint">Имя компьютера и локальная учётная запись</string>
+</resources>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ventoy plugin editor: distinct labels for grouped fields. -->
+    <string name="vd_plugins_intro">Only filled sections change ventoy.json. Filled menu alias and injection entries are added, or updated in place.</string>
+    <string name="vd_plugins_menu_alias_image_label">Menu alias: image path</string>
+    <string name="vd_plugins_menu_alias_text_label">Menu alias: menu text</string>
+    <string name="vd_plugins_auto_memdisk_image_label">auto_memdisk: image path</string>
+    <string name="vd_plugins_injection_image_label">Injection: image path</string>
+    <string name="vd_plugins_injection_archive_label">Injection: archive path</string>
+    <string name="vd_plugins_menu_alias_half">Menu alias needs both an image path and menu text, or neither.</string>
+    <string name="vd_plugins_injection_half">Injection needs both an image path and an archive path, or neither.</string>
+
+    <!-- Ventoy version action explanation. -->
+    <string name="vd_version_actions_note">Update keeps the files on the data partition. Install erases the whole stick.</string>
+
+    <!-- Diagnostics backup / restore / GPT repair sections. -->
+    <string name="vd_diag_section_backup">Backup</string>
+    <string name="vd_diag_section_restore">Restore</string>
+    <string name="vd_diag_section_repair">GPT repair</string>
+    <string name="vd_diag_repair_hint">Moves the backup GPT to the disk end; partitions stay intact.</string>
+    <string name="vd_diag_backup_folder_change">Change…</string>
+    <string name="vd_diag_backup_folder_hint">Rescue images and GPT copies are written here.</string>
+    <string name="vd_diag_create_rescue_hint">Save the current stick sectors and map.</string>
+    <string name="vd_diag_create_gpt_hint">Save the primary and backup GPT headers.</string>
+    <string name="vd_diag_restore_files_hint">Files are read from the stick or the phone.</string>
+    <string name="vd_diag_pick_rescue_file">Image or map…</string>
+    <string name="vd_diag_pick_rescue_folder">Folder…</string>
+    <string name="vd_diag_pick_map_button">Pick map…</string>
+    <string name="vd_diag_pick_gpt_file_button">GPT file…</string>
+    <string name="vd_diag_clear_button">Clear</string>
+
+    <!-- Diagnostics report export: states the format and the drive serial it contains. -->
+    <string name="vd_diag_export_txt">Export report (.txt)</string>
+    <string name="vd_diag_export_title">Export diagnostics report?</string>
+    <string name="vd_diag_export_serial_warning">The .txt report contains the drive model, its serial number, and the on-device log. Share it only where that is acceptable.</string>
+    <string name="vd_diag_export_confirm">Export .txt</string>
+
+    <!-- Autounattend generator advanced group. -->
+    <string name="vd_unattend_advanced">Advanced</string>
+    <string name="vd_unattend_advanced_hint">Computer name and local account</string>
+</resources>

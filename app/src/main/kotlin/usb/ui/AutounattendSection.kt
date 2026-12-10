@@ -158,10 +158,6 @@ internal fun AutounattendSection(
     ) { mutableStateOf(false) }
     var generateOpen by remember { mutableStateOf(false) }
     var xmlEditorOpen by remember { mutableStateOf(false) }
-    var folderKind by remember(
-        state.device?.identity,
-        state.device?.attachGeneration,
-    ) { mutableStateOf<WindowsImportKind?>(null) }
 
     LaunchedEffect(state.pendingImportFolderPick) {
         val kind = state.pendingImportFolderPick ?: return@LaunchedEffect
@@ -169,17 +165,17 @@ internal fun AutounattendSection(
             onIntent(UiIntent.ImportFolderPickOpened)
             return@LaunchedEffect
         }
-        folderKind = kind
+        onIntent(
+            UiIntent.BeginFilesPick(
+                purpose = FilesPickPurpose.WindowsTemplate,
+                returnTab = ShellTab.Ventoy,
+                target = FilesPickTarget.Folder,
+                initialPath = "/",
+                expectedIdentity = templateSourceIdentity,
+                expectedAttachGeneration = templateSourceGeneration,
+            ),
+        )
         onIntent(UiIntent.ImportFolderPickOpened)
-    }
-
-    LaunchedEffect(folderKind) {
-        if (folderKind != null &&
-            state.ventoyFolders == null &&
-            !state.ventoyFoldersLoading
-        ) {
-            onIntent(UiIntent.LoadVentoyFolders)
-        }
     }
     LaunchedEffect(state.operation?.state, state.operation?.title) {
         if (xmlEditorOpen &&
@@ -442,7 +438,12 @@ internal fun AutounattendSection(
         val linkTarget = state.windowsLinkTargetImage
         LaunchedEffect(pickedTemplate, linkTarget) {
             val picked = pickedTemplate ?: return@LaunchedEffect
-            if (picked.isDirectory) return@LaunchedEffect
+            if (picked.isDirectory) {
+                // Folder target: the confirmed directory is the phone-import destination.
+                onIntent(UiIntent.ClearFilesPickSelection(FilesPickPurpose.WindowsTemplate))
+                onPickWindowsFile(WindowsImportKind.XmlTemplate, picked.path)
+                return@LaunchedEffect
+            }
             val target = linkTarget
             if (target != null) {
                 onIntent(UiIntent.ClearFilesPickSelection(FilesPickPurpose.WindowsTemplate))
@@ -662,28 +663,20 @@ internal fun AutounattendSection(
             onPhone = {
                 templateSourcePrompt = false
                 onIntent(UiIntent.SetWindowsLinkTarget(null))
-                folderKind = WindowsImportKind.XmlTemplate
+                onIntent(
+                    UiIntent.BeginFilesPick(
+                        purpose = FilesPickPurpose.WindowsTemplate,
+                        returnTab = ShellTab.Ventoy,
+                        target = FilesPickTarget.Folder,
+                        initialPath = "/",
+                        expectedIdentity = templateSourceIdentity,
+                        expectedAttachGeneration = templateSourceGeneration,
+                    ),
+                )
             },
         )
     }
 
-    folderKind?.let {
-        ImportFolderDialog(
-            currentPath = state.ventoyFolderPath,
-            folders = state.ventoyFolders,
-            folderError = state.ventoyFoldersError,
-            loading = state.ventoyFoldersLoading,
-            blocked = !state.actionsEnabled,
-            onEnter = { onIntent(UiIntent.OpenVentoyFolder(it)) },
-            onUp = { onIntent(UiIntent.VentoyFolderUp) },
-            onRefresh = { onIntent(UiIntent.LoadVentoyFolders) },
-            onPick = { directory ->
-                folderKind = null
-                onPickWindowsFile(WindowsImportKind.XmlTemplate, directory)
-            },
-            onDismiss = { folderKind = null },
-        )
-    }
     state.pendingIsoImport?.takeIf { it.kind == WindowsImportKind.XmlTemplate }?.let { proposal ->
         ImportOverwriteDialog(
             proposal = proposal,
@@ -2585,16 +2578,6 @@ private fun OfficialControlKeyPickerDialog(
 }
 
 @Composable
-private fun kindLabel(kind: VentoyControlKeyKind): String =
-    when (kind) {
-        VentoyControlKeyKind.FLAG -> stringResource(R.string.wave4_key_kind_flag)
-        VentoyControlKeyKind.CHOICE -> stringResource(R.string.wave4_key_kind_choice)
-        VentoyControlKeyKind.INTEGER -> stringResource(R.string.wave4_key_kind_integer)
-        VentoyControlKeyKind.TEXT -> stringResource(R.string.wave4_key_kind_text)
-        VentoyControlKeyKind.PATH -> stringResource(R.string.wave4_key_kind_path)
-    }
-
-@Composable
 private fun knownControlTitle(key: String): String =
     when (key) {
         "VTOY_WIN11_BYPASS_CHECK" -> stringResource(R.string.settings_known_bypass_checks)
@@ -2613,8 +2596,11 @@ private fun knownOptionLabel(key: String, value: String): String =
     }
 
 /**
- * Target-PC layout acknowledgement. Deliberately has no device identity: the disk belongs to
- * the machine being installed, not to the stick in the phone.
+ * Target-PC layout confirmation: shows the exact snapshot and requires an explicit Apply.
+ * The single destructive acknowledgement is collected in the generator dialog, so this
+ * dialog cannot be reached without it and does not ask for a second tick.
+ * Deliberately has no device identity: the disk belongs to the machine being installed,
+ * not to the stick in the phone.
  */
 @Composable
 private fun LayoutConfirmDialog(
@@ -2623,7 +2609,6 @@ private fun LayoutConfirmDialog(
     onConfirm: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var acknowledged by remember(confirmation) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.layout_confirm_title)) },
@@ -2704,22 +2689,10 @@ private fun LayoutConfirmDialog(
                     )
                 }
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .toggleable(
-                            value = acknowledged,
-                            enabled = actionsEnabled,
-                            role = Role.Checkbox,
-                            onValueChange = { acknowledged = it },
-                        ),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Checkbox(
-                        checked = acknowledged,
-                        onCheckedChange = null,
-                        enabled = actionsEnabled,
-                    )
                     Text(
                         text = stringResource(R.string.layout_confirm_ack),
                         style = MaterialTheme.typography.bodySmall,
@@ -2731,7 +2704,7 @@ private fun LayoutConfirmDialog(
         confirmButton = {
             TextButton(
                 onClick = { onConfirm(true) },
-                enabled = actionsEnabled && acknowledged,
+                enabled = actionsEnabled,
             ) { Text(stringResource(R.string.layout_confirm_apply)) }
         },
         dismissButton = {
@@ -2790,6 +2763,9 @@ private fun GenerateDialog(
     var accountName by remember(document) { mutableStateOf(existingAccount?.name.orEmpty()) }
     var accountPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var advancedOpen by remember(document) {
+        mutableStateOf(existing?.computerName != null || existingAccount != null)
+    }
     val showPasswordLabel = stringResource(
         if (passwordVisible) R.string.params_account_password_hide
         else R.string.params_account_password_show,
@@ -2807,7 +2783,10 @@ private fun GenerateDialog(
         }
     }
     val markers = document?.destructiveMarkers.orEmpty()
-    var destructiveAck by remember(document) { mutableStateOf(markers.isEmpty()) }
+    // One plan-level acknowledgement covers destructive template markers and a manually
+    // entered layout. The layout dialog below stays read-only and still requires Apply.
+    var destructiveAck by remember(document) { mutableStateOf(false) }
+    val planNeedsAck = markers.isNotEmpty() || layoutOn
     fun selectProfile(next: WindowsProfile) {
         profile = next
         when (next) {
@@ -2871,12 +2850,11 @@ private fun GenerateDialog(
         }
     val layoutValid = !layoutOn || !layoutChangedForValidation || layoutProblems.isEmpty()
     val accountValid = !accountOn || accountName.isNotBlank()
-    // Destructive markers are only accepted with an explicit tick; a null digest would be
-    // refused by the backend, so the button stays disabled instead.
-    val digestReady = markers.isEmpty() || (destructiveAck && document?.templateSha256 != null)
+    // A null digest would be refused by the backend, so the button stays disabled instead.
+    val digestReady = markers.isEmpty() || document?.templateSha256 != null
     val validXmlName = xmlName.isNotBlank() && xmlName.endsWith(".xml", true) && '/' !in xmlName && ".." !in xmlName
     val canGenerate = actionsEnabled && validXmlName && language.isNotBlank() && layoutValid && accountValid &&
-        digestReady
+        digestReady && (!planNeedsAck || destructiveAck)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2970,66 +2948,98 @@ private fun GenerateDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                SwitchRow(
-                    label = stringResource(R.string.params_computer),
-                    checked = computerOn,
-                    onCheckedChange = { computerOn = it },
-                    enabled = actionsEnabled,
-                )
-                if (computerOn) {
-                    OutlinedTextField(
-                        value = computer,
-                        onValueChange = { computer = it },
-                        label = { Text(stringResource(R.string.params_computer_value)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(
+                            enabled = actionsEnabled,
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.vd_unattend_advanced),
+                            onClick = { advancedOpen = !advancedOpen },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.vd_unattend_advanced),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(R.string.vd_unattend_advanced_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    GlyphIcon(
+                        glyph = if (advancedOpen) Glyph.ChevronUp else Glyph.ChevronDown,
+                        size = 22.dp,
                     )
                 }
-                SwitchRow(
-                    label = stringResource(R.string.params_account),
-                    checked = accountOn,
-                    onCheckedChange = { accountOn = it },
-                    enabled = actionsEnabled,
-                )
-                if (accountOn) {
-                    OutlinedTextField(
-                        value = accountName,
-                        onValueChange = { accountName = it },
-                        label = { Text(stringResource(R.string.params_account_name)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = accountPassword,
-                        onValueChange = { accountPassword = it },
-                        label = { Text(stringResource(R.string.params_account_password)) },
-                        singleLine = true,
-                        visualTransformation = if (passwordVisible) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { passwordVisible = !passwordVisible },
-                                modifier = Modifier.semantics {
-                                    contentDescription = showPasswordLabel
-                                },
-                            ) {
-                                GlyphIcon(
-                                    glyph = if (passwordVisible) Glyph.EyeOff else Glyph.Eye,
-                                    size = 20.dp,
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                if (advancedOpen) {
                     SwitchRow(
-                        label = stringResource(R.string.params_account_admin),
-                        checked = accountAdmin,
-                        onCheckedChange = { accountAdmin = it },
+                        label = stringResource(R.string.params_computer),
+                        checked = computerOn,
+                        onCheckedChange = { computerOn = it },
                         enabled = actionsEnabled,
                     )
+                    if (computerOn) {
+                        OutlinedTextField(
+                            value = computer,
+                            onValueChange = { computer = it },
+                            label = { Text(stringResource(R.string.params_computer_value)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    SwitchRow(
+                        label = stringResource(R.string.params_account),
+                        checked = accountOn,
+                        onCheckedChange = { accountOn = it },
+                        enabled = actionsEnabled,
+                    )
+                    if (accountOn) {
+                        OutlinedTextField(
+                            value = accountName,
+                            onValueChange = { accountName = it },
+                            label = { Text(stringResource(R.string.params_account_name)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = accountPassword,
+                            onValueChange = { accountPassword = it },
+                            label = { Text(stringResource(R.string.params_account_password)) },
+                            singleLine = true,
+                            visualTransformation = if (passwordVisible) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { passwordVisible = !passwordVisible },
+                                    modifier = Modifier.semantics {
+                                        contentDescription = showPasswordLabel
+                                    },
+                                ) {
+                                    GlyphIcon(
+                                        glyph = if (passwordVisible) Glyph.EyeOff else Glyph.Eye,
+                                        size = 20.dp,
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        SwitchRow(
+                            label = stringResource(R.string.params_account_admin),
+                            checked = accountAdmin,
+                            onCheckedChange = { accountAdmin = it },
+                            enabled = actionsEnabled,
+                        )
+                    }
                 }
                 SwitchRow(
                     label = stringResource(R.string.params_layout),
@@ -3174,6 +3184,8 @@ private fun GenerateDialog(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
+                }
+                if (planNeedsAck) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
