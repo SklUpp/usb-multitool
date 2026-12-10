@@ -38,4 +38,5 @@
     <!-- Autounattend generator advanced group. -->
     <string name="vd_unattend_advanced">Advanced</string>
     <string name="vd_unattend_advanced_hint">Computer name and local account</string>
+    <string name="vd_account_name_required">Account name is required while the account toggle is on.</string>
 </resources>

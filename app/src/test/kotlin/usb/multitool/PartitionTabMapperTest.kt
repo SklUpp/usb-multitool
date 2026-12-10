@@ -2,6 +2,7 @@ package usb.multitool
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import usb.fs.FilesystemId
@@ -16,13 +17,33 @@ class PartitionTabMapperTest {
                 Partition(2048UL, 4096UL, name = "", type = "basic"),
                 Partition(8192UL, 1024UL, name = "VTOYEFI", type = "EFI"),
             ),
-        ) { FilesystemId.FAT }
+            filesystemProbe = { FilesystemId.FAT },
+        )
         assertEquals(listOf("1", "2"), rows.map { it.id })
         assertEquals("Partition 1", rows[0].name)
         assertEquals("VTOYEFI", rows[1].name)
         assertTrue(!rows[0].readOnly)
         assertTrue(rows[1].readOnly)
         assertEquals(FilesystemId.FAT, rows[0].filesystemId)
+    }
+
+    @Test
+    fun probesVolumeKindOnlyForIsoVolumes() {
+        var kindCalls = 0
+        val fat = mapPartitionTabs(
+            listOf(Partition(2048UL, 4096UL, name = "DATA", type = "basic")),
+            filesystemProbe = { FilesystemId.FAT },
+            volumeKindProbe = { kindCalls++; usb.ui.VolumeKind.Udf },
+        )
+        assertEquals(0, kindCalls)
+        assertNull(fat[0].volumeKind)
+        val iso = mapPartitionTabs(
+            listOf(Partition(2048UL, 4096UL, name = "ISO", type = "basic")),
+            filesystemProbe = { FilesystemId.ISO },
+            volumeKindProbe = { kindCalls++; usb.ui.VolumeKind.Udf },
+        )
+        assertEquals(1, kindCalls)
+        assertEquals(usb.ui.VolumeKind.Udf, iso[0].volumeKind)
     }
 
     @Test

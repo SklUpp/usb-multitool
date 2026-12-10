@@ -2978,6 +2978,15 @@ private fun GenerateDialog(
                         size = 22.dp,
                     )
                 }
+                if (!advancedOpen && !accountValid) {
+                    // The offending field is collapsed; surface the reason so Generate is
+                    // not silently disabled.
+                    Text(
+                        text = stringResource(R.string.vd_account_name_required),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 if (advancedOpen) {
                     SwitchRow(
                         label = stringResource(R.string.params_computer),
