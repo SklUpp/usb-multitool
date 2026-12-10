@@ -320,6 +320,7 @@ fun VentoyScreen(
                 opaque = true,
                 ejected = state.ejected,
                 onRescan = { onIntent(UiIntent.RequestEjectRescan) },
+                onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
             )
         }
     }

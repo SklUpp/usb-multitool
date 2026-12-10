@@ -175,6 +175,7 @@ internal fun ShellTabs(
                             modifier = Modifier.fillMaxSize(),
                             ejected = state.ejected,
                             onRescan = { onIntent(UiIntent.RequestEjectRescan) },
+                            onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
                         )
                     } else {
                         tabStateHolder.SaveableStateProvider(target.name) {

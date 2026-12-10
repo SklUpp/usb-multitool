@@ -1987,6 +1987,7 @@ internal fun UsbEmptyState(
     onOpenSettings: () -> Unit = {},
     ejected: Boolean = false,
     onRescan: () -> Unit = {},
+    onReconnect: () -> Unit = {},
 ) {
     Column(
         modifier = modifier.padding(vertical = 8.dp),
@@ -2008,7 +2009,7 @@ internal fun UsbEmptyState(
             ),
             style = MaterialTheme.typography.bodyMedium,
         )
-        if (!ejected) Surface(
+        if (!ejected && presence != DevicePresence.Disconnected) Surface(
             shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier
@@ -2051,6 +2052,14 @@ internal fun UsbEmptyState(
             ) {
                 Text(stringResource(R.string.usb_ejected_rescan))
             }
+        } else if (presence == DevicePresence.Disconnected) {
+            // Re-plugging is not always possible; the host can release the claim now.
+            Button(
+                onClick = onReconnect,
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
+                Text(stringResource(R.string.files_reconnect_usb))
+            }
         } else if (presence == DevicePresence.PermissionRequired) {
             Button(
                 onClick = onRequestPermission,
@@ -2083,6 +2092,7 @@ internal fun DetachedUsbScaffold(
     opaque: Boolean = false,
     ejected: Boolean = false,
     onRescan: () -> Unit = {},
+    onReconnect: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val body: @Composable () -> Unit = {
@@ -2103,6 +2113,7 @@ internal fun DetachedUsbScaffold(
                     onOpenSettings = onOpenSettings,
                     ejected = ejected,
                     onRescan = onRescan,
+                    onReconnect = onReconnect,
                 )
                 content()
             }
