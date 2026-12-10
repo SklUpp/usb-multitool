@@ -1,5 +1,6 @@
 package usb.image
 
+import com.github.luben.zstd.Zstd
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -546,6 +547,58 @@ class ImageSourceTest {
             }
         }
         awaitFreshCloseBudget()
+    }
+
+    @Test
+    fun zstdMagicAndExtensionAreRecognized() {
+        val magic = byteArrayOf(0x28, 0xB5.toByte(), 0x2F, 0xFD.toByte())
+        assertEquals(ImageFormat.ZSTD, detectImageFormatBytes(magic))
+        assertEquals(ImageFormat.ZSTD, detectImageFormat("ubuntu.iso.zst"))
+        assertEquals(ImageFormat.ZSTD, detectImageFormat("disk.img.zstd"))
+        assertEquals(ImageFormat.ZSTD, classifyImageContent("ubuntu.iso", magic))
+        assertTrue(ImageFormatNames.isCompressed("disk.img.zst"))
+        assertFalse(ImageFormatNames.isCompressed("disk.img"))
+    }
+
+    @Test
+    fun zstdFramesDecodeAndMeasure() {
+        val payload = ByteArray(256) { (it * 7).toByte() }
+        val compressed = Zstd.compress(payload)
+        val source =
+            ImageSource.fromContent(
+                openRaw = { ByteArrayInputStream(compressed) },
+                displayName = "ubuntu.iso.zst",
+                size = compressed.size.toLong(),
+            )
+        source.open().use { input ->
+            assertEquals(ImageFormat.ZSTD, source.format)
+            assertTrue(input.readBytes().contentEquals(payload))
+            assertNull(input.decodedSizeHint)
+        }
+        assertNull(source.declaredDecodedSize)
+        assertEquals(payload.size.toLong(), source.measureDecodedBytes())
+    }
+
+    @Test
+    fun concatenatedZstdFramesAreAllDecoded() {
+        val first = ByteArray(64) { 1 }
+        val second = ByteArray(48) { 2 }
+        val combined = Zstd.compress(first) + Zstd.compress(second)
+        val source = ImageSource.fromBytes(combined)
+        source.open().use { input ->
+            assertEquals(ImageFormat.ZSTD, source.format)
+            assertTrue(input.readBytes().contentEquals(first + second))
+        }
+        assertEquals((first.size + second.size).toLong(), source.measureDecodedBytes())
+    }
+
+    @Test
+    fun zstdMeasurementStopsAtLimit() {
+        val bomb = Zstd.compress(ByteArray(1 shl 20) { 3 })
+        val source = ImageSource.fromBytes(bomb)
+        assertThrows(ImageTooLargeException::class.java) {
+            source.measureDecodedBytes(limitBytes = 1024)
+        }
     }
 
     /** Wait until prior tests released every admission token and close worker. */
