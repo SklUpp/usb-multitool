@@ -659,7 +659,6 @@ fun AppShell(
                                     versionName = installedVersion,
                                     onIntent = onIntent,
                                     onBack = backFromSettings,
-                                    onPickBackupFolder = onPickBackupFolder,
                                     themeMode = state.themeMode,
                                     onSelectThemeMode = { onIntent(UiIntent.SetThemeMode(it)) },
                                     modifier = Modifier.weight(1f),
@@ -1745,13 +1744,12 @@ internal fun SectionCard(
     trailing: (@Composable () -> Unit)? = null,
     /** Overrides the muted section label; the default keeps the existing section styling. */
     titleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
         modifier = modifier.fillMaxWidth(),
     ) {
         ListItem(
@@ -1778,8 +1776,8 @@ internal fun SectionCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             content()
         }
@@ -1880,9 +1878,14 @@ internal fun <T> CompactChoice(
 }
 
 @Composable
-internal fun InfoRow(label: String, value: String, monospaceValue: Boolean = false) {
+internal fun InfoRow(
+    label: String,
+    value: String,
+    monospaceValue: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1918,6 +1921,7 @@ internal fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
     hint: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     ListItem(
         headlineContent = {
@@ -1946,7 +1950,7 @@ internal fun SwitchRow(
         },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .heightIn(min = 48.dp)

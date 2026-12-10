@@ -1122,4 +1122,6 @@
     <string name="msg_importing_into">Importing %1$s into %2$s…</string>
     <string name="log_clear_title">Clear the journal?</string>
     <string name="log_clear_body">Every line is removed from the app journal. Android logcat is not affected.</string>
+    <string name="msg_cannot_read_usb_detail">Cannot read the USB device: %1$s</string>
+    <string name="msg_cannot_read_partition_table_detail">Cannot read the partition table: %1$s</string>
 </resources>

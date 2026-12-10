@@ -37,7 +37,6 @@ internal fun SettingsScreen(
     versionName: String?,
     onIntent: (UiIntent) -> Unit,
     onBack: () -> Unit,
-    onPickBackupFolder: () -> Unit,
     modifier: Modifier = Modifier,
     /**
      * Optional four-state appearance mode. When both this and [onSelectThemeMode] are supplied
@@ -81,10 +80,8 @@ internal fun SettingsScreen(
                 onSelectThemeMode = onSelectThemeMode,
             )
             SettingsPerformance(enabled = !state.deviceBusy)
-            SettingsBackups(
-                state = state,
-                onPickBackupFolder = onPickBackupFolder,
-            )
+            // The backup folder is chosen where backups run (Diagnostics) so the two
+            // screens cannot disagree about the current grant.
             Md3SectionCard(title = stringResource(R.string.settings_about_title)) {
                 Text(
                     text = versionName?.let { stringResource(R.string.app_version_label, it) }
@@ -134,41 +131,6 @@ private fun SettingsAppearance(
 @Composable
 private fun SettingsPerformance(enabled: Boolean) {
     PerformanceSettingsSection(enabled = enabled)
-}
-
-@Composable
-private fun SettingsBackups(
-    state: AppUiState,
-    onPickBackupFolder: () -> Unit,
-) {
-    Md3SectionCard(title = stringResource(R.string.diagnostics_backups_title)) {
-        Text(
-            text = state.backupFolderUri?.let(::normalizedRestorePath)
-                ?: stringResource(R.string.diagnostics_backup_folder_none),
-            style = MaterialTheme.typography.bodyMedium,
-            softWrap = true,
-            color = if (state.backupFolderUri != null && !state.backupFolderUsable) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
-        if (state.backupFolderUri != null && !state.backupFolderUsable) {
-            Text(
-                text = stringResource(R.string.msg_backup_folder_permission_lost),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        SettingRow(
-            label = stringResource(
-                if (state.backupFolderUri == null) R.string.diagnostics_pick_folder
-                else R.string.diagnostics_change_folder,
-            ),
-            value = "",
-            onClick = onPickBackupFolder,
-        )
-    }
 }
 
 @Composable

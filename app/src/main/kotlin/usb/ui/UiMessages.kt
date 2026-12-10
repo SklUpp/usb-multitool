@@ -199,9 +199,20 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.msg_cannot_delete_staging, *safeArgs.toTypedArray())
             UiMessageKey.CannotStage -> stringResource(R.string.msg_cannot_stage)
             UiMessageKey.CannotReadUsb ->
-                stringResource(R.string.msg_cannot_read_usb)
+                if (safeArgs.isEmpty()) {
+                    stringResource(R.string.msg_cannot_read_usb)
+                } else {
+                    stringResource(R.string.msg_cannot_read_usb_detail, *safeArgs.toTypedArray())
+                }
             UiMessageKey.CannotReadPartitionTable ->
-                stringResource(R.string.msg_cannot_read_partition_table)
+                if (safeArgs.isEmpty()) {
+                    stringResource(R.string.msg_cannot_read_partition_table)
+                } else {
+                    stringResource(
+                        R.string.msg_cannot_read_partition_table_detail,
+                        *safeArgs.toTypedArray(),
+                    )
+                }
             UiMessageKey.FolderListChanged -> stringResource(R.string.msg_folder_list_changed)
             UiMessageKey.CreatedFolder ->
                 stringResource(R.string.msg_created_folder, *safeArgs.toTypedArray())

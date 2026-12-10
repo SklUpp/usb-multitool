@@ -131,41 +131,16 @@ internal fun Md3SectionCard(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-    ) {
-        ListItem(
-            headlineContent = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = titleColor,
-                    modifier = Modifier.semantics { heading() },
-                )
-            },
-            supportingContent = subtitle?.let {
-                {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            trailingContent = trailing,
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            content()
-        }
-    }
+    // One card implementation for the whole app; this alias keeps the M3 call sites.
+    SectionCard(
+        title = title,
+        modifier = modifier,
+        subtitle = subtitle,
+        trailing = trailing,
+        titleColor = titleColor,
+        containerColor = containerColor,
+        content = content,
+    )
 }
 
 /**
@@ -227,32 +202,12 @@ internal fun Md3InfoRow(
     modifier: Modifier = Modifier,
     monospaceValue: Boolean = false,
 ) {
-    ListItem(
-        modifier = modifier.fillMaxWidth(),
-        headlineContent = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        trailingContent = {
-            Text(
-                text = value,
-                style = if (monospaceValue) {
-                    MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                    )
-                } else {
-                    MaterialTheme.typography.bodySmall
-                },
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.End,
-                softWrap = true,
-            )
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    // One dense fact row shared with every screen; a ListItem wasted 56 dp per fact.
+    InfoRow(
+        label = label,
+        value = value,
+        monospaceValue = monospaceValue,
+        modifier = modifier,
     )
 }
 
@@ -266,45 +221,13 @@ internal fun Md3SwitchRow(
     enabled: Boolean = true,
     hint: String? = null,
 ) {
-    ListItem(
-        headlineContent = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                },
-            )
-        },
-        supportingContent = hint?.let {
-            {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (enabled) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                    },
-                )
-            }
-        },
-        trailingContent = {
-            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .heightIn(min = 48.dp)
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            ),
+    SwitchRow(
+        label = label,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        hint = hint,
+        modifier = modifier,
     )
 }
 
