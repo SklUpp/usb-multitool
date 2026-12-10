@@ -1110,4 +1110,17 @@
     <string name="usb_ejected_hint">Приложение освободило накопитель. Отключите его или запустите повторный поиск.</string>
     <string name="usb_ejected_rescan">Искать USB</string>
     <string name="ventoy_store_recovery_hint">Сохранённый релиз Ventoy повреждён, установка и обновление заблокированы. Загрузите проверенный релиз.</string>
+    <string name="msg_attachment_changed_reselect_file">Накопитель изменился: выберите файл заново.</string>
+    <string name="msg_attachment_changed_reselect_iso">Накопитель изменился: выберите ISO заново.</string>
+    <string name="msg_attachment_changed_reselect_template">Накопитель изменился: шаблон не выбран.</string>
+    <string name="msg_no_ventoy_control_change">Настройки Ventoy не изменились: применять нечего.</string>
+    <string name="msg_no_ventoy_plugin_field">Заполните хотя бы одно поле плагина перед сохранением.</string>
+    <string name="msg_template_destructive_sections">Шаблон содержит деструктивные разделы: %1$s. Для привязки потребуется отдельное подтверждение.</string>
+    <string name="msg_import_folder_missing">Папка импорта больше не существует; выберите её заново.</string>
+    <string name="msg_overwrite_not_confirmed">Перезапись не подтверждена; ничего не импортировано.</string>
+    <string name="msg_confirm_target_layout">Подтвердите разметку диска целевого ПК перед созданием XML.</string>
+    <string name="msg_generating_unattend_xml">Создание unattend XML…</string>
+    <string name="msg_importing_into">Импорт %1$s в %2$s…</string>
+    <string name="log_clear_title">Очистить журнал?</string>
+    <string name="log_clear_body">Все строки журнала приложения будут удалены. Системный logcat не затрагивается.</string>
 </resources>

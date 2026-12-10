@@ -2379,7 +2379,7 @@ class MainViewModel(
         fun reportAttachmentChanged() {
             post(
                 UiIntent.Status(
-                    UiMessage.Raw("USB attachment changed; re-select the file to import"),
+                    UiMessage.Key(UiMessageKey.AttachmentChangedReselectFile),
                 ),
             )
         }
@@ -2525,7 +2525,7 @@ class MainViewModel(
         fun reportAttachmentChanged() {
             post(
                 UiIntent.Status(
-                    UiMessage.Raw("USB attachment changed; re-select the file to import"),
+                    UiMessage.Key(UiMessageKey.AttachmentChangedReselectFile),
                 ),
             )
         }
@@ -2613,10 +2613,9 @@ class MainViewModel(
                     if (markers.isNotEmpty()) {
                         post(
                             UiIntent.Status(
-                                UiMessage.Raw(
-                                    "Template has destructive sections: " +
-                                        markers.joinToString(", ") +
-                                        "; binding it will need a separate confirmation",
+                                UiMessage.Key(
+                                    UiMessageKey.TemplateDestructiveSections,
+                                    listOf(markers.joinToString(", ")),
                                 ),
                             ),
                         )
@@ -2646,9 +2645,8 @@ class MainViewModel(
                     // reopen the folder picker instead of leaving only a generic I/O error.
                     post(
                         UiIntent.Status(
-                            UiMessage.Raw(
-                                failure.message ?: "import folder is gone; pick it again",
-                            ),
+                            failure.message?.let(UiMessage::Raw)
+                                ?: UiMessage.Key(UiMessageKey.ImportFolderMissing),
                         ),
                     )
                     post(
@@ -2707,15 +2705,15 @@ class MainViewModel(
         if (attachGeneration != proposal.attachGeneration ||
             state.device?.identity != proposal.identity
         ) {
-            onIntent(UiIntent.Status(UiMessage.Raw("USB attachment changed; re-select the file")))
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.AttachmentChangedReselectFile)))
             return
         }
         if (proposal.exists && !overwrite) {
-            onIntent(UiIntent.Status(UiMessage.Raw("Overwrite was not confirmed; nothing was imported")))
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.OverwriteNotConfirmed)))
             return
         }
         if (!proposal.exists && overwrite) {
-            onIntent(UiIntent.Status(UiMessage.Raw("Overwrite was not confirmed for a new file")))
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.OverwriteNotConfirmed)))
             return
         }
         val resolver = getApplication<Application>().contentResolver
@@ -2879,7 +2877,7 @@ class MainViewModel(
                     if (proposal.kind == usb.ui.WindowsImportKind.XmlTemplate && templateStale) {
                         onIntent(
                             UiIntent.Status(
-                                UiMessage.Raw("USB attachment changed; template was not selected"),
+                                UiMessage.Key(UiMessageKey.AttachmentChangedReselectTemplate),
                             ),
                         )
                     } else if (proposal.kind == usb.ui.WindowsImportKind.XmlTemplate &&
@@ -3006,7 +3004,7 @@ class MainViewModel(
         if (bypass == null && localAccount == null) {
             onIntent(
                 UiIntent.Status(
-                    UiMessage.Raw("No Windows control change to save (global Ventoy flags)"),
+                    UiMessage.Key(UiMessageKey.NoVentoyControlChange),
                 ),
             )
             return
@@ -3075,7 +3073,7 @@ class MainViewModel(
 
     private fun saveVentoyPlugins(plugins: VentoyPluginSettings) {
         if (plugins.isEmpty) {
-            onIntent(UiIntent.Status(UiMessage.Raw("No ventoy.json plugin field to save")))
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.NoVentoyPluginField)))
             return
         }
         val opTitle = OperationTitle.SaveVentoyPlugins
@@ -3576,7 +3574,7 @@ class MainViewModel(
                         } else {
                             onIntent(
                                 UiIntent.Status(
-                                    UiMessage.Raw("USB attachment changed; template was not selected"),
+                                    UiMessage.Key(UiMessageKey.AttachmentChangedReselectTemplate),
                                 ),
                             )
                         }

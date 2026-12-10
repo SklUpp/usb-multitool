@@ -194,9 +194,31 @@ enum class UiMessageKey {
     ImportPickerExhausted,
     /** The durable request-code mark could not be secured or the picker could not open. */
     ImportPickerUnavailable,
+    /** The stick changed while importing; the previously chosen source is void. */
+    AttachmentChangedReselectFile,
+    /** Same for an ISO chosen on the Ventoy data partition. */
+    AttachmentChangedReselectIso,
+    /** Same for an XML template chosen earlier. */
+    AttachmentChangedReselectTemplate,
+    /** No Ventoy control value changed, so there is nothing to apply. */
+    NoVentoyControlChange,
+    /** No ventoy.json plugin field was filled in. */
+    NoVentoyPluginField,
+    /** Args = comma-separated markers found in the XML template. */
+    TemplateDestructiveSections,
+    /** The import folder kept in state no longer exists on the stick. */
+    ImportFolderMissing,
+    /** An overwrite was requested but the confirmation flag was not set. */
+    OverwriteNotConfirmed,
     ImageCleared,
     ImageReady,
     WritingXml,
+    /** XML generation needs the target-PC layout acknowledged first. */
+    ConfirmTargetLayout,
+    /** Generation is running; the write follows as its own step. */
+    GeneratingUnattendXml,
+    /** Args = file name, destination directory. */
+    ImportingInto,
     BackupCleared,
     BackupReady,
     RescueImageCleared,

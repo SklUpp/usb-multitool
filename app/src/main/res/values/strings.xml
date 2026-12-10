@@ -1109,4 +1109,17 @@
     <string name="usb_ejected_hint">The app released the drive. Unplug it or rescan to pick up a different one.</string>
     <string name="usb_ejected_rescan">Rescan USB</string>
     <string name="ventoy_store_recovery_hint">The cached Ventoy release is unreadable, so install and update are blocked. Download a verified release to recover.</string>
+    <string name="msg_attachment_changed_reselect_file">USB attachment changed; re-select the file.</string>
+    <string name="msg_attachment_changed_reselect_iso">USB attachment changed; re-select the ISO.</string>
+    <string name="msg_attachment_changed_reselect_template">USB attachment changed; the template was not selected.</string>
+    <string name="msg_no_ventoy_control_change">No Ventoy setting changed; nothing to apply.</string>
+    <string name="msg_no_ventoy_plugin_field">Fill at least one plugin field before saving.</string>
+    <string name="msg_template_destructive_sections">Template contains destructive sections: %1$s. Binding it will need a separate confirmation.</string>
+    <string name="msg_import_folder_missing">The import folder is gone; pick it again.</string>
+    <string name="msg_overwrite_not_confirmed">Overwrite was not confirmed; nothing was imported.</string>
+    <string name="msg_confirm_target_layout">Confirm the target PC disk layout before generating XML.</string>
+    <string name="msg_generating_unattend_xml">Generating the unattend XML…</string>
+    <string name="msg_importing_into">Importing %1$s into %2$s…</string>
+    <string name="log_clear_title">Clear the journal?</string>
+    <string name="log_clear_body">Every line is removed from the app journal. Android logcat is not affected.</string>
 </resources>

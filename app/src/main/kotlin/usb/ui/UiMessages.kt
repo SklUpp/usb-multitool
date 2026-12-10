@@ -97,10 +97,35 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.msg_import_picker_exhausted)
             UiMessageKey.ImportPickerUnavailable ->
                 stringResource(R.string.msg_import_picker_unavailable)
+            UiMessageKey.AttachmentChangedReselectFile ->
+                stringResource(R.string.msg_attachment_changed_reselect_file)
+            UiMessageKey.AttachmentChangedReselectIso ->
+                stringResource(R.string.msg_attachment_changed_reselect_iso)
+            UiMessageKey.AttachmentChangedReselectTemplate ->
+                stringResource(R.string.msg_attachment_changed_reselect_template)
+            UiMessageKey.NoVentoyControlChange ->
+                stringResource(R.string.msg_no_ventoy_control_change)
+            UiMessageKey.NoVentoyPluginField ->
+                stringResource(R.string.msg_no_ventoy_plugin_field)
+            UiMessageKey.TemplateDestructiveSections ->
+                stringResource(
+                    R.string.msg_template_destructive_sections,
+                    *safeArgs.toTypedArray(),
+                )
+            UiMessageKey.ImportFolderMissing ->
+                stringResource(R.string.msg_import_folder_missing)
+            UiMessageKey.OverwriteNotConfirmed ->
+                stringResource(R.string.msg_overwrite_not_confirmed)
             UiMessageKey.ImageCleared -> stringResource(R.string.msg_image_cleared)
             UiMessageKey.ImageReady ->
                 stringResource(R.string.msg_image_ready, *safeArgs.toTypedArray())
             UiMessageKey.WritingXml -> stringResource(R.string.msg_writing_xml, *safeArgs.toTypedArray())
+            UiMessageKey.ConfirmTargetLayout ->
+                stringResource(R.string.msg_confirm_target_layout)
+            UiMessageKey.GeneratingUnattendXml ->
+                stringResource(R.string.msg_generating_unattend_xml)
+            UiMessageKey.ImportingInto ->
+                stringResource(R.string.msg_importing_into, *safeArgs.toTypedArray())
             UiMessageKey.BackupCleared -> stringResource(R.string.msg_backup_cleared)
             UiMessageKey.BackupReady -> stringResource(R.string.msg_backup_ready, *safeArgs.toTypedArray())
             UiMessageKey.RescueImageCleared -> stringResource(R.string.msg_rescue_image_cleared)

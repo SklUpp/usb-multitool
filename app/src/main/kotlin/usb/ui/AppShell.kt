@@ -83,6 +83,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -224,7 +225,18 @@ fun AppShell(
     UsbMultitoolTheme(themeMode = state.themeMode) {
         // Navigation 3 back stack: MainTabs is the root; Settings, Logs, SMART, Ventoy
         // plugins and the MOK guide are real entries with predictive back.
-        val navBackStack = remember { mutableStateListOf<AppRoute>(AppRoute.MainTabs) }
+        // The stack survives process death; an unknown id restores to the work shell.
+        val navBackStack = rememberSaveable(
+            saver = listSaver<SnapshotStateList<AppRoute>, String>(
+                save = { stack -> stack.map { it.persistenceId() } },
+                restore = { ids ->
+                    val routes = ids.mapNotNull { appRouteFromPersistenceId(it) }
+                    mutableStateListOf<AppRoute>(
+                        *(if (routes.isEmpty()) listOf(AppRoute.MainTabs) else routes).toTypedArray(),
+                    )
+                },
+            ),
+        ) { mutableStateListOf<AppRoute>(AppRoute.MainTabs) }
         val currentRoute = navBackStack.lastOrNull() ?: AppRoute.MainTabs
         val journalOpen = currentRoute == AppRoute.Logs
         val settingsOpen = currentRoute == AppRoute.Settings
@@ -625,9 +637,12 @@ fun AppShell(
             }
             // One Navigation 3 layer for every secondary destination. MainTabs renders
             // nothing, so the tab shell underneath stays composed and stateful.
+            // Route editors own text fields; the shell Scaffold consumes window insets,
+            // so the keyboard would otherwise cover them.
             NavDisplay(
                 backStack = navBackStack,
                 onBack = { navBackStack.popRoute() },
+                modifier = Modifier.imePadding(),
                 entryProvider = entryProvider {
                     entry<AppRoute.MainTabs> { }
                     entry<AppRoute.Settings> {
@@ -694,6 +709,28 @@ fun AppShell(
                     }
                 },
             )
+            // A running operation must stay visible and cancelable on Settings/Logs/SMART/
+            // Plugins too; those routes cover the shell strip.
+            if (currentRoute.overlaysShell() && state.operation != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(
+                            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+                        ),
+                ) {
+                    LiveOperationStatusHost(
+                        fallbackOperation = state.operation,
+                        progressFlow = progressFlow,
+                        diskSectorSize = state.diskSectorSize,
+                        statusMessage = state.statusMessage,
+                        statusSequence = state.statusSequence,
+                        operationStatusSequence = state.operationStatusSequence,
+                        numberLocale = state.numberLocale,
+                        onOpenDetails = { statusDialogOpen = true },
+                    )
+                }
+            }
         }
 
 
@@ -1038,6 +1075,7 @@ private fun LiveOperationStatusHost(
     operationStatusSequence: Long,
     numberLocale: Locale,
     onOpenDetails: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val liveOperation = rememberLiveOperation(fallbackOperation, progressFlow)
     OperationStatusHost(
@@ -1048,6 +1086,7 @@ private fun LiveOperationStatusHost(
         operationStatusSequence = operationStatusSequence,
         numberLocale = numberLocale,
         onOpenDetails = onOpenDetails,
+        modifier = modifier,
     )
 }
 
@@ -1465,6 +1504,7 @@ private fun LogScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
     var confirmCopy by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     val backText = stringResource(R.string.log_back)
     val copyLabel = stringResource(R.string.log_copy_all)
     val clearLabel = stringResource(R.string.log_clear)
@@ -1519,10 +1559,8 @@ private fun LogScreen(
                 GlyphIcon(glyph = Glyph.Copy, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(
-                onClick = {
-                    onIntent(UiIntent.ClearLog)
-                    snackbarScope.launch { snackbarHostState.showSnackbar(clearSnackbar) }
-                },
+                // The journal is the only copy of engine history; clear only on request.
+                onClick = { confirmClear = true },
                 enabled = lines.isNotEmpty(),
                 modifier = Modifier
                     .size(48.dp)
@@ -1592,6 +1630,30 @@ private fun LogScreen(
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.padding(bottom = 12.dp),
+        )
+    }
+
+    if (confirmClear) {
+        AppAlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.log_clear_title)) },
+            text = { Text(stringResource(R.string.log_clear_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        onIntent(UiIntent.ClearLog)
+                        snackbarScope.launch { snackbarHostState.showSnackbar(clearSnackbar) }
+                    },
+                ) {
+                    Text(stringResource(R.string.log_clear))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
         )
     }
 

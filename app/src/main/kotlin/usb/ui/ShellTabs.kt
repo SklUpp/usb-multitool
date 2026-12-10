@@ -221,13 +221,8 @@ internal fun ShellTabs(
                                 onOpenSmartDetails = onOpenSmartDetails,
                                 onExportDiagnostics = onExportDiagnostics,
                             )
-                            ShellTab.Settings -> SettingsScreen(
-                                state = state,
-                                versionName = versionName,
-                                onIntent = onIntent,
-                                onBack = onBackFromSettings,
-                                onPickBackupFolder = onPickBackupFolder,
-                            )
+                            // Settings is a Navigation 3 route, never tab content.
+                            ShellTab.Settings -> Unit
                         }
                         }
                     }

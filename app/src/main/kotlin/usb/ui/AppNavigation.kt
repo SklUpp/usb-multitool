@@ -55,6 +55,27 @@ sealed interface AppRoute : NavKey {
     data object VentoyMokGuide : AppRoute
 }
 
+/** Stable id for [rememberSaveable] persistence of the navigation stack. */
+internal fun AppRoute.persistenceId(): String = when (this) {
+    AppRoute.MainTabs -> "main"
+    AppRoute.Settings -> "settings"
+    AppRoute.Logs -> "logs"
+    AppRoute.SmartDetails -> "smart"
+    AppRoute.VentoyPlugins -> "ventoy_plugins"
+    AppRoute.VentoyMokGuide -> "ventoy_mok"
+}
+
+/** Inverse of [persistenceId]; unknown ids are dropped on restore. */
+internal fun appRouteFromPersistenceId(id: String): AppRoute? = when (id) {
+    "main" -> AppRoute.MainTabs
+    "settings" -> AppRoute.Settings
+    "logs" -> AppRoute.Logs
+    "smart" -> AppRoute.SmartDetails
+    "ventoy_plugins" -> AppRoute.VentoyPlugins
+    "ventoy_mok" -> AppRoute.VentoyMokGuide
+    else -> null
+}
+
 /** True when [route] must cover the tab shell and hide the navigation suite. */
 internal fun AppRoute.overlaysShell(): Boolean = this != AppRoute.MainTabs
 

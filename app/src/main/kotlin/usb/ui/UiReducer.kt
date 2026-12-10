@@ -2383,7 +2383,7 @@ object UiReducer {
                             state.copy(
                                 pendingConfirmation = null,
                                 pendingAutounattendRawWrite = null,
-                            ).withStatus(UiMessage.Raw("Writing unattend XML")),
+                            ).withStatus(UiMessage.Key(UiMessageKey.WritingXml, listOf(target))),
                             effects = listOf(
                                 UiEffect.WriteAutounattendRaw(
                                     xmlName = pendingRaw.xmlName,
@@ -2436,16 +2436,14 @@ object UiReducer {
                             state.copy(
                                 pendingConfirmation = null,
                                 diskLayoutConfirmation = VentoyReducer.layoutConfirmation(layout, plan),
-                            ).withStatus(UiMessage.Raw(
-                                    "Confirm the target PC disk layout before generating XML",
-                                )),
+                            ).withStatus(UiMessage.Key(UiMessageKey.ConfirmTargetLayout)),
                         )
                     } else {
                         ReduceResult(
                             state.copy(
                                 pendingConfirmation = null,
                                 pendingAutounattendGeneration = null,
-                            ).withStatus(UiMessage.Raw("Generating unattend XML")),
+                            ).withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXml)),
                             effects = listOf(
                                 UiEffect.GenerateAutounattend(
                                     xmlName = pendingGen.xmlName,
@@ -3036,9 +3034,7 @@ object UiReducer {
         return ReduceResult(
             state.copy(
                 deferredIsoImport = null,
-            ).withStatus(UiMessage.Raw(
-                        "Importing ${proposal.targetName} into ${proposal.directory}",
-                    )),
+            ).withStatus(UiMessage.Key(UiMessageKey.ImportingInto, listOf(proposal.targetName, proposal.directory))),
             effects = listOf(
                 UiEffect.ImportIso(
                     isoImport = proposal,
