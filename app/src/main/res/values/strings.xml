@@ -132,7 +132,7 @@
     <string name="partitions_create_no_format">Do not format</string>
     <string name="partitions_volume_label_label">Volume label</string>
     <string name="partitions_volume_label_support">The filesystem sets the length limit and allowed characters.</string>
-    <string name="files_no_partitions_cta">Open. Partitions</string>
+    <string name="files_no_partitions_cta">Open Partitions</string>
 
     <string name="diagnostics_checks_title">Checks</string>
     <string name="diagnostics_checks_subtitle">Read-only. It does not change data.</string>
@@ -162,7 +162,7 @@
     <string name="tab_files">Files</string>
     <string name="tab_ventoy">Ventoy</string>
     <string name="tab_partitions">Partitions</string>
-    <string name="tab_diagnostics">Service</string>
+    <string name="tab_diagnostics">Diagnostics</string>
     <string name="action_confirm">Confirm</string>
     <string name="action_confirm_wait">Confirm (%1$ds)</string>
     <string name="action_delete">Delete</string>
@@ -242,7 +242,7 @@
     <string name="action_ventoy_link_xml">linking the XML file</string>
     <string name="action_ventoy_unattend_write">writing the generated unattend XML.</string>
     <string name="action_ventoy_unattend_layout">wiping and partitioning the target PC disk via unattend.</string>
-    <string name="files_no_partitions_hint">No partitions found — create one on the. Partitions tab.</string>
+    <string name="files_no_partitions_hint">No partitions found — create one on the Partitions tab.</string>
     <string name="files_create_folder">New folder</string>
     <string name="files_folder_name">Folder name</string>
     <string name="files_copy_from_phone">Copy from phone</string>
@@ -334,7 +334,7 @@
     <string name="raw_map_metadata_backup_unknown">Backup GPT offset unknown: overlap detection may be incomplete.</string>
     <string name="raw_map_snap_ticks_a11y">Partition and disk edges for magnetic snapping.</string>
     <string name="raw_map_snap_hint">Span is locked to image size. Dragging adjusts start LBA with magnetic snapping to 1 MiB partition boundaries. Exact sector can be typed in the LBA field.</string>
-    <string name="raw_map_snap_state">Start LBA %1$d, end LBA %2$d %3$d snap edges are drawn.</string>
+    <string name="raw_map_snap_state">Start LBA %1$d, end LBA %2$d. Snap edges drawn: %3$d.</string>
     <string name="partitions_raw_write_subtitle">Writes to the medium itself, not into a filesystem.</string>
     <string name="raw_write_not_partition_note">Sector write does not create a partition or filesystem. The written bytes are not visible as files; read them only via raw range verification or restore.</string>
     <string name="partitions_delete_staged">Delete staged file</string>
@@ -442,7 +442,7 @@
     <string name="diagnostics_gpt_blob">Backup bytes: %1$s (%2$s primary + %3$s backup sectors of %4$s bytes)</string>
     <string name="diagnostics_gpt_geometry">Captured disk: %1$s sectors; usable LBA %2$s–%3$s.</string>
     <string name="diagnostics_gpt_partitions">Partitions in backup: %1$s</string>
-    <string name="diagnostics_gpt_valid">Headers, entry. CRCs and partition bounds validate.</string>
+    <string name="diagnostics_gpt_valid">Headers, entry CRCs, and partition bounds validate.</string>
     <string name="diagnostics_pick_image_folder">Choose restore folder</string>
     <string name="diagnostics_restore_image">Restore image and map</string>
     <string name="diagnostics_selected_file">Selected file</string>
@@ -633,7 +633,7 @@
     <string name="msg_target_changed">Target partition changed.</string>
     <string name="partitions_gpt_primary_damaged_title">Primary GPT damaged</string>
     <string name="partitions_gpt_primary_damaged_body">Primary GPT damaged. Partition edits locked.</string>
-    <string name="partitions_gpt_restore_allowed">Restore GPT from a saved dump file is available on the. Diagnostics tab.</string>
+    <string name="partitions_gpt_restore_allowed">Restore GPT from a saved dump file is available on the Diagnostics tab.</string>
     <string name="partitions_gpt_repair_blocked">Primary GPT damaged. Use restore from file.</string>
     <string name="diagnostics_gpt_restore_allowed">Allowed: writes verified primary and backup GPT pair from selected dump.</string>
     <string name="msg_gpt_primary_damaged">Primary GPT damaged. Restore first.</string>
@@ -711,7 +711,7 @@
     <string name="layout_total">Partitions total: %1$d MiB.</string>
     <string name="layout_wipe">WillWipeDisk=true: Windows Setup will wipe this disk.</string>
     <string name="params_account">Local account</string>
-    <string name="params_account_admin">Add to. Administrators</string>
+    <string name="params_account_admin">Add to Administrators</string>
     <string name="params_account_name">Account name</string>
     <string name="params_account_password">Password (optional)</string>
     <string name="params_account_password_show">Show password</string>
@@ -767,7 +767,7 @@
     <string name="settings_win11_nro_hint">1 — allow local account creation without internet or MS account (BypassNRO)</string>
     <string name="settings_help_title">Global Ventoy settings</string>
     <string name="settings_help_text">Settings are read from the control section of /ventoy/ventoy.json. Known keys are edited via toggles; custom keys are edited manually. Unrecognized JSON sections are preserved.</string>
-    <string name="settings_missing">No /ventoy/ventoy.json yet Ventoy\'s built-in defaults still apply: both Windows 11 bypass keys are enabled. Applying staged changes creates the file.</string>
+    <string name="settings_missing">No /ventoy/ventoy.json yet; Ventoy\'s built-in defaults still apply: both Windows 11 bypass keys are enabled. Applying staged changes creates the file.</string>
     <string name="settings_read_error">Failed to read ventoy.json.</string>
     <string name="settings_damaged_layout">Ventoy layout damaged.</string>
     <string name="settings_retry">Retry</string>
@@ -1000,7 +1000,7 @@
     <string name="diagnostics_exfat_repaired">Repair finished: %1$s</string>
     <string name="diagnostics_f3_title">F3 Capacity &amp; Counterfeit Probe</string>
     <string name="diagnostics_f3_subtitle">Safe block probe with restore; verifies the announced capacity.</string>
-    <string name="diagnostics_f3_note">Writes small test blocks across the medium and restores them. Remaining connected until the probe finishes is mandatory.</string>
+    <string name="diagnostics_f3_note">Writes small test blocks across the medium and restores them. Keep the drive connected until the check finishes.</string>
     <string name="diagnostics_f3_run">Run capacity probe</string>
     <string name="diagnostics_f3_announced">Announced size</string>
     <string name="diagnostics_f3_real">Real probed size</string>
@@ -1101,4 +1101,12 @@
     <string name="ventoy_plugins_image_hint">Image path</string>
     <string name="ventoy_plugins_label_hint">Menu label</string>
     <string name="ventoy_plugins_archive_hint">Archive path</string>
+    <string name="settings_advanced_show">Show performance settings</string>
+    <string name="settings_advanced_hide">Hide performance settings</string>
+    <string name="msg_batch_deleted">%1$d items deleted</string>
+    <string name="msg_batch_saved">%1$d items saved</string>
+    <string name="usb_ejected_title">Drive ejected</string>
+    <string name="usb_ejected_hint">The app released the drive. Unplug it or rescan to pick up a different one.</string>
+    <string name="usb_ejected_rescan">Rescan USB</string>
+    <string name="ventoy_store_recovery_hint">The cached Ventoy release is unreadable, so install and update are blocked. Download a verified release to recover.</string>
 </resources>

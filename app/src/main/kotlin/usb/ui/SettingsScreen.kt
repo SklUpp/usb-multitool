@@ -15,9 +15,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -30,7 +27,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import usb.multitool.R
 
@@ -111,23 +107,14 @@ private fun SettingsAppearance(
 ) {
     Md3SectionCard(title = stringResource(R.string.settings_appearance_title)) {
         if (themeMode != null && onSelectThemeMode != null) {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val modes = AppThemeMode.entries
-                modes.forEachIndexed { index, mode ->
-                    SegmentedButton(
-                        selected = mode == themeMode,
-                        onClick = { onSelectThemeMode(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                        label = {
-                            Text(
-                                text = themeModeLabel(mode),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                    )
-                }
-            }
+            // Four modes do not fit a segmented row at RU lengths; a dropdown keeps the
+            // current mode readable and each option full width.
+            ExposedChoiceDropdown(
+                options = AppThemeMode.entries.map { it to themeModeLabel(it) },
+                selected = themeMode,
+                onSelect = onSelectThemeMode,
+                label = stringResource(R.string.theme_label),
+            )
         } else {
             SettingRow(
                 label = stringResource(R.string.theme_label),

@@ -15,9 +15,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -316,7 +313,9 @@ internal fun OperationStatusHost(
                 },
             ),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            // One step above the shell surface: surfaceContainerLow is nearly the same
+            // colour as the background in both palettes, so the strip lost its edge.
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
         shape = MaterialTheme.shapes.small,
     ) {
@@ -397,26 +396,6 @@ internal fun OperationStatusHost(
                 }
             }
         }
-    }
-}
-
-/**
- * Transient [UiMessage] feedback through an M3 [SnackbarHost]. Persistent operation state stays
- * in [OperationStatusHost]; this helper only surfaces messages the reducer sequences.
- */
-@Composable
-internal fun UiMessageSnackbarHost(
-    message: UiMessage?,
-    sequence: Long,
-    modifier: Modifier = Modifier,
-) {
-    val hostState = remember { SnackbarHostState() }
-    val text = message?.localized()
-    LaunchedEffect(sequence, text) {
-        if (text != null) hostState.showSnackbar(text)
-    }
-    SnackbarHost(hostState = hostState, modifier = modifier) { data ->
-        Snackbar(snackbarData = data)
     }
 }
 

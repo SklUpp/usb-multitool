@@ -597,16 +597,16 @@ class MainViewModel(
             )
         }.getOrDefault(AppLanguage.System)
 
-    /** Four-state mode; older installs only have the boolean key. */
+    /** Four-state mode; older installs only have the boolean key. Unset means System. */
     private fun readThemeMode(): AppThemeMode =
         runCatching {
             languagePrefs.getString(THEME_MODE_KEY, null)?.let { AppThemeMode.valueOf(it) }
-                ?: if (languagePrefs.getBoolean(THEME_KEY, true)) {
-                    AppThemeMode.Dark
-                } else {
-                    AppThemeMode.Light
+                ?: when {
+                    !languagePrefs.contains(THEME_KEY) -> AppThemeMode.System
+                    languagePrefs.getBoolean(THEME_KEY, true) -> AppThemeMode.Dark
+                    else -> AppThemeMode.Light
                 }
-        }.getOrDefault(AppThemeMode.Dark)
+        }.getOrDefault(AppThemeMode.System)
 
     private data class StoredBackupFolder(
         val uri: String?,

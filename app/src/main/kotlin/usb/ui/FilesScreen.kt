@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
@@ -468,7 +470,7 @@ fun FilesScreen(
                     .align(Alignment.BottomEnd)
                     .padding(16.dp)
                     .semantics { contentDescription = uploadDescription },
-                icon = { GlyphIcon(Glyph.Download, size = 20.dp) },
+                icon = { GlyphIcon(Glyph.Upload, size = 20.dp) },
                 text = { Text(stringResource(R.string.files_copy_from_phone)) },
             )
         }
@@ -2321,6 +2323,7 @@ private fun FilePreviewSheet(
 }
 
 /** Contextual compact bar shown while at least one regular file is ticked. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilesSelectionBar(
     count: Int,
@@ -2345,7 +2348,9 @@ private fun FilesSelectionBar(
                 text = stringResource(R.string.files_selection_count, count),
                 style = MaterialTheme.typography.labelMedium,
             )
-            Row(
+            // Four actions overflow one row at 320 dp or a large font scale; wrap them
+            // instead of clipping the destructive Delete action off screen.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {

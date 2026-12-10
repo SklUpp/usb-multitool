@@ -181,6 +181,10 @@ fun UiMessage.localized(): String =
             UiMessageKey.CreatedFolder ->
                 stringResource(R.string.msg_created_folder, *safeArgs.toTypedArray())
             UiMessageKey.DeletedPath -> stringResource(R.string.msg_deleted_path, *safeArgs.toTypedArray())
+            UiMessageKey.BatchDeleted ->
+                stringResource(R.string.msg_batch_deleted, *safeArgs.toTypedArray())
+            UiMessageKey.BatchSaved ->
+                stringResource(R.string.msg_batch_saved, *safeArgs.toTypedArray())
             UiMessageKey.UploadedFile -> stringResource(R.string.msg_uploaded_file, *safeArgs.toTypedArray())
             UiMessageKey.CannotOpenUsb ->
                 stringResource(R.string.msg_cannot_open_usb)
@@ -477,9 +481,30 @@ fun confirmationTitle(confirmation: DestructiveConfirmation): String =
 
 /** Data-losing confirmations: the enabled confirm button reads as an error, not primary. */
 internal fun isDataLosingConfirmation(confirmation: DestructiveConfirmation): Boolean =
-    confirmation.action.presentation().dataLosing ||
+    requiresExplicitAcknowledgement(confirmation.action) ||
         (confirmation.action == DestructiveAction.SET_PARTITION_ROLE &&
             confirmation.partitionRole == PartitionRole.Efi)
+
+/**
+ * Actions whose confirmation must carry an explicit "I understand" tick. Only actions that
+ * can erase user data on the drive qualify; a rename, a boot flag, a Ventoy update that
+ * keeps files, or a metadata repair keeps its own warning without claiming data loss.
+ */
+internal fun requiresExplicitAcknowledgement(action: DestructiveAction): Boolean =
+    when (action) {
+        DestructiveAction.WIPE,
+        DestructiveAction.VENTOY_INSTALL,
+        DestructiveAction.RAW_WRITE,
+        DestructiveAction.FORMAT_PARTITION,
+        DestructiveAction.DELETE_PARTITION,
+        DestructiveAction.INITIALIZE_PARTITION_TABLE,
+        DestructiveAction.GPT_RESTORE,
+        DestructiveAction.RESCUE_RESTORE,
+        DestructiveAction.GPT_REPAIR,
+        -> true
+
+        else -> false
+    }
 
 /**
  * Help-sheet body blocks: blank lines separate blocks, `**term**` renders bold.

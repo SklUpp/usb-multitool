@@ -263,6 +263,10 @@ enum class UiMessageKey {
     CannotStage,
     CreatedFolder,
     DeletedPath,
+    /** Args = number of selected entries removed in one batch. */
+    BatchDeleted,
+    /** Args = number of selected entries copied to the phone in one batch. */
+    BatchSaved,
     UploadedFile,
     CannotOpenUsb,
     VolumeSyncUnconfirmed,
@@ -1173,8 +1177,8 @@ data class AppUiState(
 
     /** User-selected target FS for the next Format action (picker). */
     val selectedFormatId: FilesystemId = FilesystemId.FAT,
-    /** Theme preference; dark applied by default on first launch. */
-    val themeMode: AppThemeMode = AppThemeMode.Dark,
+    /** Theme preference; System follows the OS on first launch. */
+    val themeMode: AppThemeMode = AppThemeMode.System,
     /**
      * Bounded operation log. Ring-buffered to [LOG_MAX_LINES]; oldest lines dropped.
      * Appended by [UiIntent.AppendLog]; kept across operations until the user asks for
@@ -1255,8 +1259,7 @@ data class AppUiState(
 
     /**
      * Dark appearance for the current mode. [AppThemeMode.System] resolves against the
-     * caller's OS setting; the no-arg value keeps the historical default (dark on first
-     * launch) usable from pure state tests.
+     * caller's OS setting; screens pass [androidx.compose.foundation.isSystemInDarkTheme].
      */
     fun isDarkTheme(systemDark: Boolean = false): Boolean =
         when (themeMode) {

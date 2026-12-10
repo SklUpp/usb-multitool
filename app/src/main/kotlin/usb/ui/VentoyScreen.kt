@@ -318,6 +318,8 @@ fun VentoyScreen(
                 onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
                 modifier = Modifier.fillMaxSize(),
                 opaque = true,
+                ejected = state.ejected,
+                onRescan = { onIntent(UiIntent.RequestEjectRescan) },
             )
         }
     }
@@ -616,6 +618,26 @@ private fun VentoyVersionRow(
                         stringResource(R.string.ventoy_install),
                         fontWeight = FontWeight.SemiBold,
                     )
+                }
+            }
+            // A corrupt/unknown store blocks install and update; without this button the
+            // only way out was an unlisted intent, so the tab looked dead.
+            if (state.ventoyStoreState is usb.ventoy.VentoyReleaseStoreState.Corrupt ||
+                state.ventoyStoreState is usb.ventoy.VentoyReleaseStoreState.Unknown
+            ) {
+                Text(
+                    text = stringResource(R.string.ventoy_store_recovery_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Button(
+                    onClick = { onIntent(UiIntent.RequestDownloadVentoyRelease) },
+                    enabled = !state.ventoyDownloadInFlight && state.presence == DevicePresence.Ready,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.ventoy_check_download))
                 }
             }
             OperationAction(

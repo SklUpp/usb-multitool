@@ -750,7 +750,12 @@ fun AppShell(
             ?.let { confirmation ->
             // Explicit acknowledgement remains mandatory. Wipe also waits three seconds;
             // no hold gesture or text input can bypass this delay.
-            var acknowledged by remember(confirmation) { mutableStateOf(false) }
+            // Only data-erasing actions need the explicit tick; a rename or a boot flag
+            // confirmation stays a plain two-button dialog.
+            val ackRequired = requiresExplicitAcknowledgement(confirmation.action)
+            var acknowledged by remember(confirmation, ackRequired) {
+                mutableStateOf(!ackRequired)
+            }
             var wipeSecondsLeft by remember(confirmation) {
                 mutableStateOf(if (confirmation.action == DestructiveAction.WIPE) 3 else 0)
             }
@@ -775,11 +780,9 @@ fun AppShell(
                         // not fit the height-bounded dialog text slot. Scrolling the warning
                         // keeps the acknowledgement row and both buttons permanently visible.
                         Column(
-                            // The acknowledgement row is mandatory for the destructive
-                            // button. Making the warning the weighted child (fill = false)
-                            // means the row is measured first and the warning scrolls inside
-                            // whatever height is left, instead of pushing the row out of the
-                            // height-bounded dialog slot at large font scales.
+                            // When an acknowledgement is required, the warning is the
+                            // weighted child (fill = false): the row is measured first and
+                            // the warning scrolls inside the remaining height.
                             modifier = Modifier
                                 .weight(1f, fill = false)
                                 .heightIn(max = 280.dp)
@@ -800,32 +803,34 @@ fun AppShell(
                                 )
                             }
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.extraSmall)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .toggleable(
-                                    value = acknowledged,
-                                    role = Role.Checkbox,
-                                    onValueChange = { acknowledged = it },
+                        if (ackRequired) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.extraSmall)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .toggleable(
+                                        value = acknowledged,
+                                        role = Role.Checkbox,
+                                        onValueChange = { acknowledged = it },
+                                    )
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Checkbox(checked = acknowledged, onCheckedChange = null)
+                                Text(
+                                    text = stringResource(
+                                        if (confirmation.action == DestructiveAction.GPT_REPAIR) {
+                                            R.string.confirm_ack_repair
+                                        } else {
+                                            R.string.confirm_ack
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Checkbox(checked = acknowledged, onCheckedChange = null)
-                            Text(
-                                text = stringResource(
-                                    if (confirmation.action == DestructiveAction.GPT_REPAIR) {
-                                        R.string.confirm_ack_repair
-                                    } else {
-                                        R.string.confirm_ack
-                                    },
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
+                            }
                         }
                     }
                 },
@@ -1127,8 +1132,14 @@ private fun StatusDialog(
         ?: readback
         ?: op?.resultMessage
         ?: statusLine
+    // Closing a finished operation retires its strip too; a running one only hides the
+    // dialog so the live banner and cancel action stay reachable.
+    val closeAndRetire: () -> Unit = {
+        op?.takeIf { it.state.isTerminal() }?.let { onIntent(UiIntent.OperationCleared(it.token)) }
+        onDismiss()
+    }
     AppAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = closeAndRetire,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -1215,7 +1226,7 @@ private fun StatusDialog(
         },
         dismissButton = {
             TextButton(
-                onClick = onDismiss,
+                onClick = closeAndRetire,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) { Text(closeLabel) }
         },
@@ -1908,6 +1919,8 @@ internal fun UsbEmptyState(
     modifier: Modifier = Modifier,
     onRequestPermission: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    ejected: Boolean = false,
+    onRescan: () -> Unit = {},
 ) {
     Column(
         modifier = modifier.padding(vertical = 8.dp),
@@ -1916,17 +1929,20 @@ internal fun UsbEmptyState(
     ) {
         GlyphIcon(Glyph.Usb, size = 48.dp)
         Text(
-            stringResource(R.string.usb_empty_title),
+            stringResource(if (ejected) R.string.usb_ejected_title else R.string.usb_empty_title),
             style = MaterialTheme.typography.titleMedium,
         )
         Text(
             stringResource(
-                if (presence == DevicePresence.PermissionRequired) R.string.usb_empty_permission
-                else R.string.usb_empty_otg,
+                when {
+                    ejected -> R.string.usb_ejected_hint
+                    presence == DevicePresence.PermissionRequired -> R.string.usb_empty_permission
+                    else -> R.string.usb_empty_otg
+                },
             ),
             style = MaterialTheme.typography.bodyMedium,
         )
-        Surface(
+        if (!ejected) Surface(
             shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier
@@ -1962,7 +1978,14 @@ internal fun UsbEmptyState(
                 )
             }
         }
-        if (presence == DevicePresence.PermissionRequired) {
+        if (ejected) {
+            Button(
+                onClick = onRescan,
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
+                Text(stringResource(R.string.usb_ejected_rescan))
+            }
+        } else if (presence == DevicePresence.PermissionRequired) {
             Button(
                 onClick = onRequestPermission,
                 modifier = Modifier.padding(top = 12.dp),
@@ -1992,6 +2015,8 @@ internal fun DetachedUsbScaffold(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     opaque: Boolean = false,
+    ejected: Boolean = false,
+    onRescan: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val body: @Composable () -> Unit = {
@@ -2010,6 +2035,8 @@ internal fun DetachedUsbScaffold(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     onRequestPermission = onRequestPermission,
                     onOpenSettings = onOpenSettings,
+                    ejected = ejected,
+                    onRescan = onRescan,
                 )
                 content()
             }
@@ -2180,6 +2207,8 @@ internal enum class Glyph {
     FolderPlus,
     /** Downward transfer: fetch bytes or copy from the phone into the volume. */
     Download,
+    /** Upward transfer: copy from the phone into the volume. */
+    Upload,
     Pencil,
     /** Pencil over a line: rename or edit a label. */
     Edit,
@@ -2227,6 +2256,7 @@ private fun Glyph.appGlyph(): AppGlyph = when (this) {
     Glyph.Refresh -> AppGlyph.Refresh
     Glyph.FolderPlus -> AppGlyph.NewFolder
     Glyph.Download -> AppGlyph.Download
+    Glyph.Upload -> AppGlyph.Upload
     Glyph.Pencil -> AppGlyph.Edit
     Glyph.Edit -> AppGlyph.Edit
     Glyph.Trash -> AppGlyph.Delete

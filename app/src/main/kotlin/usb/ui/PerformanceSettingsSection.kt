@@ -74,10 +74,29 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
         jniCapKib = jniCapKib,
         rescueCheckpointMib = rescueCheckpointMib,
     )
-    SectionCard(
+    // Performance knobs are an expert surface: keep the card one line tall until asked.
+    var expanded by remember { mutableStateOf(false) }
+    val expandLabel = stringResource(
+        if (expanded) R.string.settings_advanced_hide else R.string.settings_advanced_show,
+    )
+    Md3SectionCard(
         title = stringResource(R.string.diagnostics_perf_title),
         subtitle = stringResource(R.string.diagnostics_perf_subtitle),
+        trailing = {
+            IconButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { contentDescription = expandLabel },
+            ) {
+                GlyphIcon(
+                    glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
+                    size = 20.dp,
+                )
+            }
+        },
     ) {
+        if (expanded) {
         PerfSlider(
             title = stringResource(R.string.diagnostics_perf_scsi_title),
             hint = stringResource(R.string.diagnostics_perf_scsi_help_body),
@@ -139,6 +158,7 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
                 }
             },
         )
+        }
     }
 }
 

@@ -173,6 +173,8 @@ internal fun ShellTabs(
                             onRequestPermission = onRequestUsbPermission,
                             onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
                             modifier = Modifier.fillMaxSize(),
+                            ejected = state.ejected,
+                            onRescan = { onIntent(UiIntent.RequestEjectRescan) },
                         )
                     } else {
                         tabStateHolder.SaveableStateProvider(target.name) {

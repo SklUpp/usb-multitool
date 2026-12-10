@@ -2537,10 +2537,16 @@ object UiReducer {
         is UiIntent.SetThemeMode -> ReduceResult(state.copy(themeMode = intent.mode))
 
         UiIntent.ToggleTheme ->
+            // The legacy toggle is a light/dark switch; System and AMOLED both leave it to
+            // an explicit Light, so tapping never keeps an unresolved "follow the OS" mode.
             ReduceResult(
                 state.copy(
                     themeMode =
-                        if (state.isDarkTheme()) AppThemeMode.Light else AppThemeMode.Dark,
+                        if (state.themeMode == AppThemeMode.Light) {
+                            AppThemeMode.Dark
+                        } else {
+                            AppThemeMode.Light
+                        },
                 ),
             )
 

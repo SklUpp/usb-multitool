@@ -228,8 +228,8 @@ class FilesCoordinator(
                     intents(
                         UiIntent.Status(
                             UiMessage.Key(
-                                UiMessageKey.DeletedPath,
-                                listOf("${selection.items.size} entries"),
+                                UiMessageKey.BatchDeleted,
+                                listOf(selection.items.size),
                             ),
                         ),
                     )
@@ -403,7 +403,7 @@ class FilesCoordinator(
             onSuccess = {
                 intents(
                     UiIntent.Status(
-                        UiMessage.Key(UiMessageKey.SavedFile, listOf("${selection.items.size} entries")),
+                        UiMessage.Key(UiMessageKey.BatchSaved, listOf(selection.items.size)),
                     ),
                 )
             },
@@ -584,7 +584,7 @@ class FilesCoordinator(
             onSuccess = {
                 intents(
                     UiIntent.Status(
-                        UiMessage.Key(UiMessageKey.SavedFile, listOf("${selection.items.size} entries")),
+                        UiMessage.Key(UiMessageKey.BatchSaved, listOf(selection.items.size)),
                     ),
                 )
             },

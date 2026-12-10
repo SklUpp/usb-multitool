@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark shell background; Compose paints the rest. Keeps the pre-first-frame window
-         from flashing a light theme while the Activity starts. -->
-    <style name="Theme.UsbMultitool" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0E1116</item>
+    <!-- Light launch window so a System/Light user does not see a dark flash before
+         Compose paints; values-night overrides this for dark devices. -->
+    <style name="Theme.UsbMultitool" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFBFE</item>
     </style>
 </resources>

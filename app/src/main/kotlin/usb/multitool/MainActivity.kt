@@ -844,6 +844,9 @@ class MainActivity : ComponentActivity() {
                     // A raw image may be called anything; filtering by MIME hid real files.
                     imagePickerLauncher.launch(arrayOf("*/*"))
                 },
+                onRequestUsbPermission = {
+                    usbAttachController.requestPermissionForAttached()
+                },
             onRequestDownload = { binding ->
                 viewModel.stageDownloadForPicker(binding)
             },

@@ -162,7 +162,7 @@
     <string name="tab_files">Файлы</string>
     <string name="tab_ventoy">Ventoy</string>
     <string name="tab_partitions">Разделы</string>
-    <string name="tab_diagnostics">Сервис</string>
+    <string name="tab_diagnostics">Диагностика</string>
     <string name="action_confirm">Подтвердить</string>
     <string name="action_confirm_wait">Подтвердить (%1$d с)</string>
     <string name="action_delete">Удалить</string>
@@ -280,7 +280,7 @@
     <string name="filesystem_usage_unavailable_unsupported">недоступно: тип ФС не поддерживает запрос.</string>
     <string name="filesystem_usage_unavailable_engine">недоступно: движок ФС не подключён.</string>
     <string name="filesystem_usage_unavailable_closed">недоступно: том закрыт до запроса.</string>
-    <string name="filesystem_usage_unavailable_io">недоступно: ошибка ввода-вывода</string>
+    <string name="filesystem_usage_unavailable_io">недоступно: ошибка ввода-вывода.</string>
     <string name="filesystem_usage_note">Свободно в ФС (отличается от неразмеченного места диска).</string>
     <string name="confirm_ack">Понимаю, что данные будут удалены.</string>
     <string name="confirm_ack_repair">Подтверждаю перенос заголовка резервной GPT в конец диска.</string>
@@ -331,7 +331,7 @@
     <string name="raw_map_pan_state">Прокручено на %1$d%%</string>
     <string name="partitions_raw_info_title">Посекторная запись</string>
     <string name="raw_map_metadata_hybrid">Обнаружен гибридный MBR: список пересечений с разделами может быть неполным.</string>
-    <string name="raw_map_metadata_backup_unknown">Смещение. Backup GPT не определено: список пересечений может быть неполным.</string>
+    <string name="raw_map_metadata_backup_unknown">Смещение резервной GPT неизвестно: список пересечений может быть неполным.</string>
     <string name="raw_map_snap_ticks_a11y">Границы разделов и диска для магнитной привязки.</string>
     <string name="raw_map_snap_hint">Размер диапазона зафиксирован объемом образа. Перемещается базовый LBA с магнитной привязкой к границам разделов (сетка 1 МиБ). Сектор можно ввести вручную в поле LBA.</string>
     <string name="raw_map_snap_state">Начало LBA %1$d, конец LBA %2$d. Нарисовано границ привязки: %3$d.</string>
@@ -498,7 +498,7 @@
     <string name="msg_files_pick_target_invalid">Файл недоступен.</string>
     <string name="msg_ventoy_data_partition_missing">Раздел данных Ventoy не найден.</string>
     <string name="msg_ventoy_data_partition_required">Выберите файл на разделе Ventoy Data.</string>
-    <string name="msg_import_inspection_busy">Идет проверка. Подождите.</string>
+    <string name="msg_import_inspection_busy">Идёт проверка. Подождите.</string>
     <string name="msg_import_picker_busy">Выбор уже открыт.</string>
     <string name="msg_import_inspection_cancelling">Отмена проверки. Диск закроется.</string>
     <string name="msg_import_picker_timed_out">Таймаут выбора файла.</string>
@@ -712,7 +712,7 @@
     <string name="layout_total">Сумма разделов: %1$d МиБ</string>
     <string name="layout_wipe">WillWipeDisk=true: Windows Setup очистит этот диск.</string>
     <string name="params_account">Локальная учётная запись</string>
-    <string name="params_account_admin">Добавить в. Администраторы.</string>
+    <string name="params_account_admin">Добавить в «Администраторы»</string>
     <string name="params_account_name">Имя учётной записи</string>
     <string name="params_account_password">Пароль (необязательно)</string>
     <string name="params_account_password_show">Показать пароль</string>
@@ -731,7 +731,7 @@
     <string name="params_layout_label">Метка (необязательно)</string>
     <string name="params_layout_move_down">Вниз</string>
     <string name="params_layout_move_up">Вверх</string>
-    <string name="params_layout_note">Параметры для целевого ПК. Сумма разделов не должна превышать объем диска ПК.</string>
+    <string name="params_layout_note">Параметры для целевого ПК. Сумма разделов не должна превышать объём диска ПК.</string>
     <string name="params_layout_over_by">Разделы превышают заявленный размер на %1$d МиБ.</string>
     <string name="params_layout_overflow">Сумма размеров разделов переполняет поддерживаемый диапазон.</string>
     <string name="params_layout_partition">Раздел %1$d</string>
@@ -763,7 +763,7 @@
     <string name="settings_valid">Допустимо</string>
     <string name="settings_file_label">Файл</string>
     <string name="settings_not_loaded">Глобальные настройки ещё не прочитаны.</string>
-    <string name="settings_applies_note">Изменения сохранены во временном буфере чтобы физически записать их в /ventoy/ventoy.json на накопителе.</string>
+    <string name="settings_applies_note">Изменения сохранены во временном буфере. Нажмите «Обновить выбранный файл», чтобы записать их в /ventoy/ventoy.json на накопителе.</string>
     <string name="settings_win11_hint">1 — пропуск проверок Windows 11 (наличие TPM 2.0, Secure Boot, ОЗУ, CPU)</string>
     <string name="settings_win11_nro_hint">1 — локальная учетная запись без интернета и аккаунта MS (BypassNRO)</string>
     <string name="settings_help_title">Глобальные настройки Ventoy</string>
@@ -1102,4 +1102,12 @@
     <string name="ventoy_plugins_image_hint">Путь к образу</string>
     <string name="ventoy_plugins_label_hint">Название в меню</string>
     <string name="ventoy_plugins_archive_hint">Путь к архиву</string>
+    <string name="settings_advanced_show">Показать настройки производительности</string>
+    <string name="settings_advanced_hide">Скрыть настройки производительности</string>
+    <string name="msg_batch_deleted">Удалено элементов: %1$d</string>
+    <string name="msg_batch_saved">Сохранено элементов: %1$d</string>
+    <string name="usb_ejected_title">Накопитель извлечён</string>
+    <string name="usb_ejected_hint">Приложение освободило накопитель. Отключите его или запустите повторный поиск.</string>
+    <string name="usb_ejected_rescan">Искать USB</string>
+    <string name="ventoy_store_recovery_hint">Сохранённый релиз Ventoy повреждён, установка и обновление заблокированы. Загрузите проверенный релиз.</string>
 </resources>

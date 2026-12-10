@@ -173,8 +173,33 @@ class UsbAttachController(
             }
             return true
         }
+        // A UAS-only stick has no BOT interface, but the user still needs the reason instead
+        // of a bare "connect a drive". Report it and treat the probe as handled so onStart
+        // does not overwrite the status with a generic "absent".
+        val uasOnly = currentDevices.values.firstOrNull { isUasOnly(it) }
+        if (uasOnly != null) {
+            listener.onUasOnlyAttached(uasOnly)
+            forgetSelection()
+            return true
+        }
         forgetSelection()
         return false
+    }
+
+    /**
+     * User-initiated permission retry from the empty state. A previous denial is cleared so
+     * the Android dialog can appear again; without this the retry gate would stay closed
+     * until the stick is physically re-plugged.
+     */
+    fun requestPermissionForAttached() {
+        val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
+        val device = usbManager.deviceList.values.firstOrNull {
+            MassStorageDiscovery.findBotInterface(it) != null
+        } ?: return
+        selectUsbDevice(device, resetPermission = true)
+        val hasPerm = usbManager.hasPermission(device)
+        listener.onAttached(device, hasPerm, usbManager)
+        if (!hasPerm) requestUsbPermission(usbManager, device)
     }
 
     /** True when no BOT interface exists but a UAS (protocol 0x62) one does. */

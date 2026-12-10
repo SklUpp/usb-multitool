@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark launch window for night-mode devices; mirrors the Compose dark background. -->
+    <style name="Theme.UsbMultitool" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0E1116</item>
+    </style>
+</resources>
