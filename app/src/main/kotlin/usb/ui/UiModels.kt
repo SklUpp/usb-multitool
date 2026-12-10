@@ -33,6 +33,8 @@ data class DeviceIdentity(
     val serialNumber: String? = null,
     /** Attach generation distinguishes same-model devices without serial. */
     val attachGeneration: Long = 0L,
+    /** Host device key (deviceId:deviceName); selection-only, never shown or persisted. */
+    val deviceKey: String? = null,
 ) {
     /**
      * Stable identity for confirmations and rescue maps.
@@ -84,12 +86,14 @@ data class DeviceIdentity(
             capacityBytes: ULong,
             serialNumber: String? = null,
             attachGeneration: Long = 0L,
+            deviceKey: String? = null,
         ): DeviceIdentity =
             DeviceIdentity(
                 label = label,
                 capacityBytes = capacityBytes,
                 serialNumber = serialNumber,
                 attachGeneration = attachGeneration,
+                deviceKey = deviceKey,
             )
 
         fun formatCapacity(bytes: ULong, locale: Locale = Locale.US): String {
@@ -331,6 +335,10 @@ enum class UiMessageKey {
     IsoHashFailed,
     /** Host was asked to reopen a volume whose close/sync is unconfirmed. */
     ReconnectUsbRequested,
+    /** A second BOT drive attached while the active drive was busy. */
+    SecondDriveAttached,
+    /** Mass-storage device only exposes UAS; the BOT engine cannot open it. */
+    UasDeviceUnsupported,
 }
 
 /**
@@ -413,6 +421,10 @@ data class DestructiveConfirmation(
     val rawSourceName: String? = null,
     /** Whether the confirmed raw write runs the source/disk readback pass. */
     val rawVerifyReadback: Boolean = true,
+    /** Verification level requested at confirmation time; null on non-raw actions. */
+    val rawVerifyMode: RawVerifyMode? = null,
+    /** Optional expected SHA-256 supplied by the user; only a complete digest is kept. */
+    val rawExpectedSha256: String? = null,
     /** Full SAF/content URI snapshotted for GPT_RESTORE — not only a display label. */
     val gptBackupUri: String? = null,
     /** Display label for GPT backup when a basename exists; optional for opaque URIs. */
@@ -502,6 +514,8 @@ data class DestructiveConfirmation(
             diskSectorSize: Int? = null,
             rawSourceName: String? = null,
             rawVerifyReadback: Boolean = true,
+            rawVerifyMode: RawVerifyMode? = null,
+            rawExpectedSha256: String? = null,
             gptBackupUri: String? = null,
             gptBackupName: String? = null,
             rescueImageUri: String? = null,
@@ -549,6 +563,16 @@ data class DestructiveConfirmation(
                 rawSourceName =
                     if (action == DestructiveAction.RAW_WRITE) rawSourceName else null,
                 rawVerifyReadback = rawVerifyReadback,
+                rawVerifyMode =
+                    if (action == DestructiveAction.RAW_WRITE) rawVerifyMode else null,
+                rawExpectedSha256 =
+                    if (action == DestructiveAction.RAW_WRITE &&
+                        rawExpectedSha256?.matches(Regex("[0-9a-f]{64}")) == true
+                    ) {
+                        rawExpectedSha256
+                    } else {
+                        null
+                    },
                 gptBackupUri =
                     if (action == DestructiveAction.GPT_RESTORE) gptBackupUri else null,
                 gptBackupName =
@@ -644,6 +668,101 @@ enum class AppLanguage {
     English,
 }
 
+/** Theme preference. [System] follows the OS; AMOLED is dark with true-black surfaces. */
+enum class AppThemeMode {
+    System,
+    Dark,
+    Light,
+    Amoled,
+}
+
+/** Files listing order. Folders stay first; the order only sorts within each group. */
+enum class FilesSortOrder {
+    NameAsc,
+    NameDesc,
+    SizeDesc,
+    Type,
+}
+
+/** Raw-write verification request. Full also hashes the source; Quick compares bytes only. */
+enum class RawVerifyMode {
+    Full,
+    Quick,
+    None,
+}
+
+/** Overview shown in the SMART full-table route; Pipe 3 may add raw attribute rows. */
+data class SmartAttributeRow(
+    val id: String,
+    val name: String,
+    val value: String,
+    val raw: String? = null,
+    val status: String? = null,
+)
+
+/**
+ * Report formatter seam for the Diagnostics SMART export. Pure and host-testable; the
+ * pipe that owns SMART telemetry may replace it without touching Activity picker code.
+ */
+enum class DiagnosticsExportFormat(val mimeType: String, val extension: String) {
+    Txt("text/plain", "txt"),
+    Json("application/json", "json"),
+    Csv("text/csv", "csv"),
+}
+
+/** One attached BOT mass-storage drive; [device] is the active selection. */
+data class AttachedUsbDrive(
+    val deviceKey: String,
+    val identity: DeviceIdentity,
+    /** False when only UAS (SCSI 0x62) is exposed; the app cannot open it. */
+    val botSupported: Boolean = true,
+)
+
+/** Read-only file preview target: properties always; text/hex only when the host supplies bytes. */
+data class FilePreviewTarget(
+    val name: String,
+    val isDirectory: Boolean,
+    val sizeBytes: ULong,
+    val directory: String,
+    /** Decoded preview bytes from the host, capped at [PREVIEW_MAX_BYTES]; null = properties only. */
+    val bytes: ByteArray? = null,
+    val truncated: Boolean = false,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is FilePreviewTarget) return false
+        return name == other.name && isDirectory == other.isDirectory &&
+            sizeBytes == other.sizeBytes && directory == other.directory &&
+            truncated == other.truncated && (bytes?.contentEquals(other.bytes) ?: (other.bytes == null))
+    }
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + isDirectory.hashCode()
+        result = 31 * result + sizeBytes.hashCode()
+        result = 31 * result + directory.hashCode()
+        result = 31 * result + (bytes?.contentHashCode() ?: 0)
+        result = 31 * result + truncated.hashCode()
+        return result
+    }
+
+    companion object {
+        /** Largest file shown as text/hex inline; properties are always available. */
+        const val PREVIEW_MAX_BYTES = 64 * 1024
+    }
+}
+
+/** Draft of extended `ventoy.json` plugin keys; persistence is a host seam (Pipe 3). */
+data class VentoyPluginSettings(
+    val theme: String = "",
+    val menuAlias: String = "",
+    val autoMemdisk: Boolean = false,
+    val injection: String = "",
+) {
+    val isEmpty: Boolean
+        get() = theme.isBlank() && menuAlias.isBlank() && !autoMemdisk && injection.isBlank()
+}
+
 enum class ShellTab {
     Files,
     Ventoy,
@@ -657,6 +776,13 @@ enum class ShellTab {
 data class AppUiState(
     val presence: DevicePresence = DevicePresence.Absent,
     val device: DeviceIdentity? = null,
+    /**
+     * Every BOT drive currently attached, including [device]. A second drive that arrives
+     * during an operation is listed here without disturbing the active drive's operation.
+     */
+    val attachedDevices: List<AttachedUsbDrive> = emptyList(),
+    /** Non-blocking notice shown when a second drive attached while the first was busy. */
+    val secondDriveNotice: DeviceIdentity? = null,
     val tab: ShellTab = ShellTab.Files,
     val language: AppLanguage = AppLanguage.System,
     val partitions: List<PartitionTab> = emptyList(),
@@ -712,6 +838,14 @@ data class AppUiState(
     /** Absolute FAT path currently displayed; [files] are the entries of this directory. */
     val currentPath: String = "/",
     val files: List<FileEntry> = emptyList(),
+    /** Listing order for [files]; folders always stay first. */
+    val filesSortOrder: FilesSortOrder = FilesSortOrder.NameAsc,
+    /** Names ticked in the Files selection bar; cleared on navigation/attach change. */
+    val selectedFileNames: Set<String> = emptySet(),
+    /** Read-only info/preview target for the selected file; null closes the sheet. */
+    val filePreview: FilePreviewTarget? = null,
+    /** Extended ventoy.json plugin draft; never written without an explicit host action. */
+    val ventoyPlugins: VentoyPluginSettings = VentoyPluginSettings(),
     /**
      * Id of newest directory-list request. Answers echo this value plus path, selected
      * partition, identity and attach generation; anything else is dropped.
@@ -1000,6 +1134,13 @@ data class AppUiState(
     val rawDecodedSha256: String? = null,
     /** Opt-in readback pass after a raw write; disabled skips a full source+disk reread. */
     val rawVerifyReadback: Boolean = true,
+    /**
+     * Verification level requested for the next raw write. [rawVerifyReadback] stays the
+     * single boolean the writer reads: Full/Quick arm it, None disables it.
+     */
+    val rawVerifyMode: RawVerifyMode = RawVerifyMode.Full,
+    /** Optional user-supplied expected SHA-256 (lowercase hex, 64 chars) for the source. */
+    val rawExpectedSha256: String? = null,
     /** True while the decode-count pass for the current source is running. */
     val rawSizeMeasuring: Boolean = false,
     /** Waiting for a positive capacity/geometry before a bounded pass may start. */
@@ -1044,8 +1185,8 @@ data class AppUiState(
 
     /** User-selected target FS for the next Format action (picker). */
     val selectedFormatId: FilesystemId = FilesystemId.FAT,
-    /** Theme preference: exactly two states, dark applied by default on first launch. */
-    val darkTheme: Boolean = true,
+    /** Theme preference; dark applied by default on first launch. */
+    val themeMode: AppThemeMode = AppThemeMode.Dark,
     /**
      * Bounded operation log. Ring-buffered to [LOG_MAX_LINES]; oldest lines dropped.
      * Appended by [UiIntent.AppendLog]; kept across operations until the user asks for
@@ -1123,6 +1264,53 @@ data class AppUiState(
         }
 
     companion object { const val LOG_MAX_LINES = 200 }
+
+    /**
+     * Dark appearance for the current mode. [AppThemeMode.System] resolves against the
+     * caller's OS setting; the no-arg value keeps the historical default (dark on first
+     * launch) usable from pure state tests.
+     */
+    fun isDarkTheme(systemDark: Boolean = false): Boolean =
+        when (themeMode) {
+            AppThemeMode.System -> systemDark
+            AppThemeMode.Dark, AppThemeMode.Amoled -> true
+            AppThemeMode.Light -> false
+        }
+
+    /** Backward-compatible boolean: Dark/Amoled are dark, Light is light, System defaults dark. */
+    val darkTheme: Boolean
+        get() = themeMode != AppThemeMode.Light
+
+    /** Pure sorted view: folders first, then [filesSortOrder], never mutating [files]. */
+    fun sortedFiles(): List<FileEntry> {
+        val comparator: Comparator<FileEntry> = when (filesSortOrder) {
+            FilesSortOrder.NameAsc -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            FilesSortOrder.NameDesc ->
+                compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
+            FilesSortOrder.SizeDesc ->
+                compareByDescending<FileEntry> { it.sizeBytes }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            FilesSortOrder.Type ->
+                compareBy<FileEntry> { it.isDirectory.not() }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { typeKey(it) }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        }
+        val folders = files.filter { it.isDirectory }.sortedWith(comparator)
+        val regular = files.filterNot { it.isDirectory }.sortedWith(comparator)
+        return folders + regular
+    }
+
+    /** Selected entries resolved against the live listing; unknown names are dropped. */
+    fun selectedFileEntries(): List<FileEntry> =
+        files.filter { it.name in selectedFileNames }
+
+    /** Apply a verification mode while keeping [rawVerifyReadback] coherent. */
+    fun withRawVerifyMode(mode: RawVerifyMode): AppUiState =
+        copy(rawVerifyMode = mode, rawVerifyReadback = mode != RawVerifyMode.None)
+
+    /** True when [rawExpectedSha256] is a complete 64-hex digest. */
+    val rawExpectedSha256Valid: Boolean
+        get() = rawExpectedSha256?.matches(Regex("[0-9a-f]{64}")) == true
+
     /** Verified downloaded bytes, only when the store fact is trustworthy. */
     val downloadedVentoyRelease: VentoyReleaseProvenance?
         get() = (ventoyStoreState as? VentoyReleaseStoreState.Verified)?.provenance
@@ -1376,3 +1564,171 @@ fun AppUiState.needsFilesystemUsageBatch(
  * Whole-MiB math for the new-partition slider. Exact [ULong] bounds: Float only carries
  * the thumb position, never the boundary value, so rounding cannot cross the free region.
  */
+
+/** Extension used as the secondary key for [FilesSortOrder.Type]; dotless names sort first. */
+internal fun typeKey(entry: FileEntry): String =
+    entry.name.substringAfterLast('.', "").lowercase(Locale.US)
+
+/** SHA-256 text normalizer for the raw-write expected-hash field; null unless 64 hex chars. */
+fun normalizeSha256(text: String): String? {
+    val normalized = text.trim().lowercase(Locale.US)
+    return normalized.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+}
+
+/**
+ * Row model for the SMART full-table route. Known summary facts are always present; a
+ * telemetry provider (Pipe 3) can prepend raw ATA attribute rows through this seam.
+ */
+fun SmartOutcome.attributeRows(
+    extra: List<SmartAttributeRow> = emptyList(),
+): List<SmartAttributeRow> = buildList {
+    addAll(extra)
+    model?.let { add(SmartAttributeRow("model", "Model", it)) }
+    serial?.let { add(SmartAttributeRow("serial", "Serial", it)) }
+    firmware?.let { add(SmartAttributeRow("firmware", "Firmware", it)) }
+    add(SmartAttributeRow("availability", "Availability", availability.name))
+    add(SmartAttributeRow("attributes", "Attributes", attributeCount.toString()))
+    reallocatedRaw?.let { add(SmartAttributeRow("reallocated", "Reallocated sectors", it.toString(), raw = "0x05")) }
+    checksumOk?.let { add(SmartAttributeRow("checksum", "Checksum", if (it) "OK" else "Mismatch")) }
+    detail?.let { add(SmartAttributeRow("detail", "Detail", it)) }
+}
+
+/** Pure, deterministic report text for the Diagnostics SMART export picker. */
+object DiagnosticsReportExporter {
+    fun render(
+        format: DiagnosticsExportFormat,
+        smart: SmartOutcome?,
+        device: DeviceIdentity?,
+        extraRows: List<SmartAttributeRow> = emptyList(),
+        logLines: List<String> = emptyList(),
+    ): String = when (format) {
+        DiagnosticsExportFormat.Txt -> renderTxt(smart, device, extraRows, logLines)
+        DiagnosticsExportFormat.Json -> renderJson(smart, device, extraRows)
+        DiagnosticsExportFormat.Csv -> renderCsv(smart, device, extraRows)
+    }
+
+    private fun rows(smart: SmartOutcome?, extra: List<SmartAttributeRow>) =
+        smart?.attributeRows(extra).orEmpty()
+
+    private fun renderTxt(
+        smart: SmartOutcome?,
+        device: DeviceIdentity?,
+        extra: List<SmartAttributeRow>,
+        logLines: List<String>,
+    ): String = buildString {
+        appendLine("USB Multitool diagnostics report")
+        device?.let {
+            appendLine("Device: ${it.label}")
+            appendLine("Capacity: ${it.capacityLabel}")
+            it.serialNumber?.takeIf { s -> s.isNotBlank() }?.let { s -> appendLine("Serial: $s") }
+        }
+        appendLine()
+        if (smart == null) {
+            appendLine("SMART: not run")
+        } else {
+            for (row in rows(smart, extra)) {
+                append(row.name).append(": ").append(row.value)
+                row.status?.let { append(" (").append(it).append(')') }
+                appendLine()
+            }
+        }
+        if (logLines.isNotEmpty()) {
+            appendLine()
+            appendLine("Log:")
+            logLines.forEach(::appendLine)
+        }
+    }
+
+    private fun renderJson(
+        smart: SmartOutcome?,
+        device: DeviceIdentity?,
+        extra: List<SmartAttributeRow>,
+    ): String {
+        fun quote(value: String): String = buildString {
+            append('"')
+            for (ch in value) {
+                when (ch) {
+                    '\\' -> append("\\\\")
+                    '"' -> append("\\\"")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> append(ch)
+                }
+            }
+            append('"')
+        }
+        return buildString {
+            append("{\n")
+            append("  \"device\": ")
+            if (device == null) {
+                append("null")
+            } else {
+                append("{ \"label\": ").append(quote(device.label))
+                append(", \"capacityBytes\": ").append(device.capacityBytes)
+                append(", \"serial\": ")
+                append(device.serialNumber?.let(::quote) ?: "null")
+                append(" }")
+            }
+            append(",\n  \"smart\": ")
+            if (smart == null) {
+                append("null")
+            } else {
+                append("{\n    \"availability\": ").append(quote(smart.availability.name))
+                append(",\n    \"attributes\": [\n")
+                rows(smart, extra).forEachIndexed { index, row ->
+                    append("      { \"id\": ").append(quote(row.id))
+                    append(", \"name\": ").append(quote(row.name))
+                    append(", \"value\": ").append(quote(row.value))
+                    append(", \"raw\": ").append(row.raw?.let(::quote) ?: "null")
+                    append(", \"status\": ").append(row.status?.let(::quote) ?: "null")
+                    append(" }")
+                    if (index != rows(smart, extra).lastIndex) append(',')
+                    append('\n')
+                }
+                append("    ]\n  }")
+            }
+            append("\n}\n")
+        }
+    }
+
+    private fun renderCsv(
+        smart: SmartOutcome?,
+        device: DeviceIdentity?,
+        extra: List<SmartAttributeRow>,
+    ): String {
+        fun cell(value: String?): String {
+            val text = value.orEmpty()
+            return if (text.any { it == ',' || it == '"' || it == '\n' }) {
+                '"' + text.replace("\"", "\"\"") + '"'
+            } else {
+                text
+            }
+        }
+        return buildString {
+            appendLine("device,capacity_bytes,serial,id,name,value,raw,status")
+            val deviceLabel = cell(device?.label)
+            val capacity = device?.capacityBytes?.toString().orEmpty()
+            val serial = cell(device?.serialNumber)
+            val dataRows = rows(smart, extra)
+            if (dataRows.isEmpty()) {
+                appendLine("$deviceLabel,$capacity,$serial,,,,")
+            } else {
+                for (row in dataRows) {
+                    appendLine(
+                        listOf(
+                            deviceLabel,
+                            capacity,
+                            serial,
+                            cell(row.id),
+                            cell(row.name),
+                            cell(row.value),
+                            cell(row.raw),
+                            cell(row.status),
+                        ).joinToString(","),
+                    )
+                }
+            }
+        }
+    }
+}

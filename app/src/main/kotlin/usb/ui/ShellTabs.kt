@@ -123,130 +123,6 @@ internal data class ShellTabEntry(val tab: ShellTab, val enabled: Boolean)
 internal data class ShellTabsModel(val entries: List<ShellTabEntry>)
 
 @Composable
-internal fun ShellTabBar(
-    selected: ShellTab,
-    entries: ShellTabsModel,
-    onSelect: (ShellTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    NavigationBar(
-        modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 3.dp,
-    ) {
-        entries.entries.forEach { entry ->
-            val tab = entry.tab
-            NavigationBarItem(
-                selected = selected == tab,
-                onClick = { onSelect(tab) },
-                enabled = entry.enabled,
-                icon = { TabIcon(tab) },
-                label = {
-                    Text(
-                        text = tab.title(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun ShellTabRail(
-    selected: ShellTab,
-    entries: ShellTabsModel,
-    onSelect: (ShellTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    NavigationRail(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier,
-    ) {
-        entries.entries.forEach { entry ->
-            val tab = entry.tab
-            NavigationRailItem(
-                selected = selected == tab,
-                onClick = { onSelect(tab) },
-                enabled = entry.enabled,
-                icon = { TabIcon(tab) },
-                label = {
-                    Text(
-                        text = tab.title(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                colors = NavigationRailItemDefaults.colors(
-                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            )
-        }
-    }
-}
-
-/**
- * Arbiter between the shell swipe and the active tab. Children receive the Main pass first.
- * A consumed down proves nothing: Compose `clickable` consumes every down, so only a
- * consumed move (range slider, horizontally scrolled row, vertical list) aborts the swipe
- * before it can qualify. Once qualified, every change is consumed: that cancels a clickable
- * row's tap before its up. A terminal up still claimed by another handler counts as a
- * cancellation, never as a second action. A pointer that vanishes or a gesture starting in
- * a system back edge dispatches nothing.
- */
-internal suspend fun PointerInputScope.detectShellSwipe(
-    thresholdPx: Float,
-    isRtl: Boolean,
-    leftBackEdgePx: Float,
-    rightBackEdgePx: Float,
-    onSwipe: (ShellSwipeDirection) -> Unit,
-) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        if (
-            ShellSwipePolicy.startsInSystemBackEdge(
-                xPx = down.position.x,
-                widthPx = size.width.toFloat(),
-                leftInsetPx = leftBackEdgePx,
-                rightInsetPx = rightBackEdgePx,
-            )
-        ) {
-            return@awaitEachGesture
-        }
-        val recognizer = ShellSwipeRecognizer(thresholdPx, isRtl)
-        recognizer.down(down.position.x, down.position.y, down.isConsumed)
-        var endedConsumed = false
-        while (!recognizer.isFinished) {
-            val event = awaitPointerEvent(PointerEventPass.Main)
-            val change = event.changes.firstOrNull { it.id == down.id }
-            if (change == null) {
-                // The system cancelled the stream (back gesture, window change).
-                recognizer.cancel()
-                break
-            }
-            endedConsumed = change.isConsumed
-            if (recognizer.move(change.position.x, change.position.y, change.isConsumed)) {
-                change.consume()
-            }
-            if (!change.pressed) break
-        }
-        recognizer.up(consumed = endedConsumed)?.let(onSwipe)
-    }
-}
-
-@Composable
 internal fun ShellTabs(
     state: AppUiState,
     onIntent: (UiIntent) -> Unit,
@@ -268,55 +144,20 @@ internal fun ShellTabs(
     onOpenBackupSettings: () -> Unit,
     onBackFromSettings: () -> Unit,
     onRequestUsbPermission: () -> Unit = {},
+    onOpenSmartDetails: () -> Unit = {},
+    onOpenVentoyPlugins: () -> Unit = {},
+    onOpenVentoyMokGuide: () -> Unit = {},
+    onExportDiagnostics: (DiagnosticsExportFormat) -> Unit = {},
     versionName: String?,
     journalOpen: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
+    val tabStateHolder = rememberSaveableStateHolder()
+    val pickOpen = state.filesPickMode != null
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion(context)
-    val tabStateHolder = rememberSaveableStateHolder()
-    val swipeThreshold = with(density) {
-        ShellSwipePolicy.THRESHOLD_DP.dp.toPx()
-    }
-    val systemGestures = WindowInsets.systemGestures
-    val leftBackEdge = systemGestures.getLeft(density, layoutDirection).toFloat()
-    val rightBackEdge = systemGestures.getRight(density, layoutDirection).toFloat()
-    val pickOpen = state.filesPickMode != null
-    val operationLocked = state.deviceBusy
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .then(
-                if (pickOpen || operationLocked) {
-                    // Modal pick/operation pins navigation; a sideways drag
-                    // must not move away from the originating work tab.
-                    Modifier
-                } else {
-                    Modifier.pointerInput(
-                        state.tab,
-                        swipeThreshold,
-                        layoutDirection,
-                        leftBackEdge,
-                        rightBackEdge,
-                    ) {
-                        detectShellSwipe(
-                            thresholdPx = swipeThreshold,
-                            isRtl = layoutDirection == LayoutDirection.Rtl,
-                            leftBackEdgePx = leftBackEdge,
-                            rightBackEdgePx = rightBackEdge,
-                        ) { direction ->
-                            val target = ShellSwipePolicy.target(state.tab, direction)
-                            if (target != null && target != state.tab) {
-                                onIntent(UiIntent.SelectTab(target))
-                            }
-                        }
-                    }
-                },
-            ),
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = state.tab,
             modifier = Modifier.fillMaxSize(),
@@ -380,6 +221,8 @@ internal fun ShellTabs(
                                 onPickWindowsFile = onPickWindowsFile,
                                 onPickVentoySettingsFile = onPickVentoySettingsFile,
                                 onRequestUsbPermission = onRequestUsbPermission,
+                                onOpenPlugins = onOpenVentoyPlugins,
+                                onOpenMokGuide = onOpenVentoyMokGuide,
                             )
                             ShellTab.Partitions -> PartitionsScreen(
                                 state = state,
@@ -400,6 +243,8 @@ internal fun ShellTabs(
                                 onCreateGptCopy = onCreateGptCopy,
                                 onOpenBackupSettings = onOpenBackupSettings,
                                 backupFolderGrantValid = backupFolderGrantValid,
+                                onOpenSmartDetails = onOpenSmartDetails,
+                                onExportDiagnostics = onExportDiagnostics,
                             )
                             ShellTab.Settings -> SettingsScreen(
                                 state = state,
@@ -418,7 +263,7 @@ internal fun ShellTabs(
 }
 
 @Composable
-private fun ShellTab.title(): String =
+internal fun ShellTab.title(): String =
     when (this) {
         ShellTab.Files -> stringResource(R.string.tab_files)
         ShellTab.Ventoy -> stringResource(R.string.tab_ventoy)
@@ -428,7 +273,7 @@ private fun ShellTab.title(): String =
     }
 
 @Composable
-private fun TabIcon(tab: ShellTab) {
+internal fun TabIcon(tab: ShellTab) {
     // Provided vector icons keep their transparency and follow the theme content color;
     // the NavigationBarItem label already exposes the tab name to accessibility services.
     Icon(

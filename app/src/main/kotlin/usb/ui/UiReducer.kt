@@ -259,6 +259,12 @@ sealed class UiIntent {
     /** Toggle the optional post-write source/disk readback for raw writes. */
     data class SetRawVerifyReadback(val enabled: Boolean) : UiIntent()
 
+    /** Choose Full/Quick/None verification for the next raw write. */
+    data class SetRawVerifyMode(val mode: RawVerifyMode) : UiIntent()
+
+    /** Optional expected source SHA-256; blank clears it. Never autofilled. */
+    data class SetRawExpectedSha256(val value: String?) : UiIntent()
+
     /** User explicitly stops a stuck decode-count pass. */
     data object CancelRawSourceMeasurement : UiIntent()
 
@@ -696,6 +702,36 @@ sealed class UiIntent {
 
     /** Toggle the only two theme states; dark is the default. */
     data object ToggleTheme : UiIntent()
+
+    /** Pick one of four theme modes (System, Dark, Light, Amoled). */
+    data class SetThemeMode(val mode: AppThemeMode) : UiIntent()
+
+    /** Reorder the Files listing; folders stay first. */
+    data class SetFilesSort(val order: FilesSortOrder) : UiIntent()
+
+    /** Tick/untick one regular file in the Files selection bar. */
+    data class ToggleFileSelection(val name: String) : UiIntent()
+
+    /** Tick every regular file in the current listing (folders are excluded). */
+    data object SelectAllFiles : UiIntent()
+
+    /** Clear the Files selection and any preview target. */
+    data object ClearFilesSelection : UiIntent()
+
+    /** Open the read-only info/preview sheet for [name], or close it when null. */
+    data class PreviewFile(val name: String?) : UiIntent()
+
+    /** Update the extended ventoy.json plugin draft; writing stays a host action. */
+    data class SetVentoyPlugins(val plugins: VentoyPluginSettings) : UiIntent()
+
+    /** Switch the active BOT drive; ignored while an operation owns the disk lane. */
+    data class SelectUsbDevice(val deviceKey: String) : UiIntent()
+
+    /** Publish every attached BOT drive; a second drive never cancels work on the first. */
+    data class AttachedDevicesChanged(val drives: List<AttachedUsbDrive>) : UiIntent()
+
+    /** Dismiss the non-blocking second-drive notice. */
+    data object DismissSecondDriveNotice : UiIntent()
 
     /** Switch the in-app language; persisted by the host. */
     data class SetLanguage(val language: AppLanguage) : UiIntent()
@@ -1619,6 +1655,7 @@ object UiReducer {
                     volumeSyncUnconfirmed = state.volumeSyncUnconfirmed?.takeIf { sameStick },
                     presence = intent.presence,
                     device = device,
+                    attachedDevices = mergeAttachedDrives(state.attachedDevices, previous, device),
                     pendingEfiWriteBinding = retainedPendingEfi,
                     vtoyEfiWritePartitionId = retainedEfi?.id,
                     vtoyEfiWriteStartLba = retainedEfi?.startLba,
@@ -1685,6 +1722,9 @@ object UiReducer {
 
                     selectedPartitionId = selected,
                     currentPath = path,
+                    // Selection/preview are path- and attachment-scoped.
+                    selectedFileNames = if (keepPath) state.selectedFileNames else emptySet(),
+                    filePreview = if (keepPath) state.filePreview else null,
                     filesPickSession =
                         if (pickLost) {
                             newFilesPickSession()
@@ -2501,8 +2541,81 @@ object UiReducer {
 
         is UiIntent.SetLanguage -> ReduceResult(state.copy(language = intent.language))
 
+        is UiIntent.SetThemeMode -> ReduceResult(state.copy(themeMode = intent.mode))
+
         UiIntent.ToggleTheme ->
-            ReduceResult(state.copy(darkTheme = !state.darkTheme))
+            ReduceResult(
+                state.copy(
+                    themeMode =
+                        if (state.isDarkTheme()) AppThemeMode.Light else AppThemeMode.Dark,
+                ),
+            )
+
+        is UiIntent.SetFilesSort -> ReduceResult(state.copy(filesSortOrder = intent.order))
+
+        is UiIntent.ToggleFileSelection -> {
+            val name = intent.name
+            val regular = state.files.firstOrNull { it.name == name && !it.isDirectory }
+            when {
+                regular == null -> ReduceResult(state)
+                name in state.selectedFileNames ->
+                    ReduceResult(state.copy(selectedFileNames = state.selectedFileNames - name))
+                else ->
+                    ReduceResult(state.copy(selectedFileNames = state.selectedFileNames + name))
+            }
+        }
+
+        UiIntent.SelectAllFiles ->
+            ReduceResult(
+                state.copy(
+                    selectedFileNames =
+                        state.files.filterNot { it.isDirectory }.map { it.name }.toSet(),
+                ),
+            )
+
+        UiIntent.ClearFilesSelection ->
+            ReduceResult(state.copy(selectedFileNames = emptySet(), filePreview = null))
+
+        is UiIntent.PreviewFile -> {
+            val target = intent.name?.let { name ->
+                state.files.firstOrNull { it.name == name }
+            }
+            ReduceResult(
+                state.copy(
+                    filePreview = target?.let { entry ->
+                        FilePreviewTarget(
+                            name = entry.name,
+                            isDirectory = entry.isDirectory,
+                            sizeBytes = entry.sizeBytes,
+                            directory = state.currentPath,
+                        )
+                    },
+                ),
+            )
+        }
+
+        is UiIntent.SetVentoyPlugins ->
+            ReduceResult(state.copy(ventoyPlugins = intent.plugins))
+
+        is UiIntent.SelectUsbDevice -> selectUsbDevice(state, intent.deviceKey)
+
+        is UiIntent.AttachedDevicesChanged -> {
+            val activeKey = state.device?.deviceKey ?: state.device?.identity
+            val activeStillListed =
+                state.device == null || intent.drives.any { it.deviceKey == activeKey }
+            val second = intent.drives.firstOrNull { it.deviceKey != activeKey }?.identity
+            ReduceResult(
+                state.copy(
+                    attachedDevices = intent.drives,
+                    // A new drive during a running operation never touches the active one.
+                    secondDriveNotice =
+                        second?.takeIf { state.deviceBusy && activeStillListed },
+                ),
+            )
+        }
+
+        UiIntent.DismissSecondDriveNotice ->
+            ReduceResult(state.copy(secondDriveNotice = null))
 
         UiIntent.RequestEject -> requestEject(state)
         UiIntent.ReconnectUsbVolume ->
@@ -3079,4 +3192,61 @@ object UiReducer {
     internal fun isMissingDirectoryListError(message: String): Boolean =
         FilesReducer.isMissingDirectoryListError(message)
 
+
+    /**
+     * Selection switch for a second attached drive. Refused while an operation owns the
+     * lane: cancelling drive #1 is never a side effect of choosing drive #2.
+     */
+    internal fun selectUsbDevice(state: AppUiState, deviceKey: String): ReduceResult {
+        if (state.deviceBusy || state.ejectInFlight) {
+            return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.WaitForOperation)))
+        }
+        val target = state.attachedDevices.firstOrNull { it.deviceKey == deviceKey }
+        if (target == null) {
+            return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.DeviceDisconnected)))
+        }
+        if (target.identity == state.device) return ReduceResult(state)
+        if (!target.botSupported) {
+            return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.UasDeviceUnsupported)))
+        }
+        // Geometry, files and confirmations belong to the previous drive; the host probe
+        // for the new one lands as DeviceChanged with a fresh attach generation.
+        return ReduceResult(
+            state.copy(
+                device = target.identity,
+                presence = DevicePresence.Busy,
+                partitions = emptyList(),
+                wholeDiskVolume = null,
+                selectedPartitionId = null,
+                currentPath = "/",
+                files = emptyList(),
+                selectedFileNames = emptySet(),
+                filePreview = null,
+                secondDriveNotice = null,
+                pendingConfirmation = null,
+            ),
+        )
+    }
+
+    /** Keep the active drive in the attached list without dropping the others. */
+    internal fun mergeAttachedDrives(
+        current: List<AttachedUsbDrive>,
+        previous: DeviceIdentity?,
+        device: DeviceIdentity?,
+    ): List<AttachedUsbDrive> {
+        val activeKey = device?.deviceKey ?: device?.identity
+        val withoutPrevious = current.filterNot { drive ->
+            previous != null &&
+                (drive.deviceKey == previous.deviceKey || drive.identity == previous) &&
+                drive.deviceKey != activeKey
+        }
+        if (device == null) return withoutPrevious
+        val entry = AttachedUsbDrive(
+            deviceKey = activeKey ?: device.identity,
+            identity = device,
+            botSupported = true,
+        )
+        return (listOf(entry) + withoutPrevious.filterNot { it.deviceKey == entry.deviceKey })
+            .distinctBy { it.deviceKey }
+    }
 }

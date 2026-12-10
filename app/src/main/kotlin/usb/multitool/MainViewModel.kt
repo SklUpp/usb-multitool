@@ -9,7 +9,6 @@ import usb.files.FilesOperationPolicy
 import usb.files.FilesOperationRunner
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.app.Application
 import android.content.ContentResolver
 import android.hardware.usb.UsbDevice
@@ -58,6 +57,7 @@ import usb.service.VentoyDownloadService
 import usb.ui.AppUiState
 import usb.ui.BackupFolderAction
 import usb.ui.PendingBackupFolderAction
+import usb.ui.DeviceIdentity
 import usb.ui.DevicePresence
 import usb.ui.isUsbDetached
 import usb.ui.FileEntry
@@ -74,8 +74,9 @@ import usb.ui.UiIntent
 import usb.ui.UiMessage
 import usb.ui.UiMessageKey
 import usb.ui.UiReducer
-import usb.ui.WindowsImportRequestCodes
 import usb.ui.AppLanguage
+import usb.ui.AppThemeMode
+import usb.ui.AttachedUsbDrive
 import usb.diagnostics.AppTraceLogger
 import usb.diagnostics.RescueMap
 import usb.saf.SafBackupFolder
@@ -119,29 +120,11 @@ internal fun <T> fingerprintOrNull(block: () -> T): T? = try {
 } catch (_: IllegalArgumentException) {
     null
 }
-internal const val WINDOWS_IMPORT_PREFS = "usb.multitool.windows_import"
-internal const val WINDOWS_IMPORT_NEXT_CODE_KEY = "next_request_code"
-
 /** GPT critical backups in the shared backup folder use this deterministic prefix. */
 internal fun isGptBackupName(name: String): Boolean =
     name.startsWith("gpt-critical-", ignoreCase = true) &&
         name.endsWith(".bin", ignoreCase = true)
 
-
-
-/** Durable high-water storage; allocation itself is serialized in [WindowsImportRequestCodes]. */
-internal class SharedPreferencesRequestCodeStorage(
-    private val prefs: SharedPreferences,
-) : WindowsImportRequestCodes.Storage {
-    override fun readNext(): Int =
-        prefs.getInt(
-            WINDOWS_IMPORT_NEXT_CODE_KEY,
-            WindowsImportRequestCodes.FIRST_REQUEST_CODE,
-        )
-
-    override fun writeNext(next: Int): Boolean =
-        prefs.edit().putInt(WINDOWS_IMPORT_NEXT_CODE_KEY, next).commit()
-}
 
 class MainViewModel(
     application: Application,
@@ -151,8 +134,10 @@ class MainViewModel(
     constructor(application: Application) : this(application, SavedStateHandle())
     private companion object {
         const val LANGUAGE_KEY = "language"
-        /** Persisted two-state theme; absent means the dark default. */
+        /** Legacy two-state theme key kept in sync for downgrade/backward compatibility. */
         const val THEME_KEY = "dark_theme"
+        /** Four-state theme selection (System, Dark, Light, Amoled). */
+        const val THEME_MODE_KEY = "theme_mode"
         /** Persisted SAF tree shared by image+map folders and GPT copies. */
         const val BACKUP_FOLDER_URI_KEY = "backup_folder_uri"
         const val BACKUP_FOLDER_NAME_KEY = "backup_folder_name"
@@ -253,6 +238,57 @@ class MainViewModel(
     private val attachment = AttachmentState<UsbDevice>()
     private val attachGeneration: Long get() = attachment.snapshot().generation
     internal val attachedDevice: UsbDevice? get() = attachment.snapshot().device
+
+    /** Set by the Activity: select a BOT drive by host key and start a permission/probe pass. */
+    @Volatile internal var usbDeviceSelector: ((String) -> Boolean)? = null
+
+    /** Every BOT drive known to the host, including a second stick attached mid-operation. */
+    private var attachedDrives: List<AttachedUsbDrive> = emptyList()
+
+    private fun publishAttachedDrives() {
+        onIntent(UiIntent.AttachedDevicesChanged(attachedDrives))
+    }
+
+    private fun rememberAttachedDrive(device: UsbDevice, identity: DeviceIdentity? = null) {
+        val key = deviceKey(device) ?: return
+        val entry = AttachedUsbDrive(
+            deviceKey = key,
+            identity = identity ?: UsbDeviceIdentity.of(device),
+            botSupported = true,
+        )
+        attachedDrives = (listOf(entry) + attachedDrives.filterNot { it.deviceKey == key })
+            .distinctBy { it.deviceKey }
+    }
+
+    private fun forgetAttachedDrive(deviceKey: String) {
+        val next = attachedDrives.filterNot { it.deviceKey == deviceKey }
+        if (next.size != attachedDrives.size) {
+            attachedDrives = next
+            publishAttachedDrives()
+        }
+    }
+
+    /** Switch the active drive. Never cancels the running operation on the current one. */
+    fun selectUsbDevice(deviceKey: String) {
+        if (deviceKey == state.device?.deviceKey) return
+        if (state.deviceBusy) {
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.WaitForOperation)))
+            return
+        }
+        val drive = attachedDrives.firstOrNull { it.deviceKey == deviceKey }
+        if (drive == null) {
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.DeviceDisconnected)))
+            return
+        }
+        if (!drive.botSupported) {
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.UasDeviceUnsupported)))
+            return
+        }
+        val selected = usbDeviceSelector?.invoke(deviceKey) == true
+        if (!selected) {
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.DeviceDisconnected)))
+        }
+    }
     internal fun nextOperationToken(): OperationToken = OperationTokenGenerator.next()
     // GPT/rescue/folder pick generations live on SafBackupCoordinator.
     private val ventoyUpstreamCache by lazy {
@@ -279,6 +315,7 @@ class MainViewModel(
     // User edits win over a startup read that was already in flight.
     @Volatile private var startupLanguageDirty = false
     @Volatile private var startupPendingThemeToggles = 0
+    @Volatile private var startupPendingThemeMode: AppThemeMode? = null
     @Volatile private var startupFolderDirty = false
 
     private fun deviceKey(device: UsbDevice?): String? =
@@ -420,12 +457,13 @@ class MainViewModel(
             // Re-apply user toggles made while the prefs read was in flight on top of the
             // loaded value (one flip per pending toggle), instead of dropping them.
             val pendingThemeToggles = startupPendingThemeToggles
-            val loadedTheme =
-                if (pendingThemeToggles % 2 == 0) startup.darkTheme else !startup.darkTheme
+            var loadedMode = startupPendingThemeMode ?: startup.themeMode
+            repeat(pendingThemeToggles) { loadedMode = flipThemeMode(loadedMode) }
+            val loadedDark = loadedMode != AppThemeMode.Light
             state =
                 state.copy(
                     language = if (startupLanguageDirty) state.language else startup.language,
-                    darkTheme = loadedTheme,
+                    themeMode = loadedMode,
                     backupFolderUri =
                         if (startupFolderDirty) state.backupFolderUri else startup.folder.uri,
                     backupFolderName =
@@ -433,7 +471,10 @@ class MainViewModel(
                     backupFolderUsable =
                         if (startupFolderDirty) state.backupFolderUsable else startup.folder.usable,
                 )
-            languagePrefs.edit().putBoolean(THEME_KEY, loadedTheme).apply()
+            languagePrefs.edit()
+                .putBoolean(THEME_KEY, loadedDark)
+                .putString(THEME_MODE_KEY, loadedMode.name)
+                .apply()
             if (startup.leftoverCount > 0) {
                 onIntent(
                     UiIntent.Status(
@@ -588,6 +629,16 @@ class MainViewModel(
         }
     }
 
+    private fun persistThemeMode(mode: AppThemeMode) {
+        languagePrefs.edit()
+            .putString(THEME_MODE_KEY, mode.name)
+            .putBoolean(THEME_KEY, mode != AppThemeMode.Light)
+            .apply()
+    }
+
+    private fun flipThemeMode(mode: AppThemeMode): AppThemeMode =
+        if (mode == AppThemeMode.Light) AppThemeMode.Dark else AppThemeMode.Light
+
     private fun readLanguage(): AppLanguage =
         runCatching {
             AppLanguage.valueOf(
@@ -596,8 +647,16 @@ class MainViewModel(
             )
         }.getOrDefault(AppLanguage.System)
 
-    private fun readDarkTheme(): Boolean =
-        runCatching { languagePrefs.getBoolean(THEME_KEY, true) }.getOrDefault(true)
+    /** Four-state mode; older installs only have the boolean key. */
+    private fun readThemeMode(): AppThemeMode =
+        runCatching {
+            languagePrefs.getString(THEME_MODE_KEY, null)?.let { AppThemeMode.valueOf(it) }
+                ?: if (languagePrefs.getBoolean(THEME_KEY, true)) {
+                    AppThemeMode.Dark
+                } else {
+                    AppThemeMode.Light
+                }
+        }.getOrDefault(AppThemeMode.Dark)
 
     private data class StoredBackupFolder(
         val uri: String?,
@@ -608,7 +667,7 @@ class MainViewModel(
     private data class StartupState(
         val folder: StoredBackupFolder,
         val language: AppLanguage,
-        val darkTheme: Boolean,
+        val themeMode: AppThemeMode,
         val leftoverCount: Int,
     )
 
@@ -616,7 +675,7 @@ class MainViewModel(
     private fun readStartupState(application: Application): StartupState {
         val folder = readBackupFolder()
         val language = readLanguage()
-        val darkTheme = readDarkTheme()
+        val themeMode = readThemeMode()
         // Purge a server answer cached by a previous app version before it can be used.
         ventoyUpstreamCache.readRelease()
         // Name is not ownership proof: only old raw-* leftovers are collected here;
@@ -626,7 +685,7 @@ class MainViewModel(
                 ImageStaging.cleanStaleFiles(application.filesDir)
                 ImageStaging.listStagingFiles(application.filesDir).size
             }.getOrDefault(0)
-        return StartupState(folder, language, darkTheme, leftoverCount)
+        return StartupState(folder, language, themeMode, leftoverCount)
     }
 
     private fun hasPersistedWrite(uriString: String): Boolean =
@@ -727,11 +786,18 @@ class MainViewModel(
             if (startupDone) {
                 // The reducer flips the same value; persisting the next state keeps a restart
                 // on the theme the user just chose.
-                languagePrefs.edit().putBoolean(THEME_KEY, !state.darkTheme).apply()
+                persistThemeMode(flipThemeMode(state.themeMode))
             } else {
                 // Persist after the startup read lands, or the read could observe this write
                 // and the startup apply would invert the toggle twice.
                 startupPendingThemeToggles++
+            }
+        }
+        if (intent is UiIntent.SetThemeMode) {
+            if (startupDone) {
+                persistThemeMode(intent.mode)
+            } else {
+                startupPendingThemeMode = intent.mode
             }
         }
         val clearedBackupFolder =
@@ -935,6 +1001,19 @@ class MainViewModel(
             val generation = SafBackupGrantLock.bump()
             if (clearedBackupUri != null) {
                 releaseBackupFolderGrant(clearedBackupUri, generation)
+            }
+        }
+        // Replacing the folder releases the previous grant once prefs point at the new tree.
+        // SafBackupCoordinator performs the same release on its pick path; this guard covers
+        // any state-only replacement and is idempotent when the coordinator already ran.
+        val replacement = intent as? UiIntent.SetBackupFolder
+        val replacedUri = replacement?.uri?.takeIf { it != state.backupFolderUri }
+        if (replacement != null && replacedUri != null) {
+            val previousUri =
+                state.backupFolderUri
+                    ?: languagePrefs.getString(BACKUP_FOLDER_URI_KEY, null)
+            if (previousUri != null && previousUri != replacement.uri) {
+                releaseBackupFolderGrant(previousUri, SafBackupGrantLock.currentGeneration())
             }
         }
         if (acceptedOperationIntent && intent is UiIntent.OperationBegan) {
@@ -1323,6 +1402,14 @@ class MainViewModel(
             // a different device never reaches this branch.
             return
         }
+        // A second drive arriving while drive #1 runs a disk operation is additive only:
+        // its operation, confirmation and log stay untouched and it is listed for later.
+        if (isNewDevice && state.deviceBusy && attachedDevice != null) {
+            rememberAttachedDrive(device)
+            publishAttachedDrives()
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.SecondDriveAttached)))
+            return
+        }
         if (isNewDevice) {
             inspectionOwner.cancel(cancelUsb = true)
             usb.operation.OperationLifecyclePolicy.cancelAll(activeHandles)
@@ -1364,7 +1451,9 @@ class MainViewModel(
                 device,
                 capacityBytes = prior?.capacityBytes ?: 0uL,
                 attachGeneration = gen,
-            )
+            ).copy(deviceKey = key)
+        rememberAttachedDrive(device, identity)
+        publishAttachedDrives()
         if (!hasPermission || mgr == null) {
             onIntent(
                 UiIntent.DeviceChanged(
@@ -1771,6 +1860,7 @@ class MainViewModel(
     fun onUsbDeviceDetached(device: UsbDevice? = null) {
         val live = attachment.snapshot()
         if (device == null && live.device == null) return
+        device?.let { forgetAttachedDrive(deviceKey(it) ?: return@let) }
         if (device != null && device.deviceId != live.device?.deviceId) return
         val detachedKey = deviceKey(device ?: live.device)
         val detachedGeneration = attachment.publish(null, bumpGeneration = true)

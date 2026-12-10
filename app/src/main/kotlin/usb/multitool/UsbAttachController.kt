@@ -31,6 +31,9 @@ class UsbAttachController(
 
         /** Fired when the selected device key is cleared by detach (before [onDetached]). */
         fun onSelectionCleared() {}
+
+        /** A mass-storage device exposes only UAS; the BOT engine cannot open it. */
+        fun onUasOnlyAttached(device: UsbDevice) {}
     }
 
     private var pendingUsbPermissionKey: String? = null
@@ -55,14 +58,15 @@ class UsbAttachController(
 
                 when (intent.action) {
                     UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                        if (device != null &&
-                            usbManager != null &&
-                            MassStorageDiscovery.findBotInterface(device) != null
-                        ) {
-                            selectUsbDevice(device)
-                            val hasPerm = usbManager.hasPermission(device)
-                            listener.onAttached(device, hasPerm, usbManager)
-                            if (!hasPerm) requestUsbPermission(usbManager, device)
+                        if (device != null && usbManager != null) {
+                            if (MassStorageDiscovery.findBotInterface(device) != null) {
+                                selectUsbDevice(device)
+                                val hasPerm = usbManager.hasPermission(device)
+                                listener.onAttached(device, hasPerm, usbManager)
+                                if (!hasPerm) requestUsbPermission(usbManager, device)
+                            } else if (isUasOnly(device)) {
+                                listener.onUasOnlyAttached(device)
+                            }
                         }
                     }
                     UsbManager.ACTION_USB_DEVICE_DETACHED -> {
@@ -173,6 +177,49 @@ class UsbAttachController(
         return false
     }
 
+    /** Every attached device exposing a BOT (SCSI transparent) interface. */
+    fun listBotDevices(): List<UsbDevice> {
+        val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+            ?: return emptyList()
+        return usbManager.deviceList.values
+            .filter { MassStorageDiscovery.findBotInterface(it) != null }
+            .sortedBy { UsbPermissionPolicy.key(it.deviceId, it.deviceName) }
+    }
+
+    /** Mass-storage devices that only advertise UAS (protocol 0x62), unopenable via BOT. */
+    fun listUasOnlyDevices(): List<UsbDevice> = listBotDevices().let { bots ->
+        val botKeys = bots.mapTo(HashSet()) { UsbPermissionPolicy.key(it.deviceId, it.deviceName) }
+        val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+            ?: return emptyList()
+        usbManager.deviceList.values.filter { device ->
+            UsbPermissionPolicy.key(device.deviceId, device.deviceName) !in botKeys &&
+                isUasOnly(device)
+        }
+    }
+
+    /** Select [deviceKey] without dropping a grant; null when the device is gone. */
+    fun selectDevice(deviceKey: String): UsbDevice? {
+        val device = listBotDevices().firstOrNull {
+            UsbPermissionPolicy.key(it.deviceId, it.deviceName) == deviceKey
+        } ?: return null
+        selectUsbDevice(device)
+        return device
+    }
+
+    /** True when no BOT interface exists but a UAS (protocol 0x62) one does. */
+    fun isUasOnly(device: UsbDevice): Boolean {
+        if (MassStorageDiscovery.findBotInterface(device) != null) return false
+        for (i in 0 until device.interfaceCount) {
+            val intf = device.getInterface(i)
+            if (intf.interfaceClass == USB_CLASS_MASS_STORAGE &&
+                intf.interfaceProtocol == PROTOCOL_UAS
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
     fun forgetSelection() {
         selectedUsbDeviceKey = null
         pendingUsbPermissionKey = null
@@ -229,6 +276,8 @@ class UsbAttachController(
     }
 
     companion object {
+        private const val USB_CLASS_MASS_STORAGE = 0x08
+        private const val PROTOCOL_UAS = 0x62
         const val ACTION_USB_PERMISSION = "usb.multitool.USB_PERMISSION"
         const val EXTRA_USB_PERMISSION_TOKEN = "usb.multitool.USB_PERMISSION_TOKEN"
         private val usbPermissionRequestCounter = AtomicLong()

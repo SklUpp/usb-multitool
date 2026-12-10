@@ -48,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -142,6 +143,9 @@ fun PartitionsScreen(
     var labelBinding by remember { mutableStateOf<PartitionBinding?>(null) }
     var labelText by remember { mutableStateOf("") }
     var filesystemMenuTarget by remember { mutableStateOf<PartitionBinding?>(null) }
+    var actionsSheetOpen by remember(state.selectedPartitionId, state.device?.attachGeneration) {
+        mutableStateOf(false)
+    }
     val partitionGeometryKey = state.partitions.map { it.id to (it.startLba to it.sectorCount) }
     // Raw image writing is whole-device semantics; the chart and confirmation still
     // make the overwritten range explicit before anything is submitted.
@@ -1120,6 +1124,7 @@ fun PartitionsScreen(
                         }
                     },
                     onFilesystemMenu = { filesystemMenuTarget = it },
+                    onActions = { actionsSheetOpen = true },
                 )
                 }
             }
@@ -1157,7 +1162,49 @@ fun PartitionsScreen(
         onPickImage = onPickImage,
         onIntent = onIntent,
     )
+    val selectedForActions = state.selectedPartition()
+    if (actionsSheetOpen && selectedForActions != null) {
+        SelectedPartitionActionsSheet(
+            state = state,
+            selected = selectedForActions,
+            blockedHint = blockedHint,
+            namesSupported = namesSupported,
+            onDismiss = { actionsSheetOpen = false },
+            onIntent = onIntent,
+            onRename = { part ->
+                state.device?.let { device ->
+                    renameTargetId = part.id
+                    renameBinding = PartitionBinding(
+                        device = device,
+                        partitionId = part.id,
+                        startLba = part.startLba,
+                        sectorCount = part.sectorCount,
+                    )
+                    renameText = part.name
+                }
+                actionsSheetOpen = false
+            },
+            onLabel = { part ->
+                state.device?.let { device ->
+                    labelTargetId = part.id
+                    labelBinding = PartitionBinding(
+                        device = device,
+                        partitionId = part.id,
+                        startLba = part.startLba,
+                        sectorCount = part.sectorCount,
+                    )
+                    labelText = part.volumeLabel.orEmpty()
+                }
+                actionsSheetOpen = false
+            },
+            onFilesystemMenu = {
+                filesystemMenuTarget = it
+                actionsSheetOpen = false
+            },
+        )
+    }
 }
+
 
 @Composable
 private fun BoxScope.PinnedPartitionOverlay(
@@ -1413,6 +1460,7 @@ private fun SelectedPartitionCard(
     onRename: (PartitionTab) -> Unit,
     onLabel: (PartitionTab) -> Unit,
     onFilesystemMenu: (PartitionBinding?) -> Unit,
+    onActions: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     SectionCard(
@@ -1429,6 +1477,13 @@ private fun SelectedPartitionCard(
         },
         modifier = modifier,
     ) {
+        FilledTonalButton(
+            onClick = onActions,
+            enabled = state.actionsEnabled,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.partitions_actions_open))
+        }
         if (showBlockedHint) {
             blockedHint?.let { hint ->
                 Text(
@@ -1583,6 +1638,168 @@ private fun SelectedPartitionCard(
             ),
         ) {
             Text(stringResource(R.string.partitions_delete_action))
+        }
+    }
+}
+
+/**
+ * Grouped actions for the selected partition. Keeps the Partitions screen from stacking
+ * every destructive and metadata control as a separate always-visible card.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectedPartitionActionsSheet(
+    state: AppUiState,
+    selected: PartitionTab,
+    blockedHint: String?,
+    namesSupported: Boolean,
+    onDismiss: () -> Unit,
+    onIntent: (UiIntent) -> Unit,
+    onRename: (PartitionTab) -> Unit,
+    onLabel: (PartitionTab) -> Unit,
+    onFilesystemMenu: (PartitionBinding?) -> Unit,
+) {
+    val binding = state.device?.let { device ->
+        PartitionBinding(
+            device = device,
+            partitionId = selected.id,
+            startLba = selected.startLba,
+            sectorCount = selected.sectorCount,
+        )
+    }
+    val geometryKnown = selected.startLba != null && selected.sectorCount != null
+    val editable = state.actionsEnabled && state.tableValid &&
+        !state.partitionTableDamaged && !state.partitionTableAmbiguous && blockedHint == null
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 1.dp,
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.partitions_actions_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            Text(
+                text = selected.name.ifBlank { selected.id },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            )
+            TextButton(
+                onClick = { onFilesystemMenu(binding) },
+                enabled = editable && binding != null,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.partitions_actions_format)) }
+            TextButton(
+                onClick = { onRename(selected) },
+                enabled = editable && geometryKnown && !selected.readOnly && namesSupported,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.partitions_actions_rename)) }
+            val labelFs = selected.filesystemId
+            TextButton(
+                onClick = { onLabel(selected) },
+                enabled = editable && labelFs != null &&
+                    FormatCatalog.supportsVolumeLabelRename(labelFs),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.partitions_actions_label)) }
+            TextButton(
+                onClick = {
+                    if (binding != null) {
+                        onIntent(
+                            UiIntent.RequestSetPartitionRole(
+                                role = if (selected.isEfiType) PartitionRole.Data else PartitionRole.Efi,
+                                target = binding,
+                            ),
+                        )
+                    }
+                    onDismiss()
+                },
+                enabled = editable && geometryKnown && !selected.isVtoyEfiRole &&
+                    state.isEfiWriteAllowed(selected),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.partitions_actions_role)) }
+            TextButton(
+                onClick = {
+                    if (binding != null) {
+                        onIntent(
+                            UiIntent.RequestSetPartitionBootable(
+                                bootable = !selected.bootable,
+                                target = binding,
+                            ),
+                        )
+                    }
+                    onDismiss()
+                },
+                enabled = editable && geometryKnown && !selected.isVtoyEfiRole,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    stringResource(R.string.partitions_actions_bootable) + ": " +
+                        stringResource(
+                            if (selected.displayBootable) R.string.answer_yes else R.string.answer_no,
+                        ),
+                )
+            }
+            if (selected.displayEfi && selected.readOnly) {
+                TextButton(
+                    onClick = {
+                        val target = binding
+                        if (target != null) {
+                            onIntent(
+                                if (state.isEfiWriteAllowed(selected)) {
+                                    UiIntent.SetVtoyEfiWritable(selected.id, false)
+                                } else {
+                                    UiIntent.RequestSetVtoyEfiWritable(target)
+                                },
+                            )
+                        }
+                        onDismiss()
+                    },
+                    enabled = editable && geometryKnown && binding != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        stringResource(R.string.partitions_actions_efi_write) + ": " +
+                            stringResource(
+                                if (state.isEfiWriteAllowed(selected)) {
+                                    R.string.answer_yes
+                                } else {
+                                    R.string.answer_no
+                                },
+                            ),
+                    )
+                }
+            }
+            if (selected.filesystemId == FilesystemId.EXFAT) {
+                TextButton(
+                    onClick = {
+                        onIntent(UiIntent.RunExfatCheck(selected.id))
+                        onDismiss()
+                    },
+                    enabled = state.actionsEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.partitions_actions_exfat_check)) }
+            }
+            TextButton(
+                onClick = {
+                    onIntent(UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION))
+                    onDismiss()
+                },
+                enabled = editable,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.partitions_actions_delete)) }
         }
     }
 }
@@ -1907,21 +2124,54 @@ private fun RawWriteSection(
                         },
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = stringResource(R.string.raw_verify_readback_label),
+                        text = stringResource(R.string.raw_verify_mode_label),
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
                     )
-                    val verifyLabel = stringResource(R.string.raw_verify_readback_label)
-                    Switch(
-                        checked = state.rawVerifyReadback,
-                        onCheckedChange = { onIntent(UiIntent.SetRawVerifyReadback(it)) },
-                        enabled = state.actionsEnabled,
-                        modifier = Modifier.semantics { contentDescription = verifyLabel },
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            RawVerifyMode.Full to R.string.raw_verify_mode_full,
+                            RawVerifyMode.Quick to R.string.raw_verify_mode_quick,
+                            RawVerifyMode.None to R.string.raw_verify_mode_none,
+                        ).forEach { (mode, label) ->
+                            FilterChip(
+                                selected = state.rawVerifyMode == mode,
+                                onClick = { onIntent(UiIntent.SetRawVerifyMode(mode)) },
+                                enabled = state.actionsEnabled,
+                                label = { Text(stringResource(label)) },
+                            )
+                        }
+                    }
+                    var expectedShaInput by rememberSaveable(
+                        state.imageUri,
+                        state.stagedRawImagePath,
+                        state.rawExpectedSha256,
+                    ) { mutableStateOf(state.rawExpectedSha256.orEmpty()) }
+                    OutlinedTextField(
+                        value = expectedShaInput,
+                        onValueChange = { text ->
+                            val filtered = text
+                                .filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+                                .take(64)
+                                .lowercase(java.util.Locale.US)
+                            expectedShaInput = filtered
+                            onIntent(UiIntent.SetRawExpectedSha256(filtered))
+                        },
+                        label = { Text(stringResource(R.string.raw_expected_sha_label)) },
+                        placeholder = { Text(stringResource(R.string.raw_expected_sha_hint)) },
+                        singleLine = true,
+                        isError = expectedShaInput.isNotEmpty() && expectedShaInput.length != 64,
+                        supportingText = {
+                            if (expectedShaInput.isNotEmpty() && expectedShaInput.length != 64) {
+                                Text(stringResource(R.string.raw_expected_sha_invalid))
+                            }
+                        },
+                        enabled = state.actionsEnabled && state.rawVerifyMode != RawVerifyMode.None,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 if (geometry == null) {

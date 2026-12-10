@@ -148,61 +148,85 @@ internal object PartitionsReducer {
             RawTransitions.rawSourceMeasurementWaiting(state, intent)
         is UiIntent.RawSourceMeasurementStarted ->
             RawTransitions.rawSourceMeasurementStarted(state, intent)
-        is UiIntent.SetRawVerifyReadback -> {
-            if (state.rawVerifyReadback == intent.enabled) {
-                ReduceResult(state)
-            } else if (!intent.enabled) {
-                val nonSnapshot = state.imageUri != null && state.stagedRawImagePath == null
-                ReduceResult(
-                    state.copy(
-                        rawVerifyReadback = false,
-                        // Drop the digest so the writer does not perform a preflight
-                        // pass in fast mode. A measured size remains usable.
-                        rawDecodedSha256 =
-                            if (nonSnapshot) null else state.rawDecodedSha256,
-                    ),
-                )
-            } else {
-                val nonSnapshot = state.imageUri != null && state.stagedRawImagePath == null
-                if (!nonSnapshot || state.rawDecodedSha256 != null) {
-                    ReduceResult(state.copy(rawVerifyReadback = true))
-                } else {
-                    val generation = state.rawSizeGeneration + 1L
-                    val limit = UiReducer.rawMeasureLimit(state)?.takeIf { it > 0L }
-                    ReduceResult(
-                        state.copy(
-                            rawVerifyReadback = true,
-                            rawDecodedSizeBytes = null,
-                            rawDecodedSizeError = null,
-                            rawDecodedErrorKind = null,
-                            rawDecodedSha256 = null,
-                            rawSizeMeasuring = limit != null,
-                            rawMeasurementPending = limit == null,
-                            rawMeasurementWaitingForPrevious = false,
-                            rawSizeGeneration = generation,
-                        ),
-                        effects =
-                            if (limit != null) {
-                                listOf(
-                                    UiEffect.MeasureRawSource(
-                                        state.imageUri,
-                                        staged = false,
-                                        generation = generation,
-                                        limitBytes = limit,
-                                    ),
-                                )
-                            } else {
-                                emptyList()
-                            },
-                    )
-                }
+        is UiIntent.SetRawVerifyReadback -> setRawVerifyReadback(state, intent.enabled)
+        is UiIntent.SetRawVerifyMode -> {
+            when (val mode = intent.mode) {
+                RawVerifyMode.None -> setRawVerifyReadback(state, enabled = false)
+                RawVerifyMode.Quick -> ReduceResult(state.withRawVerifyMode(mode))
+                RawVerifyMode.Full ->
+                    setRawVerifyReadback(state, enabled = true).let { result ->
+                        ReduceResult(result.state.copy(rawVerifyMode = RawVerifyMode.Full), result.effects)
+                    }
             }
         }
+        is UiIntent.SetRawExpectedSha256 ->
+            ReduceResult(
+                state.copy(
+                    // Keep the user's partial hex while typing; only a complete digest
+                    // is snapshotted into the confirmation.
+                    rawExpectedSha256 = intent.value
+                        ?.trim()
+                        ?.lowercase(java.util.Locale.US)
+                        ?.takeIf { it.isNotEmpty() },
+                ),
+            )
         is UiIntent.CancelRawSourceMeasurement ->
             RawTransitions.cancelRawSourceMeasurement(state)
         UiIntent.RetryRawSourceMeasurement -> retryRawSourceMeasurement(state)
 
         else -> null
+    }
+
+    /**
+     * Shared verify switch: None drops the digest and disables readback; enabling arms the
+     * pass, measuring the source first when a SAF source has no digest yet.
+     */
+    private fun setRawVerifyReadback(state: AppUiState, enabled: Boolean): ReduceResult {
+        if (state.rawVerifyReadback == enabled) return ReduceResult(state)
+        val mode = if (enabled) RawVerifyMode.Full else RawVerifyMode.None
+        if (!enabled) {
+            val nonSnapshot = state.imageUri != null && state.stagedRawImagePath == null
+            return ReduceResult(
+                state.copy(
+                    rawVerifyMode = mode,
+                    rawVerifyReadback = false,
+                    rawDecodedSha256 = if (nonSnapshot) null else state.rawDecodedSha256,
+                ),
+            )
+        }
+        val nonSnapshot = state.imageUri != null && state.stagedRawImagePath == null
+        if (!nonSnapshot || state.rawDecodedSha256 != null) {
+            return ReduceResult(state.copy(rawVerifyMode = mode, rawVerifyReadback = true))
+        }
+        val generation = state.rawSizeGeneration + 1L
+        val limit = UiReducer.rawMeasureLimit(state)?.takeIf { it > 0L }
+        return ReduceResult(
+            state.copy(
+                rawVerifyMode = mode,
+                rawVerifyReadback = true,
+                rawDecodedSizeBytes = null,
+                rawDecodedSizeError = null,
+                rawDecodedErrorKind = null,
+                rawDecodedSha256 = null,
+                rawSizeMeasuring = limit != null,
+                rawMeasurementPending = limit == null,
+                rawMeasurementWaitingForPrevious = false,
+                rawSizeGeneration = generation,
+            ),
+            effects =
+                if (limit != null) {
+                    listOf(
+                        UiEffect.MeasureRawSource(
+                            state.imageUri,
+                            staged = false,
+                            generation = generation,
+                            limitBytes = limit,
+                        ),
+                    )
+                } else {
+                    emptyList()
+                },
+        )
     }
 
     /** Restart a terminal failed/cancelled pass without changing the selected source. */

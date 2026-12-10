@@ -51,6 +51,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextField
@@ -420,6 +421,30 @@ fun FilesScreen(
                         showNewFolderDialog = true
                     }
                 },
+                onDownloadSelection = { entries ->
+                    val device = state.device
+                    val partition = state.selectedFilesVolume()
+                    if (device != null && partition != null && entries.isNotEmpty()) {
+                        onRequestBatchDownload(
+                            FilesBatchSelection(
+                                directory = state.currentPath,
+                                items = entries.map { it.toBatchItem() },
+                                identity = device.identity,
+                                attachGeneration = device.attachGeneration,
+                                partitionId = partition.id,
+                                startLba = partition.startLba,
+                                sectorCount = partition.sectorCount,
+                            ),
+                        )
+                    }
+                },
+                onDeleteSelection = { entries ->
+                    filesBatchSelectionOrNull(state, entries)?.let { pendingDeleteSelection = it }
+                },
+                onSort = { order -> onIntent(UiIntent.SetFilesSort(order)) },
+                onSelectAllFiles = { onIntent(UiIntent.SelectAllFiles) },
+                onClearSelection = { onIntent(UiIntent.ClearFilesSelection) },
+                onToggleFileSelection = { name -> onIntent(UiIntent.ToggleFileSelection(name)) },
                 isLoading = state.filesListingState == FilesListingState.Loading,
                 modifier = Modifier
                     .weight(1f)
@@ -496,6 +521,17 @@ fun FilesScreen(
                 actionEntry = null
                 filesBatchSelectionOrNull(state, listOf(entry))?.let { pendingDeleteSelection = it }
             },
+            onPreview = {
+                actionEntry = null
+                onIntent(UiIntent.PreviewFile(entry.name))
+            },
+        )
+    }
+
+    state.filePreview?.let { preview ->
+        FilePreviewSheet(
+            preview = preview,
+            onDismiss = { onIntent(UiIntent.PreviewFile(null)) },
         )
     }
 
@@ -1097,6 +1133,12 @@ private fun FolderCard(
     onOpenPath: (String) -> Unit,
     onNewFolder: () -> Unit,
     onAction: (FileEntry) -> Unit,
+    onDownloadSelection: (List<FileEntry>) -> Unit = {},
+    onDeleteSelection: (List<FileEntry>) -> Unit = {},
+    onSort: (FilesSortOrder) -> Unit = {},
+    onSelectAllFiles: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onToggleFileSelection: (String) -> Unit = {},
     isLoading: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -1122,13 +1164,7 @@ private fun FolderCard(
             listState.scrollToItem(0)
         }
     }
-    val rows = remember(state.files) {
-        state.files.sortedWith(
-            compareByDescending<FileEntry> { it.isDirectory }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-                .thenBy { it.name },
-        )
-    }
+    val rows = remember(state.files, state.filesSortOrder) { state.sortedFiles() }
     var fileFilter by remember(
         state.selectedPartitionId,
         state.currentPath,
@@ -1157,7 +1193,21 @@ private fun FolderCard(
     val rowsState = state.filesListingState.name
     val rowsFailure = state.filesFailure
     val locked = state.deviceBusy
+    val selectedEntries = remember(state.files, state.selectedFileNames) {
+        state.selectedFileEntries()
+    }
     Column(modifier = modifier.fillMaxSize()) {
+        if (selectedEntries.isNotEmpty()) {
+            FilesSelectionBar(
+                count = selectedEntries.size,
+                canDownload = canAct,
+                canDelete = canWrite && !locked,
+                onSelectAll = onSelectAllFiles,
+                onClear = onClearSelection,
+                onDownload = { onDownloadSelection(selectedEntries) },
+                onDelete = { onDeleteSelection(selectedEntries) },
+            )
+        }
         Surface(
             shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1195,6 +1245,21 @@ private fun FolderCard(
                         },
                         isLoading = isLoading,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                    )
+                }
+                item(key = "files-sort", contentType = "sort") {
+                    CompactChoice(
+                        options = listOf(
+                            FilesSortOrder.NameAsc to stringResource(R.string.files_sort_name_asc),
+                            FilesSortOrder.NameDesc to stringResource(R.string.files_sort_name_desc),
+                            FilesSortOrder.SizeDesc to stringResource(R.string.files_sort_size_desc),
+                            FilesSortOrder.Type to stringResource(R.string.files_sort_type),
+                        ),
+                        selected = state.filesSortOrder,
+                        onSelect = onSort,
+                        label = stringResource(R.string.files_sort_label),
+                        enabled = canAct && !locked,
+                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
                 if (state.deviceBusy) {
@@ -1266,6 +1331,8 @@ private fun FolderCard(
                             actionsEnabled = canAct && !locked,
                             onNavigate = { onNavigate(entry) },
                             onAction = { onAction(entry) },
+                            isSelected = entry.name in state.selectedFileNames,
+                            onToggleSelection = { onToggleFileSelection(entry.name) },
                         )
                     }
                 }
@@ -1704,6 +1771,8 @@ private fun FileRow(
     onNavigate: () -> Unit,
     onAction: () -> Unit = {},
     showActions: Boolean = true,
+    isSelected: Boolean = false,
+    onToggleSelection: () -> Unit = {},
 ) {
     val numberLocale = LocalAppNumberLocale.current
     val moreActionsDescription = stringResource(R.string.files_more_actions)
@@ -1722,9 +1791,10 @@ private fun FileRow(
     }
     val sizeLabel = rememberFileSize(entry.sizeBytes, numberLocale)
     val baseColors = ListItemDefaults.colors()
-    val rowColors = remember(baseColors, contentColor, supportingColor) {
+    val rowColors = remember(baseColors, contentColor, supportingColor, isSelected) {
         baseColors.copy(
-            containerColor = Color.Transparent,
+            containerColor =
+                if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
             headlineColor = contentColor,
             supportingTextColor = supportingColor,
         )
@@ -1760,14 +1830,23 @@ private fun FileRow(
             null
         },
         leadingContent = {
-            Icon(
-                painter = painterResource(
-                    if (entry.isDirectory) R.drawable.ic_file_folder else R.drawable.ic_file,
-                ),
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(24.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!entry.isDirectory) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { onToggleSelection() },
+                        enabled = actionsEnabled,
+                    )
+                }
+                Icon(
+                    painter = painterResource(
+                        if (entry.isDirectory) R.drawable.ic_file_folder else R.drawable.ic_file,
+                    ),
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         },
         trailingContent = if (showActions) {
             {
@@ -1882,14 +1961,23 @@ private fun FilesPickRow(
             }
         },
         leadingContent = {
-            Icon(
-                painter = painterResource(
-                    if (entry.isDirectory) R.drawable.ic_file_folder else R.drawable.ic_file,
-                ),
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(24.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!entry.isDirectory) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { onToggleSelection() },
+                        enabled = actionsEnabled,
+                    )
+                }
+                Icon(
+                    painter = painterResource(
+                        if (entry.isDirectory) R.drawable.ic_file_folder else R.drawable.ic_file,
+                    ),
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         },
         colors = rowColors,
         modifier = modifier
@@ -2127,6 +2215,157 @@ private fun UploadProgressRow(
     }
 }
 
+/**
+ * Read-only file info sheet. Text/hex sections render only when the host supplies preview
+ * bytes (<= 64 KiB); otherwise the sheet stays a properties view instead of guessing content.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FilePreviewSheet(
+    preview: FilePreviewTarget,
+    onDismiss: () -> Unit,
+) {
+    val numberLocale = LocalAppNumberLocale.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 1.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = preview.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            InfoRow(
+                label = stringResource(R.string.files_preview_type),
+                value = stringResource(
+                    if (preview.isDirectory) {
+                        R.string.files_preview_type_folder
+                    } else {
+                        R.string.files_preview_type_file
+                    },
+                ),
+            )
+            InfoRow(
+                label = stringResource(R.string.files_preview_path),
+                value = folderPathLabel(preview.directory) + preview.name,
+                monospaceValue = true,
+            )
+            InfoRow(
+                label = stringResource(R.string.files_preview_size),
+                value = DeviceIdentity.formatCapacity(preview.sizeBytes, numberLocale),
+                monospaceValue = true,
+            )
+            val bytes = preview.bytes
+            when {
+                preview.isDirectory || preview.sizeBytes > FilePreviewTarget.PREVIEW_MAX_BYTES.toULong() ->
+                    Text(
+                        text = stringResource(R.string.files_preview_no_bytes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                bytes == null ->
+                    Text(
+                        text = stringResource(R.string.files_preview_no_bytes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                else -> {
+                    val isText = bytes.all { byte ->
+                        val value = byte.toInt() and 0xFF
+                        value == 9 || value == 10 || value == 13 || value in 32..126
+                    }
+                    Text(
+                        text = stringResource(
+                            if (isText) R.string.files_preview_text else R.string.files_preview_hex,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text(
+                        text = if (isText) {
+                            bytes.toString(Charsets.UTF_8)
+                        } else {
+                            bytes.joinToString(" ") { byte ->
+                                (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                    if (preview.truncated) {
+                        Text(
+                            text = stringResource(R.string.files_preview_truncated),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Contextual compact bar shown while at least one regular file is ticked. */
+@Composable
+private fun FilesSelectionBar(
+    count: Int,
+    canDownload: Boolean,
+    canDelete: Boolean,
+    onSelectAll: () -> Unit,
+    onClear: () -> Unit,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        tonalElevation = 3.dp,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(
+                text = stringResource(R.string.files_selection_count, count),
+                style = MaterialTheme.typography.labelMedium,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                TextButton(onClick = onSelectAll) {
+                    Text(stringResource(R.string.files_select_all))
+                }
+                TextButton(onClick = onClear) {
+                    Text(stringResource(R.string.files_clear_selection))
+                }
+                TextButton(onClick = onDownload, enabled = canDownload) {
+                    Text(stringResource(R.string.files_download_selected))
+                }
+                TextButton(onClick = onDelete, enabled = canDelete) {
+                    Text(stringResource(R.string.files_delete_selected))
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FileActionSheet(
@@ -2137,6 +2376,7 @@ private fun FileActionSheet(
     onDownload: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onPreview: () -> Unit = {},
 ) {
     val numberLocale = LocalAppNumberLocale.current
     ModalBottomSheet(
@@ -2171,6 +2411,12 @@ private fun FileActionSheet(
                     headlineColor = MaterialTheme.colorScheme.onSurface,
                     supportingColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
+            )
+            sheetActionRow(
+                label = stringResource(R.string.files_preview_title),
+                glyph = Glyph.Info,
+                enabled = true,
+                onClick = onPreview,
             )
             sheetActionRow(
                 label = stringResource(R.string.files_save_to_phone),
