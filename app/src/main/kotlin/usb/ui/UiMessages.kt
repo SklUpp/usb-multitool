@@ -51,6 +51,7 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.msg_format_unsupported, *safeArgs.toTypedArray())
             UiMessageKey.InvalidFreeRegion -> stringResource(R.string.msg_invalid_free_region)
             UiMessageKey.RawRangeInvalid -> stringResource(R.string.msg_raw_range_invalid)
+            UiMessageKey.RawShaMismatch -> stringResource(R.string.msg_raw_sha_mismatch)
             UiMessageKey.NoIsoForLink -> stringResource(R.string.msg_no_iso_for_link)
             UiMessageKey.NoDeviceForLink -> stringResource(R.string.msg_no_device_for_link)
             UiMessageKey.LinkMismatch -> stringResource(R.string.msg_link_mismatch)

@@ -169,7 +169,7 @@ object RawWriter {
             handle.cancel()
             admission.acquire()
         }
-        val needsDigestPass = expectedSha256 != null
+        val needsDigestPass = !source.snapshot && expectedSha256 != null
         var knownRaw = source.decodedSizeForRawWrite
         if (knownRaw != null && !needsDigestPass) {
             // The declared length is only a hint until magic is read: a mislabeled
@@ -197,9 +197,9 @@ object RawWriter {
             }
             knownRaw = checked.bytes
         }
-        if (expectedSha256 != null && measuredSha != expectedSha256) {
+        if (!source.snapshot && expectedSha256 != null && measuredSha != expectedSha256) {
             throw SourceChangedException(
-                "source digest does not match the expected SHA-256; refusing to write",
+                "source digest changed after confirmation; refusing to write",
             )
         }
         val known = knownRaw ?: throw IllegalStateException("decoded size is unknown")

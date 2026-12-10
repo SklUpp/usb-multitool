@@ -152,6 +152,7 @@ enum class UiMessageKey {
     FormatUnsupported,
     InvalidFreeRegion,
     RawRangeInvalid,
+    RawShaMismatch,
     NoIsoForLink,
     NoDeviceForLink,
     LinkMismatch,

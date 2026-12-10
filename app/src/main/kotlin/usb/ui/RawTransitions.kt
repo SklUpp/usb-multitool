@@ -26,6 +26,18 @@ internal object RawTransitions {
                 )
             else -> {
                 val sourceBytes = state.rawWriteDecodedBytes()
+                val measuredSha = state.rawDecodedSha256
+                val expectedSha = state.rawExpectedSha256
+                if (expectedSha != null &&
+                    measuredSha != null &&
+                    !expectedSha.equals(measuredSha, ignoreCase = true)
+                ) {
+                    // Snapshots are verified against the digest measured at staging; the
+                    // writer's own digest pass still guards streamed (SAF) sources.
+                    return ReduceResult(
+                        state.withStatus(UiMessage.Key(UiMessageKey.RawShaMismatch)),
+                    )
+                }
                 val nonSnapshot = state.imageUri != null && state.stagedRawImagePath == null
                 if (state.rawVerifyReadback && nonSnapshot && state.rawDecodedSha256 == null) {
                     return ReduceResult(
