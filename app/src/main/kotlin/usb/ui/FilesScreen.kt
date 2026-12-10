@@ -1805,9 +1805,9 @@ private fun PartitionOptionRow(
  * Compact write chip on one neutral tonal container.
  *
  * `ISO/UDF` marks a read-only image format; `RO` marks app/EFI policy or a driver-mounted
- * read-only handle; `?` means the write state is still unverified and no write action is
- * offered. Tone from [writeAccessTone] for measured states; Unknown stays neutral. Error is
- * reserved for failures and destructive actions. The long factual description is the a11y label.
+ * read-only handle; `?` means the driver could not verify the handle, so write actions are
+ * allowed but flagged. Tone from [writeAccessTone] for measured states; Unknown stays neutral.
+ * Error is reserved for failures and destructive actions; the long description is the a11y label.
  */
 @Composable
 internal fun WriteAccessBadge(
