@@ -1066,6 +1066,7 @@ internal fun ImportFolderDialog(
  * Shared with Files/Autounattend. AlertDialog containerColor can equal background with no
  * visible edge; this uses a tonal MD3 container with no stroke. Body scrolls at fontScale 2.0.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ImportOverwriteDialog(
     proposal: IsoImportProposal,

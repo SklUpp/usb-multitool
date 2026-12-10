@@ -1791,10 +1791,10 @@ private fun FileRow(
     }
     val sizeLabel = rememberFileSize(entry.sizeBytes, numberLocale)
     val baseColors = ListItemDefaults.colors()
-    val rowColors = remember(baseColors, contentColor, supportingColor, isSelected) {
+    val selectedContainer = MaterialTheme.colorScheme.secondaryContainer
+    val rowColors = remember(baseColors, contentColor, supportingColor, isSelected, selectedContainer) {
         baseColors.copy(
-            containerColor =
-                if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+            containerColor = if (isSelected) selectedContainer else Color.Transparent,
             headlineColor = contentColor,
             supportingTextColor = supportingColor,
         )
@@ -1965,7 +1965,7 @@ private fun FilesPickRow(
                 if (!entry.isDirectory) {
                     Checkbox(
                         checked = isSelected,
-                        onCheckedChange = { onToggleSelection() },
+                        onCheckedChange = { onToggleSelect() },
                         enabled = actionsEnabled,
                     )
                 }
