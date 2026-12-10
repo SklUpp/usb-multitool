@@ -45,6 +45,7 @@ for suite in \
   AutounattendReloadUiTest \
   VentoyUiStateTest \
   VentoySettingsUiTest \
+  VentoyPluginSectionsUiTest \
   PhoneImportUiTest \
   FilesPickUiTest \
   UiEffectTypingTest \
@@ -184,6 +185,7 @@ set -- \
   "$ROOT/app/src/test/kotlin/usb/ui/AutounattendPathTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/AutounattendReloadUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoyUiStateTest.kt" \
+  "$ROOT/app/src/test/kotlin/usb/ui/VentoyPluginSectionsUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoySettingsUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoyReleaseUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/PhoneImportUiTest.kt" \
@@ -395,6 +397,7 @@ java -cp "$OUT:$CP" org.junit.runner.JUnitCore \
   usb.ui.AutounattendReloadUiTest \
   usb.ui.VentoyUiStateTest \
   usb.ui.VentoySettingsUiTest \
+  usb.ui.VentoyPluginSectionsUiTest \
   usb.ui.VentoyReleaseUiTest \
   usb.ui.PhoneImportUiTest \
   usb.ui.FilesPickUiTest \

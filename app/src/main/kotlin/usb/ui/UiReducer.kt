@@ -538,6 +538,18 @@ sealed class UiIntent {
     data object RequestApplyVentoyControls : UiIntent()
     /** Manual Plugson control-key catalog refresh; never auto-runs and never writes ventoy.json. */
     data object RefreshVentoyControlKeyCatalog : UiIntent()
+    /** Re-read the editable plugin sections; read-only and never creates ventoy.json. */
+    data object LoadVentoyPluginSections : UiIntent()
+    /**
+     * Answer to [LoadVentoyPluginSections]. An older [requestToken] or [epoch] is stale;
+     * a failure clears the snapshot so Save cannot merge against an unknown file.
+     */
+    data class SetVentoyPluginSections(
+        val requestToken: Long,
+        val epoch: Long = 0L,
+        val sections: VentoyPluginSectionsUi? = null,
+        val error: String? = null,
+    ) : UiIntent()
     /**
      * Answer to [RefreshVentoyControlKeyCatalog]. An older [requestToken] is stale. Failure
      * keeps the previous catalog (network error ≠ empty list).
@@ -1195,6 +1207,9 @@ sealed interface UiEffect {
 
     /** Read one directory level; [path] is normalized before it reaches the host. */
     data class LoadVentoyFolders(val requestToken: Long, val path: String = "/") : UiEffect
+
+    /** Read `/ventoy/ventoy.json` plugin sections; read-only, no foreground service. */
+    data class ReadVentoyPluginSections(val requestToken: Long, val epoch: Long = 0L) : UiEffect
 
     /**
      * Apply staged controls. Default edits merge in place; USB/phone selected files are imported
@@ -1922,6 +1937,14 @@ object UiReducer {
                         if (keepVentoy) state.ventoyFoldersLoading else false,
                     ventoyFoldersPending =
                         if (keepVentoy) state.ventoyFoldersPending else false,
+                    // Plugin sections mirror one stick's file; a detach or device switch
+                    // must not let the next stick's Save merge a previous file's view.
+                    ventoyPluginSections =
+                        if (keepVentoy) state.ventoyPluginSections else null,
+                    ventoyPluginSectionsLoading =
+                        if (keepVentoy) state.ventoyPluginSectionsLoading else false,
+                    ventoyPluginSectionsError =
+                        if (keepVentoy) state.ventoyPluginSectionsError else null,
                     ventoyCacheEpoch =
                         if (keepVentoy) state.ventoyCacheEpoch else state.ventoyCacheEpoch + 1,
                     // Installed facts belong to one attachment. The upstream check is

@@ -1494,6 +1494,43 @@ internal object VentoyReducer {
             ReduceResult(state.copy(pendingVentoyControls = intent.settings).withStatus(null))
         UiIntent.RequestApplyVentoyControls -> VentoyTransitions.requestApplyVentoyControls(state)
 
+        UiIntent.LoadVentoyPluginSections -> {
+            if (state.ventoyPluginSectionsLoading) {
+                ReduceResult(state)
+            } else {
+                val token = state.ventoyPluginSectionsRequest + 1L
+                ReduceResult(
+                    state.copy(
+                        ventoyPluginSectionsRequest = token,
+                        ventoyPluginSectionsLoading = true,
+                        ventoyPluginSectionsError = null,
+                    ),
+                    effects = listOf(
+                        UiEffect.ReadVentoyPluginSections(
+                            requestToken = token,
+                            epoch = state.ventoyCacheEpoch,
+                        ),
+                    ),
+                )
+            }
+        }
+
+        is UiIntent.SetVentoyPluginSections ->
+            if (intent.requestToken != state.ventoyPluginSectionsRequest ||
+                intent.epoch != state.ventoyCacheEpoch
+            ) {
+                ReduceResult(state)
+            } else {
+                ReduceResult(
+                    state.copy(
+                        ventoyPluginSectionsLoading = false,
+                        // A failed read must not leave an older file's sections to merge into.
+                        ventoyPluginSections = if (intent.error == null) intent.sections else null,
+                        ventoyPluginSectionsError = intent.error,
+                    ),
+                )
+            }
+
         UiIntent.RefreshVentoyControlKeyCatalog -> {
             if (state.ventoyControlKeyCatalogLoading) {
                 ReduceResult(state)

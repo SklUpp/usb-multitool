@@ -229,6 +229,9 @@ internal object OperationReducer {
             ventoyFoldersError = null,
             ventoyFoldersLoading = false,
             ventoyFoldersPending = false,
+            ventoyPluginSections = null,
+            ventoyPluginSectionsLoading = false,
+            ventoyPluginSectionsError = null,
             ventoyCacheEpoch = state.ventoyCacheEpoch + 1,
             // ISO bytes can change through files writes on the stick; digests are stale.
             ventoyIsoSha256 = emptyMap(),

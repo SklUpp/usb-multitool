@@ -44,4 +44,9 @@
     <string name="vd_diag_export_warning_plain">The report contains the drive model and its serial number; the on-device log is included only in .txt. Share it only where that is acceptable.</string>
     <string name="vd_diag_export_confirm_format">Export %1$s</string>
     <string name="vd_plugins_source_guard">Global settings use a custom file, so plugin edits are disabled: this screen only writes the default /ventoy/ventoy.json.</string>
+    <string name="vd_plugins_read_loading">Reading ventoy.json…</string>
+    <string name="vd_plugins_read_failed">Could not read ventoy.json: %1$s</string>
+    <string name="vd_plugins_existing">On the stick: theme %1$s, menu aliases %2$d, auto memdisk %3$d, injection %4$d</string>
+    <string name="vd_plugins_prefill_note">Fields show the first existing entry of each group; saving keeps the others untouched.</string>
+    <string name="vd_plugins_reload">Re-read ventoy.json</string>
 </resources>

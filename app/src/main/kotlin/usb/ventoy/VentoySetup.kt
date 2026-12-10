@@ -98,6 +98,10 @@ object VentoySetup {
             LinkResult(json = json, templatePath = template)
         }
 
+    /** Editable plugin sections of the default `/ventoy/ventoy.json`; absent file → empty. */
+    fun readPlugins(disk: BlockDevice): VentoyPlugins.Document =
+        withVolume(disk) { volume -> VentoyPlugins.parse(readText(volume, CONFIG_PATH)) }
+
     /** Existing raw auto_install entries on the data partition. */
     fun readLinks(disk: BlockDevice): List<AutoInstallLink> =
         withVolume(disk) { volume -> WindowsSetup.parseLinks(readText(volume, CONFIG_PATH)) }

@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -319,6 +320,27 @@ internal fun VentoyPluginsRoute(
     // The host always edits the default /ventoy/ventoy.json; a custom global settings
     // source must not look as if these fields belong to it.
     val editsDefaultFile = state.ventoySettingsSource == VentoySettingsSource.Default
+    val sections = state.ventoyPluginSections
+    val sectionsLoaded =
+        sections != null && !state.ventoyPluginSectionsLoading &&
+            state.ventoyPluginSectionsError == null
+    LaunchedEffect(Unit) { onIntent(UiIntent.LoadVentoyPluginSections) }
+    // Prefill only empty drafts so a re-read never overwrites what the user typed.
+    LaunchedEffect(sections) {
+        val loaded = sections ?: return@LaunchedEffect
+        if (themeFile.isBlank()) themeFile = loaded.themeFile.orEmpty()
+        loaded.menuAlias.firstOrNull()?.let { alias ->
+            if (menuAliasImage.isBlank()) menuAliasImage = alias.imagePath
+            if (menuAliasLabel.isBlank()) menuAliasLabel = alias.alias
+        }
+        loaded.autoMemdisk.firstOrNull()?.let { image ->
+            if (autoMemdiskImage.isBlank()) autoMemdiskImage = image
+        }
+        loaded.injection.firstOrNull()?.let { injection ->
+            if (injectionImage.isBlank()) injectionImage = injection.imagePath
+            if (injectionArchive.isBlank()) injectionArchive = injection.archivePath
+        }
+    }
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -347,6 +369,43 @@ internal fun VentoyPluginsRoute(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                when {
+                    state.ventoyPluginSectionsError != null -> Text(
+                        text = stringResource(
+                            R.string.vd_plugins_read_failed,
+                            state.ventoyPluginSectionsError,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    state.ventoyPluginSectionsLoading -> Text(
+                        text = stringResource(R.string.vd_plugins_read_loading),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    sections != null -> {
+                        Text(
+                            text = stringResource(
+                                R.string.vd_plugins_existing,
+                                sections.themeFile ?: "—",
+                                sections.menuAlias.size,
+                                sections.autoMemdisk.size,
+                                sections.injection.size,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = stringResource(R.string.vd_plugins_prefill_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = { onIntent(UiIntent.LoadVentoyPluginSections) },
+                    enabled = !state.ventoyPluginSectionsLoading,
+                ) { Text(stringResource(R.string.vd_plugins_reload)) }
                 OutlinedTextField(
                     value = themeFile,
                     onValueChange = { themeFile = it },
@@ -426,8 +485,8 @@ internal fun VentoyPluginsRoute(
                 }
                 FilledTonalButton(
                     onClick = { onIntent(UiIntent.SaveVentoyPlugins(draft)) },
-                    enabled = state.actionsEnabled && editsDefaultFile && !draft.isEmpty &&
-                        !menuAliasHalfFilled && !injectionHalfFilled,
+                    enabled = state.actionsEnabled && editsDefaultFile && sectionsLoaded &&
+                        !draft.isEmpty && !menuAliasHalfFilled && !injectionHalfFilled,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.ventoy_plugins_save))

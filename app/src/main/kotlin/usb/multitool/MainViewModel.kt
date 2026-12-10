@@ -22,6 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import usb.ui.ShellTab
+import usb.ui.VentoyPluginAliasUi
+import usb.ui.VentoyPluginInjectionUi
+import usb.ui.VentoyPluginSectionsUi
 import usb.ui.ShellTabPersistence
 import usb.ventoy.AutounattendBinding
 import usb.ventoy.AutounattendState
@@ -1270,6 +1273,7 @@ class MainViewModel(
                 downloadVentoyRelease(effect.requestToken, effect.upstreamVersion)
             is UiEffect.LoadVentoyGlobalSettings ->
                 loadVentoyGlobalSettings(effect.requestToken, effect.source)
+            is UiEffect.ReadVentoyPluginSections -> readVentoyPluginSections(effect)
 
             is UiEffect.LoadVentoyFolders ->
                 loadVentoyFolders(effect.requestToken, effect.path)
@@ -3865,6 +3869,75 @@ class MainViewModel(
                             epoch = expectedEpoch,
                             requestToken = requestToken,
                             source = source,
+                        ),
+                    )
+                }
+            } finally {
+                activeHandles.remove(handle)
+            }
+        }
+    }
+
+    /**
+     * Read-only mirror of the default ventoy.json plugin sections. Runs without a foreground
+     * service and without creating the file; a real read failure clears the snapshot so the
+     * editor cannot merge against a file it never saw.
+     */
+    private fun readVentoyPluginSections(effect: UiEffect.ReadVentoyPluginSections) {
+        val expected = attachment.snapshot()
+        val expectedAttach = expected.generation
+        val expectedKey = deviceKey(expected.device)
+        val expectedEpoch = effect.epoch
+        val op = object : DiskOperation(OperationTitle.ReadVentoyGlobalSettings.logLabel) {
+            override val foregroundService: Boolean = false
+
+            override suspend fun run() {
+                val raw = openRawDisk { live ->
+                    require(live.generation == expectedAttach) { "USB attach generation changed" }
+                    require(deviceKey(live.device) == expectedKey) { "USB device changed" }
+                    live.device ?: throw DiskException.Disconnected()
+                } ?: throw AttachmentChangedException()
+                try {
+                    val document = usb.ventoy.VentoySetup.readPlugins(raw.disk)
+                    if (attachmentMatches(expectedAttach, expectedKey) && isActive()) {
+                        post(
+                            UiIntent.SetVentoyPluginSections(
+                                requestToken = effect.requestToken,
+                                epoch = expectedEpoch,
+                                sections = VentoyPluginSectionsUi(
+                                    themeFile = document.theme?.file,
+                                    menuAlias = document.menuAlias.map {
+                                        VentoyPluginAliasUi(it.imagePath, it.alias)
+                                    },
+                                    autoMemdisk = document.autoMemdisk,
+                                    injection = document.injection.map {
+                                        VentoyPluginInjectionUi(it.imagePath, it.archivePath)
+                                    },
+                                ),
+                            ),
+                        )
+                    }
+                } finally {
+                    raw.disk.close()
+                }
+            }
+        }
+        val token = nextOperationToken()
+        val handle = DiskController.get().submit(op, token)
+        activeHandles.add(handle)
+        scope.launch {
+            try {
+                val outcome = handle.await()
+                if (outcome is usb.operation.OperationState.Failed &&
+                    attachmentMatches(expectedAttach, expectedKey) &&
+                    outcome.cause !is kotlinx.coroutines.CancellationException
+                ) {
+                    val message = outcome.cause.message ?: outcome.cause.javaClass.simpleName
+                    post(
+                        UiIntent.SetVentoyPluginSections(
+                            requestToken = effect.requestToken,
+                            epoch = expectedEpoch,
+                            error = message,
                         ),
                     )
                 }

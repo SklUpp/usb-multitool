@@ -1100,6 +1100,13 @@ data class AppUiState(
      * without host mounting off-tab.
      */
     val ventoyCacheEpoch: Long = 0L,
+    /** Plugin sections of the default `/ventoy/ventoy.json`; null until read succeeds. */
+    val ventoyPluginSections: VentoyPluginSectionsUi? = null,
+    /** Fences the plugin read; an answer for an older request is stale. */
+    val ventoyPluginSectionsRequest: Long = 0L,
+    val ventoyPluginSectionsLoading: Boolean = false,
+    /** A real read failure (not "file absent"); saving stays disabled until it clears. */
+    val ventoyPluginSectionsError: String? = null,
     /**
      * Whatever the last raw-range probe found; null until a probe for the current
      * attachment/geometry/range completed. Presence hint only, never a veto.
@@ -1620,6 +1627,23 @@ fun SmartOutcome.attributeRows(
 }
 
 /** One non-SMART diagnostic fact (F3, exFAT, Ventoy, scheme) for the report. */
+/** One `menu_alias` entry shown by the plugin editor. */
+data class VentoyPluginAliasUi(val imagePath: String, val alias: String)
+
+/** One `injection` entry shown by the plugin editor. */
+data class VentoyPluginInjectionUi(val imagePath: String, val archivePath: String)
+
+/**
+ * Editable plugin sections parsed from `/ventoy/ventoy.json`. Read-only mirror of the
+ * on-stick file; saving merges these sections and never rewrites other keys.
+ */
+data class VentoyPluginSectionsUi(
+    val themeFile: String? = null,
+    val menuAlias: List<VentoyPluginAliasUi> = emptyList(),
+    val autoMemdisk: List<String> = emptyList(),
+    val injection: List<VentoyPluginInjectionUi> = emptyList(),
+)
+
 data class ReportFact(
     val name: String,
     val value: String,

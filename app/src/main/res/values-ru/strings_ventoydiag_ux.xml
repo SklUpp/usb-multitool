@@ -44,4 +44,9 @@
     <string name="vd_diag_export_warning_plain">Отчёт содержит модель и серийный номер накопителя; журнал устройства включается только в .txt. Делитесь отчётом только там, где это допустимо.</string>
     <string name="vd_diag_export_confirm_format">Экспорт %1$s</string>
     <string name="vd_plugins_source_guard">В глобальных настройках выбран другой файл, поэтому правка плагинов недоступна: этот экран пишет только /ventoy/ventoy.json по умолчанию.</string>
+    <string name="vd_plugins_read_loading">Чтение ventoy.json…</string>
+    <string name="vd_plugins_read_failed">Не удалось прочитать ventoy.json: %1$s</string>
+    <string name="vd_plugins_existing">На носителе: тема %1$s, псевдонимов меню %2$d, auto memdisk %3$d, внедрений %4$d</string>
+    <string name="vd_plugins_prefill_note">Поля показывают первую существующую запись каждой группы; остальные при сохранении не меняются.</string>
+    <string name="vd_plugins_reload">Перечитать ventoy.json</string>
 </resources>
