@@ -6,11 +6,13 @@ import usb.partition.VirtualPartition
 import usb.partition.isEfiSystemType
 import usb.partition.isProtectedSystemPartition
 import usb.ui.PartitionTab
+import usb.ui.VolumeKind
 
 internal fun mapPartitionTabs(
     partitions: List<Partition>,
     volumeLabelProbe: (Partition, usb.fs.FilesystemId?) -> String? = { _, _ -> null },
     filesystemProbe: (Partition) -> usb.fs.FilesystemId? = { null },
+    volumeKindProbe: (Partition) -> VolumeKind? = { null },
 ): List<PartitionTab> = partitions.mapIndexed { index, partition ->
     val filesystemId = filesystemProbe(partition)
     PartitionTab(
@@ -22,6 +24,12 @@ internal fun mapPartitionTabs(
         startLba = partition.startLba,
         sectorCount = partition.sectorCount,
         filesystemId = filesystemId,
+        // Only an ISO id is ambiguous; probing other filesystems would read for nothing.
+        volumeKind = if (filesystemId == usb.fs.FilesystemId.ISO) {
+            volumeKindProbe(partition)
+        } else {
+            null
+        },
         volumeLabel = volumeLabelProbe(partition, filesystemId),
         bootable = partition.bootable,
     )
@@ -40,11 +48,13 @@ internal fun mapWholeDiskTab(disk: UsbDisk): PartitionTab? {
     val volume = VirtualPartition(0UL, disk.sectorCount, disk)
     val filesystem = runCatching { usb.fs.Filesystem.probe(volume) }.getOrNull() ?: return null
     val label = runCatching { usb.fs.Filesystem.readLabel(volume, filesystem) }.getOrNull()
+    val kind = runCatching { probeVolumeKind(volume) }.getOrNull()
     return PartitionTab(
         id = WHOLE_DISK_VOLUME_ID,
         name = label.orEmpty().ifBlank { "ISO/IMG" },
         readOnly = true,
         filesystemId = filesystem,
+        volumeKind = kind,
         volumeLabel = label,
         startLba = 0UL,
         sectorCount = disk.sectorCount,
@@ -72,4 +82,18 @@ internal fun mapPartitionTabs(disk: UsbDisk, partitions: List<Partition>): List<
                 )
             }.getOrNull()
         },
+        volumeKindProbe = { partition ->
+            runCatching {
+                probeVolumeKind(
+                    VirtualPartition(partition.startLba, partition.sectorCount, disk),
+                )
+            }.getOrNull()
+        },
     )
+
+/** Signature-only ISO9660/UDF distinction for the Files badge; no mount side effects. */
+private fun probeVolumeKind(volume: VirtualPartition): VolumeKind? = when {
+    usb.fs.IsoVolume.probe(volume) -> VolumeKind.Iso9660
+    usb.fs.UdfVolume.probe(volume) -> VolumeKind.Udf
+    else -> null
+}
