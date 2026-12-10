@@ -133,6 +133,8 @@ class MainViewModel(
     /** Unit tests may construct without a host-owned handle. */
     constructor(application: Application) : this(application, SavedStateHandle())
     private companion object {
+        /** Progress repaint cadence shared with the operation-flow contract. */
+        private const val VENTOY_PROGRESS_INTERVAL_MS = 120L
         const val LANGUAGE_KEY = "language"
         /** Legacy two-state theme key kept in sync for downgrade/backward compatibility. */
         const val THEME_KEY = "dark_theme"
@@ -154,6 +156,9 @@ class MainViewModel(
      * updates (Queued, first Running, terminal); 120 ms samples land here so the shell can
      * recompose progress without rebuilding the root state.
      */
+    private var lastVentoyProgressAt = 0L
+    private var lastVentoyProgressPercent = -1
+
     private val _progressFlow = MutableStateFlow<OperationProgress?>(null)
     val progressFlow: StateFlow<OperationProgress?> = _progressFlow.asStateFlow()
 
@@ -3695,14 +3700,29 @@ class MainViewModel(
                 onIntent(
                     UiIntent.VentoyReleaseDownloaded(event.requestToken, event.provenance),
                 )
-            is VentoyDownloadService.VentoyDownloadEvent.Progress ->
-                onIntent(
-                    UiIntent.VentoyReleaseDownloadProgressed(
-                        event.requestToken,
-                        event.bytes,
-                        event.total,
-                    ),
-                )
+            is VentoyDownloadService.VentoyDownloadEvent.Progress -> {
+                // The service emits per MiB/percent; publishing each one rebuilt the whole
+                // shell. Keep the documented 120 ms cadence, and always let a percent step
+                // through so the bar never stalls.
+                val now = android.os.SystemClock.elapsedRealtime()
+                val percent = if (event.total > 0L) {
+                    ((event.bytes * 100L) / event.total).toInt()
+                } else {
+                    -1
+                }
+                val due = now - lastVentoyProgressAt >= VENTOY_PROGRESS_INTERVAL_MS
+                if (due || (percent >= 0 && percent != lastVentoyProgressPercent)) {
+                    lastVentoyProgressAt = now
+                    lastVentoyProgressPercent = percent
+                    onIntent(
+                        UiIntent.VentoyReleaseDownloadProgressed(
+                            event.requestToken,
+                            event.bytes,
+                            event.total,
+                        ),
+                    )
+                }
+            }
             is VentoyDownloadService.VentoyDownloadEvent.StoreChanged -> {
                 val message =
                     when (event.kind) {

@@ -279,6 +279,8 @@ fun DiagnosticsScreen(
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     )
+                    val checkForPartition = state.exfatCheckOutcome
+                        ?.takeIf { it.partitionId == exfatPartition.id }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -290,8 +292,6 @@ fun DiagnosticsScreen(
                         ) {
                             Text(stringResource(R.string.diagnostics_exfat_check))
                         }
-                        val checkForPartition = state.exfatCheckOutcome
-                            ?.takeIf { it.partitionId == exfatPartition.id }
                         Button(
                             onClick = { onIntent(UiIntent.RequestExfatRepair(exfatPartition.id)) },
                             // Repair only after a check found something to fix on this

@@ -39,4 +39,7 @@
     <string name="vd_unattend_advanced">Дополнительно</string>
     <string name="vd_unattend_advanced_hint">Имя компьютера и локальная учётная запись</string>
     <string name="vd_account_name_required">Укажите имя учётной записи, пока переключатель включён.</string>
+    <string name="vd_update_requires_ventoy">Для обновления нужен диск с читаемой версией VTOYEFI. Для нового диска используйте «Установить».</string>
+    <string name="vd_4kn_unsupported">Установка и обновление Ventoy недоступны на дисках с нативным сектором 4K.</string>
+    <string name="vd_downgrade_warning">Выбранный релиз %1$s старше установленного %2$s: это откат Ventoy.</string>
 </resources>
