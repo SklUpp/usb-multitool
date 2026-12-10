@@ -308,10 +308,13 @@ class MainActivity : ComponentActivity() {
                     ),
                 )
             }
-            live.exfatCheckOutcome?.let { exfat ->
+            // Drop a stale outcome whose partition was deleted or recreated since the check.
+            live.exfatCheckOutcome
+                ?.takeIf { outcome -> live.partitions.any { it.id == outcome.partitionId } }
+                ?.let { exfat ->
                 add(
                     ReportFact(
-                        name = "exFAT check",
+                        name = "exFAT check (partition ${exfat.partitionId})",
                         value = exfat.summary,
                         status = when {
                             exfat.repaired -> "repaired"
