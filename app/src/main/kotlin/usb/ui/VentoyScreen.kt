@@ -93,28 +93,6 @@ fun VentoyScreen(
     val releaseActionEnabled = state.actionsEnabled && state.ventoyInstallAvailable &&
         !state.ventoyDownloadInFlight &&
         (state.downloadedVentoyRelease != null || state.bundledVentoyRelease != null)
-    val targetRelease = ventoyTargetRelease(
-        bundled = state.bundledVentoyRelease,
-        downloaded = state.downloadedVentoyRelease?.release,
-    )
-    // Update rewrites an existing Ventoy layout; Install creates one. Both reject
-    // 4K-native media, so the UI must say so before the destructive dialog, not after.
-    val sectorUnsupported = state.diskSectorSize > 512
-    val updateBlockedReason = when {
-        sectorUnsupported -> R.string.vd_4kn_unsupported
-        state.installedVentoyRelease == null -> R.string.vd_update_requires_ventoy
-        else -> null
-    }
-    val downgradeWarning = state.installedVentoyRelease
-        ?.let { installed -> ventoyReleaseComparison(installed, targetRelease) }
-        ?.takeIf { it.order != null && it.order < 0 }
-        ?.let { cmp ->
-            stringResource(
-                R.string.vd_downgrade_warning,
-                cmp.target.orEmpty(),
-                cmp.installed.orEmpty(),
-            )
-        }
     // Remember epoch+part1 geometry we already asked catalogs for so actionsEnabled
     // flicker mid-flight does not triple-mount while caches are still null. Cleared when
     // all three land, epoch moves (invalidate), or part1 geometry changes after install.
@@ -365,6 +343,28 @@ private fun VentoyVersionRow(
         fontWeight = FontWeight.SemiBold,
     )
     val serverBusy = state.ventoyUpstreamChecking || state.ventoyDownloadInFlight
+    val targetRelease = ventoyTargetRelease(
+        bundled = state.bundledVentoyRelease,
+        downloaded = state.downloadedVentoyRelease?.release,
+    )
+    // Update rewrites an existing Ventoy layout; Install creates one. Both reject
+    // 4K-native media, so the UI must say so before the destructive dialog, not after.
+    val sectorUnsupported = state.diskSectorSize > 512
+    val updateBlockedReason = when {
+        sectorUnsupported -> R.string.vd_4kn_unsupported
+        state.installedVentoyRelease == null -> R.string.vd_update_requires_ventoy
+        else -> null
+    }
+    val downgradeWarning = state.installedVentoyRelease
+        ?.let { installed -> ventoyReleaseComparison(installed, targetRelease) }
+        ?.takeIf { it.order != null && it.order < 0 }
+        ?.let { cmp ->
+            stringResource(
+                R.string.vd_downgrade_warning,
+                cmp.target.orEmpty(),
+                cmp.installed.orEmpty(),
+            )
+        }
 
 
     // Download offer for Update: uses a checked upstream fact only. Refresh never opens this.
