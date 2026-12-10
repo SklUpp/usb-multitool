@@ -470,6 +470,7 @@
     <string name="msg_invalid_free_region">The selected free region is no longer valid.</string>
     <string name="msg_raw_range_invalid">Invalid LBA range.</string>
     <string name="msg_raw_sha_mismatch">The image SHA-256 does not match the entered digest.</string>
+    <string name="msg_raw_sha_pending">Waiting for the image SHA-256 before writing.</string>
     <string name="msg_no_iso_for_link">Pick an ISO image to link</string>
     <string name="msg_no_device_for_link">Connect a drive to link an ISO.</string>
     <string name="msg_link_mismatch">The selected ISO does not match the current link.</string>

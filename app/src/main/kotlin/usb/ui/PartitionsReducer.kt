@@ -162,17 +162,54 @@ internal object PartitionsReducer {
                     }
             }
         }
-        is UiIntent.SetRawExpectedSha256 ->
-            ReduceResult(
-                state.copy(
-                    // Keep the user's partial hex while typing; only a complete digest
-                    // is snapshotted into the confirmation.
-                    rawExpectedSha256 = intent.value
-                        ?.trim()
-                        ?.lowercase(java.util.Locale.US)
-                        ?.takeIf { it.isNotEmpty() },
-                ),
-            )
+        is UiIntent.SetRawExpectedSha256 -> {
+            val normalized = intent.value
+                ?.trim()
+                ?.lowercase(java.util.Locale.US)
+                ?.takeIf { it.isNotEmpty() }
+            val next = state.copy(rawExpectedSha256 = normalized)
+            val stagedPath = next.stagedRawImagePath
+            val needsDigest = normalizeSha256(normalized.orEmpty()) != null &&
+                stagedPath != null &&
+                next.rawDecodedSha256 == null &&
+                next.pendingConfirmation == null &&
+                !next.isRunning &&
+                next.operation?.state != OperationState.Queued
+            if (!needsDigest) {
+                ReduceResult(next)
+            } else {
+                // A trusted cheap size skips staging measurement; a requested digest then
+                // needs its own pass so the write can actually be checked against it.
+                val limit = UiReducer.rawMeasureLimit(next)
+                val generation = next.rawSizeGeneration + 1L
+                ReduceResult(
+                    next.copy(
+                        rawDecodedSizeBytes = null,
+                        rawDecodedSizeSource = stagedPath,
+                        rawDecodedSizeError = null,
+                        rawDecodedErrorKind = null,
+                        rawDecodedSha256 = null,
+                        rawSizeMeasuring = limit != null,
+                        rawMeasurementPending = limit == null,
+                        rawMeasurementWaitingForPrevious = false,
+                        rawSizeGeneration = generation,
+                    ),
+                    effects =
+                        if (limit != null) {
+                            listOf(
+                                UiEffect.MeasureRawSource(
+                                    stagedPath,
+                                    staged = true,
+                                    generation = generation,
+                                    limitBytes = limit,
+                                ),
+                            )
+                        } else {
+                            emptyList()
+                        },
+                )
+            }
+        }
         is UiIntent.CancelRawSourceMeasurement ->
             RawTransitions.cancelRawSourceMeasurement(state)
         UiIntent.RetryRawSourceMeasurement -> retryRawSourceMeasurement(state)

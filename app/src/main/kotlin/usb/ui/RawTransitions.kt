@@ -28,6 +28,11 @@ internal object RawTransitions {
                 val sourceBytes = state.rawWriteDecodedBytes()
                 val measuredSha = state.rawDecodedSha256
                 val expectedSha = state.rawExpectedSha256
+                if (expectedSha != null && measuredSha == null) {
+                    return ReduceResult(
+                        state.withStatus(UiMessage.Key(UiMessageKey.RawShaPending)),
+                    )
+                }
                 if (expectedSha != null &&
                     measuredSha != null &&
                     !expectedSha.equals(measuredSha, ignoreCase = true)

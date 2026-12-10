@@ -701,6 +701,27 @@ object UiStateHostCheck {
             val cleared = UiReducer.reduce(absent, UiIntent.ClearStagedRawImage(deleteFile = true))
             require(cleared.state.stagedRawImagePath == null)
             require(cleared.state.stagedRawImageLabel == null)
+
+            // A requested digest on a cheap-sized staged image arms its own measurement,
+            // otherwise the write could never be checked against the entered hash.
+            val digest = "ab".repeat(32)
+            val staged = AppUiState(
+                presence = DevicePresence.Ready,
+                device = device,
+                stagedRawImagePath = "/data/staging/img.bin",
+                stagedRawImageLabel = "img.bin",
+                rawDecodedSizeBytes = 1024L,
+                rawSizeGeneration = 3L,
+            )
+            val armed = UiReducer.reduce(staged, UiIntent.SetRawExpectedSha256(digest))
+            require(armed.state.rawSizeMeasuring)
+            val measure = armed.effects.single() as UiEffect.MeasureRawSource
+            require(measure.staged && measure.source == "/data/staging/img.bin")
+            val measured = UiReducer.reduce(
+                armed.state,
+                UiIntent.RawSourceMeasured(measure.generation, measure.source, 1024L, digest),
+            )
+            require(measured.state.rawDecodedSha256 == digest)
         }
 
         // Files screen truthfulness: only guaranteed EFI protection is RO; no state claims a

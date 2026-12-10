@@ -471,6 +471,7 @@
     <string name="msg_invalid_free_region">Выбранная свободная область больше не действительна.</string>
     <string name="msg_raw_range_invalid">Неверный диапазон LBA.</string>
     <string name="msg_raw_sha_mismatch">SHA-256 образа не совпадает с введённой суммой.</string>
+    <string name="msg_raw_sha_pending">Ожидание SHA-256 образа перед записью.</string>
     <string name="msg_no_iso_for_link">Выберите ISO-образ для связи</string>
     <string name="msg_no_device_for_link">Подключите накопитель, чтобы связать ISO.</string>
     <string name="msg_link_mismatch">Выбранный ISO не совпадает с текущей связью.</string>
