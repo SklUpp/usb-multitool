@@ -2,40 +2,35 @@ package usb.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import usb.multitool.R
 
@@ -48,6 +43,13 @@ internal fun SettingsScreen(
     onBack: () -> Unit,
     onPickBackupFolder: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Optional four-state appearance mode. When both this and [onSelectThemeMode] are supplied
+     * the screen renders a segmented picker; otherwise it keeps the legacy dark/light toggle
+     * driven by [UiIntent.ToggleTheme].
+     */
+    themeMode: AppThemeMode? = null,
+    onSelectThemeMode: ((AppThemeMode) -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         val backLabel = stringResource(R.string.settings_back)
@@ -60,7 +62,7 @@ internal fun SettingsScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .semantics { contentDescription = backLabel },
-                ) { GlyphIcon(Glyph.ChevronLeft) }
+                ) { AppIcon(AppGlyph.ChevronLeft, contentDescription = null) }
             },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -76,115 +78,69 @@ internal fun SettingsScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SettingsAppearance(state = state, onIntent = onIntent)
+            SettingsAppearance(
+                state = state,
+                onIntent = onIntent,
+                themeMode = themeMode,
+                onSelectThemeMode = onSelectThemeMode,
+            )
             SettingsPerformance(enabled = !state.deviceBusy)
             SettingsBackups(
                 state = state,
                 onPickBackupFolder = onPickBackupFolder,
             )
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_about_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        text = versionName?.let { stringResource(R.string.app_version_label, it) }
-                            ?: stringResource(R.string.app_version_unknown),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            Md3SectionCard(title = stringResource(R.string.settings_about_title)) {
+                Text(
+                    text = versionName?.let { stringResource(R.string.app_version_label, it) }
+                        ?: stringResource(R.string.app_version_unknown),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsAppearance(
     state: AppUiState,
     onIntent: (UiIntent) -> Unit,
+    themeMode: AppThemeMode?,
+    onSelectThemeMode: ((AppThemeMode) -> Unit)?,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                stringResource(R.string.settings_appearance_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() },
-            )
+    Md3SectionCard(title = stringResource(R.string.settings_appearance_title)) {
+        if (themeMode != null && onSelectThemeMode != null) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val modes = AppThemeMode.entries
+                modes.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = mode == themeMode,
+                        onClick = { onSelectThemeMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                        label = {
+                            Text(
+                                text = themeModeLabel(mode),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
+            }
+        } else {
             SettingRow(
                 label = stringResource(R.string.theme_label),
                 value = themeLabel(state.darkTheme),
                 onClick = { onIntent(UiIntent.ToggleTheme) },
             )
-            LanguageSettingRow(state.language, onIntent)
         }
-    }
-}
-
-@Composable
-private fun LanguageSettingRow(
-    language: AppLanguage,
-    onIntent: (UiIntent) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    // DropdownMenu positions against the nearest parent layout bounds; wrap the
-    // SettingRow so the popup anchors to the row, not the surrounding Column.
-    Box(modifier = Modifier.fillMaxWidth()) {
-        SettingRow(
+        ExposedChoiceDropdown(
+            options = AppLanguage.entries.map { it to languageName(it) },
+            selected = state.language,
+            onSelect = { onIntent(UiIntent.SetLanguage(it)) },
             label = stringResource(R.string.language_label),
-            value = languageName(language),
-            onClick = { expanded = true },
         )
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.widthIn(min = 112.dp, max = 280.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shadowElevation = 3.dp,
-        ) {
-            AppLanguage.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = languageName(option),
-                            softWrap = true,
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onIntent(UiIntent.SetLanguage(option))
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    trailingIcon = if (option == language) {
-                        {
-                            GlyphIcon(
-                                glyph = Glyph.Check,
-                                size = 20.dp,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                )
-            }
-        }
     }
 }
 
@@ -198,47 +154,33 @@ private fun SettingsBackups(
     state: AppUiState,
     onPickBackupFolder: () -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+    Md3SectionCard(title = stringResource(R.string.diagnostics_backups_title)) {
+        Text(
+            text = state.backupFolderUri?.let(::normalizedRestorePath)
+                ?: stringResource(R.string.diagnostics_backup_folder_none),
+            style = MaterialTheme.typography.bodyMedium,
+            softWrap = true,
+            color = if (state.backupFolderUri != null && !state.backupFolderUsable) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+        if (state.backupFolderUri != null && !state.backupFolderUsable) {
             Text(
-                stringResource(R.string.diagnostics_backups_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = state.backupFolderUri?.let(::normalizedRestorePath)
-                    ?: stringResource(R.string.diagnostics_backup_folder_none),
-                style = MaterialTheme.typography.bodyMedium,
-                softWrap = true,
-                color = if (state.backupFolderUri != null && !state.backupFolderUsable) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-            if (state.backupFolderUri != null && !state.backupFolderUsable) {
-                Text(
-                    text = stringResource(R.string.msg_backup_folder_permission_lost),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            SettingRow(
-                label = stringResource(
-                    if (state.backupFolderUri == null) R.string.diagnostics_pick_folder
-                    else R.string.diagnostics_change_folder,
-                ),
-                value = "",
-                onClick = onPickBackupFolder,
+                text = stringResource(R.string.msg_backup_folder_permission_lost),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
             )
         }
+        SettingRow(
+            label = stringResource(
+                if (state.backupFolderUri == null) R.string.diagnostics_pick_folder
+                else R.string.diagnostics_change_folder,
+            ),
+            value = "",
+            onClick = onPickBackupFolder,
+        )
     }
 }
 
@@ -249,32 +191,34 @@ private fun SettingRow(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    Row(
+    ListItem(
+        headlineContent = {
+            Text(text = label, softWrap = true)
+        },
+        trailingContent = if (value.isNotBlank()) {
+            {
+                Text(
+                    text = value,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    softWrap = true,
+                )
+            }
+        } else {
+            null
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = if (value.isBlank()) label else "$label: $value" }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f),
-            textAlign = TextAlign.Start,
-            softWrap = true,
-        )
-        if (value.isNotBlank()) {
-            Text(
-                text = value,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                softWrap = true,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
-    }
+            .clip(MaterialTheme.shapes.small)
+            .then(
+                if (enabled) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+    )
 }
 
 @Composable
@@ -282,6 +226,15 @@ private fun languageName(language: AppLanguage): String = when (language) {
     AppLanguage.System -> stringResource(R.string.language_system)
     AppLanguage.Russian -> stringResource(R.string.language_russian)
     AppLanguage.English -> stringResource(R.string.language_english)
+}
+
+@Composable
+private fun themeModeLabel(mode: AppThemeMode): String = when (mode) {
+    AppThemeMode.System -> stringResource(R.string.language_system)
+    AppThemeMode.Light -> stringResource(R.string.theme_light)
+    AppThemeMode.Dark -> stringResource(R.string.theme_dark)
+    // Product name, not prose: AMOLED is written the same in every supported locale.
+    AppThemeMode.Amoled -> "AMOLED"
 }
 
 @Composable

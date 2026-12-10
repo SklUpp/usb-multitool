@@ -5,18 +5,22 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -292,7 +296,7 @@ internal fun OperationStatusHost(
     val progressDescription = stringResource(R.string.shell_status_progress)
     val openDetailsLabel = stringResource(R.string.shell_status_open_details)
 
-    Surface(
+    Card(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
@@ -309,45 +313,50 @@ internal fun OperationStatusHost(
                     Modifier
                 },
             ),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
         shape = MaterialTheme.shapes.small,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = stringResource(R.string.status_dialog_title),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = lineText.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (newerStandaloneText == null && facts?.tone == StatusTone.Error) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .then(
-                        if (lineText != null) {
-                            Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                        } else {
-                            Modifier
-                        },
-                    ),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.status_dialog_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = lineText.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (newerStandaloneText == null && facts?.tone == StatusTone.Error) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(
+                            if (lineText != null) {
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                )
+            }
             if (running) {
                 val total = operation?.bytesTotal ?: 0L
                 val fraction = (operation?.fraction ?: 0f).coerceIn(0f, 1f)
@@ -356,25 +365,27 @@ internal fun OperationStatusHost(
                     animationSpec = tween(100),
                     label = "status-progress",
                 )
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(46.dp)
+                        .fillMaxWidth()
                         .semantics { contentDescription = progressDescription },
-                    contentAlignment = Alignment.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val progressModifier = Modifier
+                        .weight(1f)
+                        .height(4.dp)
                     if (total > 0L) {
-                        CircularProgressIndicator(
+                        LinearProgressIndicator(
                             progress = { animatedFraction.value },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = progressModifier,
                             color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 3.dp,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         )
                     } else {
-                        CircularProgressIndicator(
-                            modifier = Modifier.fillMaxSize(),
+                        LinearProgressIndicator(
+                            modifier = progressModifier,
                             color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 3.dp,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         )
                     }
@@ -384,6 +395,26 @@ internal fun OperationStatusHost(
                 }
             }
         }
+    }
+}
+
+/**
+ * Transient [UiMessage] feedback through an M3 [SnackbarHost]. Persistent operation state stays
+ * in [OperationStatusHost]; this helper only surfaces messages the reducer sequences.
+ */
+@Composable
+internal fun UiMessageSnackbarHost(
+    message: UiMessage?,
+    sequence: Long,
+    modifier: Modifier = Modifier,
+) {
+    val hostState = remember { SnackbarHostState() }
+    val text = message?.localized()
+    LaunchedEffect(sequence, text) {
+        if (text != null) hostState.showSnackbar(text)
+    }
+    SnackbarHost(hostState = hostState, modifier = modifier) { data ->
+        Snackbar(snackbarData = data)
     }
 }
 
