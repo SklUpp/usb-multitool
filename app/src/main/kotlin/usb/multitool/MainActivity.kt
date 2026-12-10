@@ -35,6 +35,7 @@ import usb.ui.PendingBackupFolderAction
 import usb.ui.DevicePresence
 import usb.ui.DiagnosticsExportFormat
 import usb.ui.DiagnosticsReportExporter
+import usb.ui.ReportFact
 import usb.ui.UiEffect
 import usb.ui.UiIntent
 import usb.ui.UiMessage
@@ -296,11 +297,41 @@ class MainActivity : ComponentActivity() {
 
     private fun exportDiagnostics(format: DiagnosticsExportFormat) {
         val live = viewModel.state
+        val facts = buildList {
+            live.f3Result?.let { f3 ->
+                add(
+                    ReportFact(
+                        name = "F3 fake-capacity probe",
+                        value = "type=${f3.fakeType.name}, real=${f3.realSizeBytes}, " +
+                            "announced=${f3.announcedSizeBytes}, wrap=${f3.wrap}",
+                        status = if (f3.restoredOk) "restored" else "RESTORE FAILED",
+                    ),
+                )
+            }
+            live.exfatCheckOutcome?.let { exfat ->
+                add(
+                    ReportFact(
+                        name = "exFAT check",
+                        value = exfat.summary,
+                        status = when {
+                            exfat.repaired -> "repaired"
+                            exfat.clean -> "clean"
+                            else -> "errors found"
+                        },
+                    ),
+                )
+            }
+            add(ReportFact("Partition scheme", live.partitionScheme?.name ?: "unknown"))
+            add(ReportFact("Ventoy store", live.ventoyStoreState.toString()))
+            live.installedVentoyRelease?.let { add(ReportFact("Ventoy installed", it)) }
+            live.upstreamVentoyRelease?.let { add(ReportFact("Ventoy upstream", it)) }
+        }
         val text = DiagnosticsReportExporter.render(
             format = format,
             smart = live.smartResult,
             device = live.device,
             logLines = live.logLines,
+            facts = facts,
         )
         pendingDiagnosticsReport = format to text
         runCatching {

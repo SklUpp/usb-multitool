@@ -30,10 +30,8 @@
     <string name="vd_diag_clear_button">Очистить</string>
 
     <!-- Экспорт отчёта диагностики: формат и серийный номер накопителя. -->
-    <string name="vd_diag_export_txt">Экспорт отчёта (.txt)</string>
     <string name="vd_diag_export_title">Экспортировать отчёт диагностики?</string>
     <string name="vd_diag_export_serial_warning">Отчёт .txt содержит модель накопителя, его серийный номер и журнал устройства. Передавайте его только туда, где это допустимо.</string>
-    <string name="vd_diag_export_confirm">Экспорт .txt</string>
 
     <!-- Дополнительная группа генератора Autounattend. -->
     <string name="vd_unattend_advanced">Дополнительно</string>
@@ -42,4 +40,7 @@
     <string name="vd_update_requires_ventoy">Для обновления нужен диск с читаемой версией VTOYEFI. Для нового диска используйте «Установить».</string>
     <string name="vd_4kn_unsupported">Установка и обновление Ventoy недоступны на дисках с нативным сектором 4K.</string>
     <string name="vd_downgrade_warning">Выбранный релиз %1$s старше установленного %2$s: это откат Ventoy.</string>
+    <string name="vd_diag_export">Экспорт отчёта диагностики…</string>
+    <string name="vd_diag_export_warning_plain">Отчёт содержит модель и серийный номер накопителя; журнал устройства включается только в .txt. Делитесь отчётом только там, где это допустимо.</string>
+    <string name="vd_diag_export_confirm_format">Экспорт %1$s</string>
 </resources>

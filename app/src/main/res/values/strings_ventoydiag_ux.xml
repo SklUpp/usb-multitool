@@ -30,10 +30,8 @@
     <string name="vd_diag_clear_button">Clear</string>
 
     <!-- Diagnostics report export: states the format and the drive serial it contains. -->
-    <string name="vd_diag_export_txt">Export report (.txt)</string>
     <string name="vd_diag_export_title">Export diagnostics report?</string>
     <string name="vd_diag_export_serial_warning">The .txt report contains the drive model, its serial number, and the on-device log. Share it only where that is acceptable.</string>
-    <string name="vd_diag_export_confirm">Export .txt</string>
 
     <!-- Autounattend generator advanced group. -->
     <string name="vd_unattend_advanced">Advanced</string>
@@ -42,4 +40,7 @@
     <string name="vd_update_requires_ventoy">Update needs a drive with a readable VTOYEFI version. Use Install for a new drive.</string>
     <string name="vd_4kn_unsupported">Ventoy install and update are unavailable on 4K-native drives.</string>
     <string name="vd_downgrade_warning">Selected target %1$s is older than installed %2$s: this downgrades Ventoy.</string>
+    <string name="vd_diag_export">Export diagnostics report…</string>
+    <string name="vd_diag_export_warning_plain">The report contains the drive model and its serial number; the on-device log is included only in .txt. Share it only where that is acceptable.</string>
+    <string name="vd_diag_export_confirm_format">Export %1$s</string>
 </resources>

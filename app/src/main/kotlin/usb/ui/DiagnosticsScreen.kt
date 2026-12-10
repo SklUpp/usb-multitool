@@ -234,17 +234,17 @@ fun DiagnosticsScreen(
                         FilledTonalButton(
                             onClick = onOpenSmartDetails,
                             enabled = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.smart_full_table_title)) }
-                        FilledTonalButton(
-                            onClick = {
-                                if (state.smartResult != null) exportConfirmOpen = true
-                            },
-                            enabled = state.smartResult != null,
-                            modifier = Modifier.weight(1f),
-                        ) { Text(stringResource(R.string.vd_diag_export_txt)) }
                     }
                 }
+                // The report is useful without SMART too: it then carries F3/exFAT/
+                // Ventoy facts and states that SMART was not run.
+                FilledTonalButton(
+                    onClick = { exportConfirmOpen = true },
+                    enabled = state.actionsEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.vd_diag_export)) }
                 if (checkOp?.title == OperationTitle.SelfTest ||
                     checkOp?.title == OperationTitle.ReadScan ||
                     checkOp?.title == OperationTitle.SmartRead
@@ -500,17 +500,42 @@ fun DiagnosticsScreen(
     }
 
     if (exportConfirmOpen) {
+        var exportFormat by remember { mutableStateOf(DiagnosticsExportFormat.Txt) }
         AlertDialog(
             onDismissRequest = { exportConfirmOpen = false },
             title = { Text(stringResource(R.string.vd_diag_export_title)) },
-            text = { Text(stringResource(R.string.vd_diag_export_serial_warning)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompactChoice(
+                        options = DiagnosticsExportFormat.entries.map { it to it.name.uppercase() },
+                        selected = exportFormat,
+                        onSelect = { exportFormat = it },
+                    )
+                    Text(
+                        stringResource(
+                            if (exportFormat == DiagnosticsExportFormat.Txt) {
+                                R.string.vd_diag_export_serial_warning
+                            } else {
+                                R.string.vd_diag_export_warning_plain
+                            },
+                        ),
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         exportConfirmOpen = false
-                        onExportDiagnostics(DiagnosticsExportFormat.Txt)
+                        onExportDiagnostics(exportFormat)
                     },
-                ) { Text(stringResource(R.string.vd_diag_export_confirm)) }
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.vd_diag_export_confirm_format,
+                            exportFormat.name.uppercase(),
+                        ),
+                    )
+                }
             },
             dismissButton = {
                 TextButton(onClick = { exportConfirmOpen = false }) {

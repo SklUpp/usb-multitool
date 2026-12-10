@@ -1619,6 +1619,13 @@ fun SmartOutcome.attributeRows(
     detail?.let { add(SmartAttributeRow("detail", "Detail", it)) }
 }
 
+/** One non-SMART diagnostic fact (F3, exFAT, Ventoy, scheme) for the report. */
+data class ReportFact(
+    val name: String,
+    val value: String,
+    val status: String? = null,
+)
+
 /** Pure, deterministic report text for the Diagnostics SMART export picker. */
 object DiagnosticsReportExporter {
     fun render(
@@ -1627,10 +1634,11 @@ object DiagnosticsReportExporter {
         device: DeviceIdentity?,
         extraRows: List<SmartAttributeRow> = emptyList(),
         logLines: List<String> = emptyList(),
+        facts: List<ReportFact> = emptyList(),
     ): String = when (format) {
-        DiagnosticsExportFormat.Txt -> renderTxt(smart, device, extraRows, logLines)
-        DiagnosticsExportFormat.Json -> renderJson(smart, device, extraRows)
-        DiagnosticsExportFormat.Csv -> renderCsv(smart, device, extraRows)
+        DiagnosticsExportFormat.Txt -> renderTxt(smart, device, extraRows, logLines, facts)
+        DiagnosticsExportFormat.Json -> renderJson(smart, device, extraRows, facts)
+        DiagnosticsExportFormat.Csv -> renderCsv(smart, device, extraRows, facts)
     }
 
     private fun rows(smart: SmartOutcome?, extra: List<SmartAttributeRow>) =
@@ -1641,6 +1649,7 @@ object DiagnosticsReportExporter {
         device: DeviceIdentity?,
         extra: List<SmartAttributeRow>,
         logLines: List<String>,
+        facts: List<ReportFact>,
     ): String = buildString {
         appendLine("USB Multitool diagnostics report")
         device?.let {
@@ -1658,6 +1667,15 @@ object DiagnosticsReportExporter {
                 appendLine()
             }
         }
+        if (facts.isNotEmpty()) {
+            appendLine()
+            appendLine("Diagnostics:")
+            for (fact in facts) {
+                append(fact.name).append(": ").append(fact.value)
+                fact.status?.let { append(" (").append(it).append(')') }
+                appendLine()
+            }
+        }
         if (logLines.isNotEmpty()) {
             appendLine()
             appendLine("Log:")
@@ -1669,6 +1687,7 @@ object DiagnosticsReportExporter {
         smart: SmartOutcome?,
         device: DeviceIdentity?,
         extra: List<SmartAttributeRow>,
+        facts: List<ReportFact>,
     ): String {
         fun quote(value: String): String = buildString {
             append('"')
@@ -1715,7 +1734,16 @@ object DiagnosticsReportExporter {
                 }
                 append("    ]\n  }")
             }
-            append("\n}\n")
+            append(",\n  \"diagnostics\": [")
+            facts.forEachIndexed { index, fact ->
+                if (index == 0) append('\n') else append(",\n")
+                append("    { \"name\": ").append(quote(fact.name))
+                append(", \"value\": ").append(quote(fact.value))
+                append(", \"status\": ").append(fact.status?.let(::quote) ?: "null")
+                append(" }")
+            }
+            if (facts.isNotEmpty()) append("\n  ")
+            append("]\n}\n")
         }
     }
 
@@ -1723,6 +1751,7 @@ object DiagnosticsReportExporter {
         smart: SmartOutcome?,
         device: DeviceIdentity?,
         extra: List<SmartAttributeRow>,
+        facts: List<ReportFact>,
     ): String {
         fun cell(value: String?): String {
             val text = value.orEmpty()
@@ -1755,6 +1784,20 @@ object DiagnosticsReportExporter {
                         ).joinToString(","),
                     )
                 }
+            }
+            for (fact in facts) {
+                appendLine(
+                    listOf(
+                        deviceLabel,
+                        capacity,
+                        serial,
+                        "fact",
+                        cell(fact.name),
+                        cell(fact.value),
+                        "",
+                        cell(fact.status),
+                    ).joinToString(","),
+                )
             }
         }
     }

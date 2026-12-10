@@ -199,5 +199,30 @@ class NavigationStateBehaviorTest {
             null,
         )
         assertTrue(csv.startsWith("device,capacity_bytes,serial"))
+
+        // Non-SMART facts (F3/exFAT/Ventoy) belong in every format, not only TXT.
+        val facts = listOf(ReportFact("F3 fake-capacity probe", "type=GOOD", "restored"))
+        val txtWithFacts = DiagnosticsReportExporter.render(
+            DiagnosticsExportFormat.Txt,
+            smart,
+            null,
+            facts = facts,
+        )
+        assertTrue(txtWithFacts.contains("Diagnostics:\nF3 fake-capacity probe: type=GOOD (restored)"))
+        val jsonWithFacts = DiagnosticsReportExporter.render(
+            DiagnosticsExportFormat.Json,
+            smart,
+            null,
+            facts = facts,
+        )
+        assertTrue(jsonWithFacts.contains("\"diagnostics\": ["))
+        assertTrue(jsonWithFacts.contains("\"status\": \"restored\""))
+        val csvWithFacts = DiagnosticsReportExporter.render(
+            DiagnosticsExportFormat.Csv,
+            smart,
+            null,
+            facts = facts,
+        )
+        assertTrue(csvWithFacts.contains("fact,F3 fake-capacity probe,type=GOOD,,restored"))
     }
 }
