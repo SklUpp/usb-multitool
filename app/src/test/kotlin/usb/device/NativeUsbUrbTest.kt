@@ -1,5 +1,6 @@
 package usb.device
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,5 +20,13 @@ class NativeUsbUrbTest {
                 NativeUsbUrb.isUnsupported(errno),
             )
         }
+    }
+
+    @Test
+    fun missingNativeLibraryYieldsZeroContextAndNoThrow() {
+        // JVM host tests have no libusb_native: the channel must fall back cleanly
+        // instead of propagating UnsatisfiedLinkError.
+        assertEquals(0L, NativeUsbUrb.createContext())
+        NativeUsbUrb.destroyContext(0L)
     }
 }

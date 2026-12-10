@@ -6,6 +6,12 @@
  * USBDEVFS_REAPURBNDELAY. On timeout/error the URB is discarded and reaped
  * before the buffer is released; the kernel must never keep a pointer into a
  * caller buffer after this function returns.
+ *
+ * A channel-level context owns a bounded pool of URB + bounce buffers. An
+ * abort that cannot prove the kernel dropped the URB poisons its slot: that
+ * slot is never freed or reused (a dangling kernel pointer would corrupt an
+ * unrelated transfer), which preserves the historical leak-on-abort rule while
+ * still letting the channel keep transferring on a fresh slot.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -15,6 +21,8 @@
 
 #include <errno.h>
 #include <poll.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +37,27 @@ extern int usb_urb_test_poll(struct pollfd *fds, nfds_t nfds, int timeout_ms);
 #define URB_IOCTL ioctl
 #define URB_POLL poll
 #endif
+
+#define URB_POOL_SLOTS 2
+
+struct urb_slot {
+	usb_urb_request *urb;
+	unsigned char *bounce;
+	/* Pool bookkeeping; guarded by the context lock. */
+	int in_use;
+	int poisoned;
+};
+
+struct usb_urb_context {
+	/*
+	 * Zeroed storage is the cleared atomic_flag state on every supported
+	 * platform; usb_urb_context_create() calloc()s it so no explicit
+	 * ATOMIC_FLAG_INIT assignment is needed.
+	 */
+	atomic_flag lock;
+	struct urb_slot slots[URB_POOL_SLOTS];
+	int slot_count;
+};
 
 static int urb_ioctl(int fd, unsigned long request, void *arg)
 {
@@ -81,39 +110,114 @@ static int discard_and_reap(int fd, usb_urb_request *urb)
 	}
 }
 
-static int abort_transfer(int fd, usb_urb_request *urb, unsigned char *bounce,
-		int err)
+static void context_lock(struct usb_urb_context *ctx)
 {
-	if (discard_and_reap(fd, urb)) {
-		free(bounce);
-		free(urb);
+	while (atomic_flag_test_and_set_explicit(&ctx->lock,
+			memory_order_acquire))
+		sched_yield();
+}
+
+static void context_unlock(struct usb_urb_context *ctx)
+{
+	atomic_flag_clear_explicit(&ctx->lock, memory_order_release);
+}
+
+/*
+ * Returns 1 and fills [*out] with an idle slot from [ctx], or 0 when the pool
+ * is exhausted/poisoned and the caller must use a one-shot slot. The pool is
+ * allocated lazily; a failed allocation leaves the slot unused (its buffers
+ * are retried on the next acquire).
+ */
+static int acquire_pooled_slot(struct usb_urb_context *ctx,
+		struct urb_slot **out)
+{
+	struct urb_slot *slot = NULL;
+	int i;
+
+	if (ctx == NULL) return 0;
+	context_lock(ctx);
+	for (i = 0; i < ctx->slot_count; i++) {
+		struct urb_slot *candidate = &ctx->slots[i];
+
+		if (candidate->in_use || candidate->poisoned) continue;
+		candidate->in_use = 1;
+		slot = candidate;
+		break;
+	}
+	if (slot == NULL && ctx->slot_count < URB_POOL_SLOTS) {
+		slot = &ctx->slots[ctx->slot_count++];
+		slot->in_use = 1;
+		slot->poisoned = 0;
+	}
+	context_unlock(ctx);
+	if (slot == NULL) return 0;
+	*out = slot;
+	return 1;
+}
+
+static void release_pooled_slot(struct urb_slot *slot)
+{
+	slot->in_use = 0;
+}
+
+/*
+ * Lazy buffer setup. Pooled slots always hold a USB_URB_MAX_TRANSFER bounce
+ * buffer so every later call reuses it; a one-shot slot holds exactly [length].
+ */
+static int slot_prepare(struct urb_slot *slot, int length, int pooled)
+{
+	if (slot->urb == NULL) {
+		slot->urb = (usb_urb_request *)calloc(1, sizeof(*slot->urb));
+		if (slot->urb == NULL) return -ENOMEM;
+	}
+	if (slot->bounce == NULL) {
+		size_t capacity = pooled ? (size_t)USB_URB_MAX_TRANSFER : (size_t)length;
+
+		slot->bounce = (unsigned char *)malloc(capacity);
+		if (slot->bounce == NULL) {
+			free(slot->urb);
+			slot->urb = NULL;
+			return -ENOMEM;
+		}
+	}
+	return 0;
+}
+
+static void slot_release_buffers(struct urb_slot *slot)
+{
+	free(slot->bounce);
+	free(slot->urb);
+	slot->bounce = NULL;
+	slot->urb = NULL;
+}
+
+static int abort_transfer(int fd, struct urb_slot *slot, int pooled, int err)
+{
+	if (discard_and_reap(fd, slot->urb)) {
+		if (!pooled) slot_release_buffers(slot);
 		return err;
 	}
 	/* Kernel still owns the URB: leak it and the bounce buffer. */
+	if (pooled) slot->poisoned = 1;
 	return -EIO;
 }
 
-int usb_urb_bulk_transfer(int fd, unsigned char endpoint, void *buffer,
-		int length, int timeout_ms, int *out_submitted)
+static int transfer_on_slot(int fd, unsigned char endpoint, void *buffer,
+		int length, int timeout_ms, int *out_submitted,
+		struct urb_slot *slot, int pooled)
 {
 	usb_urb_request *urb;
 	unsigned char *bounce;
 	int is_in;
 	int64_t deadline;
 	int infinite;
+	int rc = slot_prepare(slot, length, pooled);
 
-	if (out_submitted) *out_submitted = 0;
-	if (fd < 0 || buffer == NULL || length <= 0 ||
-			length > USB_URB_MAX_TRANSFER)
-		return -EINVAL;
-
-	urb = (usb_urb_request *)calloc(1, sizeof(*urb));
-	bounce = (unsigned char *)malloc((size_t)length);
-	if (!urb || !bounce) {
-		free(bounce);
-		free(urb);
-		return -ENOMEM;
-	}
+	if (rc != 0) return rc;
+	urb = slot->urb;
+	bounce = slot->bounce;
+	/* A pooled slot is reused, so clear status/actual_length from last time. */
+	memset(urb, 0, sizeof(*urb));
 
 	is_in = (endpoint & 0x80) != 0;
 	if (!is_in) memcpy(bounce, buffer, (size_t)length);
@@ -126,8 +230,7 @@ int usb_urb_bulk_transfer(int fd, unsigned char endpoint, void *buffer,
 	if (urb_ioctl(fd, (unsigned long)USBDEVFS_SUBMITURB, urb) < 0) {
 		int err = errno;
 
-		free(bounce);
-		free(urb);
+		if (!pooled) slot_release_buffers(slot);
 		return -err;
 	}
 	if (out_submitted) *out_submitted = 1;
@@ -148,7 +251,7 @@ int usb_urb_bulk_transfer(int fd, unsigned char endpoint, void *buffer,
 			int64_t left = deadline - monotonic_ms();
 
 			if (left < 0)
-				return abort_transfer(fd, urb, bounce, -ETIMEDOUT);
+				return abort_transfer(fd, slot, pooled, -ETIMEDOUT);
 			remaining = (int)left;
 		}
 
@@ -158,10 +261,10 @@ int usb_urb_bulk_transfer(int fd, unsigned char endpoint, void *buffer,
 		ready = URB_POLL(&pfd, 1, remaining);
 		if (ready < 0) {
 			if (errno == EINTR) continue;
-			return abort_transfer(fd, urb, bounce, -errno);
+			return abort_transfer(fd, slot, pooled, -errno);
 		}
 		if (ready == 0)
-			return abort_transfer(fd, urb, bounce, -ETIMEDOUT);
+			return abort_transfer(fd, slot, pooled, -ETIMEDOUT);
 		error_events = pfd.revents & (POLLERR | POLLHUP | POLLNVAL);
 
 		if (urb_ioctl(fd, (unsigned long)USBDEVFS_REAPURBNDELAY,
@@ -169,19 +272,18 @@ int usb_urb_bulk_transfer(int fd, unsigned char endpoint, void *buffer,
 			if (errno == EINTR) continue;
 			if (errno == EAGAIN) {
 				if (error_events)
-					return abort_transfer(fd, urb, bounce, -EIO);
+					return abort_transfer(fd, slot, pooled, -EIO);
 				continue;
 			}
-			return abort_transfer(fd, urb, bounce, -errno);
+			return abort_transfer(fd, slot, pooled, -errno);
 		}
 		if (done != urb) {
 			/* Single-owner fd contract: reaping another URB means
 			 * ours may still be pending. */
-			return abort_transfer(fd, urb, bounce, -EIO);
+			return abort_transfer(fd, slot, pooled, -EIO);
 		}
 		if (urb->actual_length < 0 || urb->actual_length > length) {
-			free(bounce);
-			free(urb);
+			if (!pooled) slot_release_buffers(slot);
 			return -EIO;
 		}
 		if (is_in && urb->actual_length > 0)
@@ -189,11 +291,65 @@ int usb_urb_bulk_transfer(int fd, unsigned char endpoint, void *buffer,
 		{
 			int result = urb->status < 0 ? urb->status : urb->actual_length;
 
-			free(bounce);
-			free(urb);
+			if (!pooled) slot_release_buffers(slot);
 			return result;
 		}
 	}
+}
+
+usb_urb_context *usb_urb_context_create(void)
+{
+	return (usb_urb_context *)calloc(1, sizeof(struct usb_urb_context));
+}
+
+void usb_urb_context_destroy(usb_urb_context *ctx)
+{
+	int i;
+
+	if (ctx == NULL) return;
+	for (i = 0; i < ctx->slot_count; i++) {
+		struct urb_slot *slot = &ctx->slots[i];
+
+		/* The kernel may still reference a poisoned slot's buffers. */
+		if (slot->poisoned || slot->in_use) continue;
+		slot_release_buffers(slot);
+	}
+	free(ctx);
+}
+
+int usb_urb_bulk_transfer_ctx(usb_urb_context *ctx, int fd,
+		unsigned char endpoint, void *buffer, int length,
+		int timeout_ms, int *out_submitted)
+{
+	struct urb_slot one_shot = { 0, 0, 0, 0 };
+	struct urb_slot *slot = NULL;
+	int pooled;
+	int rc;
+
+	if (out_submitted) *out_submitted = 0;
+	if (fd < 0 || buffer == NULL || length <= 0 ||
+			length > USB_URB_MAX_TRANSFER)
+		return -EINVAL;
+
+	pooled = acquire_pooled_slot(ctx, &slot);
+	if (!pooled) slot = &one_shot;
+	rc = transfer_on_slot(fd, endpoint, buffer, length, timeout_ms,
+			out_submitted, slot, pooled);
+	if (pooled) release_pooled_slot(slot);
+	return rc;
+}
+
+int usb_urb_bulk_transfer(int fd, unsigned char endpoint, void *buffer,
+		int length, int timeout_ms, int *out_submitted)
+{
+	usb_urb_context *ctx = usb_urb_context_create();
+	int rc;
+
+	if (ctx == NULL) return -ENOMEM;
+	rc = usb_urb_bulk_transfer_ctx(ctx, fd, endpoint, buffer, length,
+			timeout_ms, out_submitted);
+	usb_urb_context_destroy(ctx);
+	return rc;
 }
 
 int usb_urb_reset_device(int fd)

@@ -16,10 +16,51 @@ data class MassStorageInterface(
     val outEndpoint: UsbEndpoint,
 )
 
+/** What one USB mass-storage interface speaks. */
+internal enum class MassStorageProtocol { Bot, Uas, Unsupported }
+
+/** Result of [MassStorageDiscovery.classifyDevice]. */
+sealed interface UsbDeviceKind {
+    /** SCSI transparent / Bulk-Only transport: usable through [BotSession]. */
+    data class Bot(val massStorage: MassStorageInterface) : UsbDeviceKind
+
+    /** USB Attached SCSI (protocol 0x62): visible, but not served by BOT. */
+    data class UasOnly(val usbInterface: UsbInterface) : UsbDeviceKind
+
+    data object Unsupported : UsbDeviceKind
+}
+
 object MassStorageDiscovery {
     private const val CLASS_MASS_STORAGE = UsbConstants.USB_CLASS_MASS_STORAGE
     private const val SUBCLASS_SCSI = 0x06
     private const val PROTOCOL_BOT = 0x50
+
+    /** USB mass-storage interface protocol for UAS (USB Attached SCSI). */
+    const val PROTOCOL_UAS = 0x62
+
+    /** BOT reports the highest LUN in a single byte; the spec caps it at 15. */
+    private const val MAX_LUN = 15
+
+    /**
+     * Pure protocol decision for one interface, independent of Android types so
+     * the BOT/UAS split is unit-testable: only a SCSI/BOT interface with both
+     * bulk endpoints can run Bulk-Only; protocol 0x62 is UAS.
+     */
+    internal fun classifyProtocol(
+        interfaceClass: Int,
+        interfaceSubclass: Int,
+        interfaceProtocol: Int,
+        hasBulkIn: Boolean,
+        hasBulkOut: Boolean,
+    ): MassStorageProtocol =
+        when {
+            interfaceClass != CLASS_MASS_STORAGE -> MassStorageProtocol.Unsupported
+            interfaceProtocol == PROTOCOL_UAS -> MassStorageProtocol.Uas
+            interfaceSubclass == SUBCLASS_SCSI &&
+                interfaceProtocol == PROTOCOL_BOT &&
+                hasBulkIn && hasBulkOut -> MassStorageProtocol.Bot
+            else -> MassStorageProtocol.Unsupported
+        }
 
     /** Find first SCSI transparent / Bulk-Only interface on [device]. */
     fun findBotInterface(device: UsbDevice): MassStorageInterface? {
@@ -44,6 +85,73 @@ object MassStorageDiscovery {
         }
         return null
     }
+
+    /**
+     * Classify a device as BOT / UAS-only / unsupported in one interface scan.
+     * A BOT interface wins when a device exposes both; UAS-only is reported so
+     * callers can refuse it explicitly instead of treating it as "no disk".
+     */
+    fun classifyDevice(device: UsbDevice): UsbDeviceKind {
+        var uas: UsbInterface? = null
+        for (i in 0 until device.interfaceCount) {
+            val intf = device.getInterface(i)
+            if (intf.interfaceClass != CLASS_MASS_STORAGE) continue
+            var inn: UsbEndpoint? = null
+            var out: UsbEndpoint? = null
+            for (e in 0 until intf.endpointCount) {
+                val ep = intf.getEndpoint(e)
+                if (ep.type != UsbConstants.USB_ENDPOINT_XFER_BULK) continue
+                when (ep.direction) {
+                    UsbConstants.USB_DIR_IN -> if (inn == null) inn = ep
+                    UsbConstants.USB_DIR_OUT -> if (out == null) out = ep
+                }
+            }
+            when (
+                classifyProtocol(
+                    intf.interfaceClass,
+                    intf.interfaceSubclass,
+                    intf.interfaceProtocol,
+                    inn != null,
+                    out != null,
+                )
+            ) {
+                MassStorageProtocol.Bot ->
+                    return UsbDeviceKind.Bot(
+                        MassStorageInterface(device, intf, inn!!, out!!),
+                    )
+                MassStorageProtocol.Uas -> if (uas == null) uas = intf
+                MassStorageProtocol.Unsupported -> {}
+            }
+        }
+        return uas?.let { UsbDeviceKind.UasOnly(it) } ?: UsbDeviceKind.Unsupported
+    }
+
+    /**
+     * BOT GET_MAX_LUN on [interfaceId]. A stalled, failed or short request is the
+     * spec-defined "one LUN" answer, so 0 is always a safe fallback.
+     */
+    fun queryMaxLun(connection: UsbDeviceConnection, interfaceId: Int): Int {
+        val response = ByteArray(1)
+        val result =
+            runCatching {
+                connection.controlTransfer(
+                    BotConstants.REQUEST_TYPE_CLASS_INTERFACE_IN,
+                    BotConstants.REQUEST_GET_MAX_LUN,
+                    0,
+                    interfaceId,
+                    response,
+                    response.size,
+                    BotConstants.TRANSFER_TIMEOUT_MS,
+                )
+            }.getOrDefault(-1)
+        return maxLunFrom(result, response)
+    }
+
+    /** Pure response decoding for [queryMaxLun], unit-testable without Android. */
+    internal fun maxLunFrom(byteCount: Int, response: ByteArray): Int {
+        if (byteCount <= 0 || response.isEmpty()) return 0
+        return (response[0].toInt() and 0xFF).coerceAtMost(MAX_LUN)
+    }
 }
 
 /**
@@ -63,6 +171,8 @@ class AndroidUsbBulkChannel private constructor(
     private val directScratch = ByteArray(BotConstants.MAX_BULK_REQUEST)
     @Volatile
     private var urbState = UrbState.UNKNOWN
+    /** Native URB pool owned by this channel; destroyed on close/disable. */
+    private var urbContext = 0L
     private val urbScratch: ByteBuffer by lazy { ByteBuffer.allocateDirect(URB_MAX_TRANSFER) }
 
     override val interfaceId: Int get() = usbInterface.id
@@ -112,6 +222,7 @@ class AndroidUsbBulkChannel private constructor(
         synchronized(lock) {
             if (!closed.compareAndSet(false, true)) return
             urbState = UrbState.DISABLED
+            releaseUrbContext()
             runCatching { connection.releaseInterface(usbInterface) }
             connection.close()
         }
@@ -180,6 +291,7 @@ class AndroidUsbBulkChannel private constructor(
                     scratch.put(view)
                 }
                 val n = NativeUsbUrb.bulkTransfer(
+                    urbContext,
                     connection.fileDescriptor,
                     endpoint.address,
                     scratch,
@@ -193,6 +305,7 @@ class AndroidUsbBulkChannel private constructor(
                     // URB with a negative status must not be retried.
                     if (urbSubmitted[0] == 0 && NativeUsbUrb.isUnsupported(errno)) {
                         urbState = UrbState.DISABLED
+                        releaseUrbContext()
                         buffer.position(start + transferred)
                         return transferred + bulkTransferLegacy(
                             endpoint,
@@ -232,8 +345,22 @@ class AndroidUsbBulkChannel private constructor(
         if (urbState == UrbState.DISABLED) return false
         if (urbState == UrbState.ENABLED) return true
         val usable = NativeUsbUrb.available && connection.fileDescriptor >= 0
-        urbState = if (usable) UrbState.ENABLED else UrbState.DISABLED
+        if (usable) {
+            // One context per channel: two URB + bounce slots reused for every
+            // subsequent chunk instead of a native allocation per 64 KiB.
+            urbContext = NativeUsbUrb.createContext()
+            urbState = UrbState.ENABLED
+        } else {
+            urbState = UrbState.DISABLED
+        }
         return usable
+    }
+
+    /** Caller holds [lock]; frees the native pool unless a URB is still in flight. */
+    private fun releaseUrbContext() {
+        val context = urbContext
+        urbContext = 0L
+        if (context != 0L) NativeUsbUrb.destroyContext(context)
     }
 
     private fun bulkTransferLegacy(
