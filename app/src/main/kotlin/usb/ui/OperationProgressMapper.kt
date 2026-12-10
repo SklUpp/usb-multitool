@@ -157,6 +157,8 @@ object OperationPresentation {
             OperationTitle.RemoveXmlBindings -> stringResource(R.string.op_remove_xml_bindings)
             OperationTitle.SaveGlobalWindowsControls ->
                 stringResource(R.string.op_save_global_windows_controls)
+            OperationTitle.SaveVentoyPlugins ->
+                stringResource(R.string.op_save_ventoy_plugins)
             OperationTitle.ReadUnattendXml -> stringResource(R.string.op_read_unattend_xml)
             OperationTitle.ListVentoyImages -> stringResource(R.string.op_list_ventoy_images)
             OperationTitle.GenerateUnattendXml -> stringResource(R.string.op_generate_unattend_xml)

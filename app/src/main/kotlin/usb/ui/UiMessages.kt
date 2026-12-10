@@ -261,8 +261,6 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.msg_iso_hash_failed)
             UiMessageKey.ReconnectUsbRequested ->
                 stringResource(R.string.msg_reconnect_usb_requested)
-            UiMessageKey.SecondDriveAttached ->
-                stringResource(R.string.second_drive_attached)
             UiMessageKey.UasDeviceUnsupported ->
                 stringResource(R.string.uas_device_unsupported)
             }

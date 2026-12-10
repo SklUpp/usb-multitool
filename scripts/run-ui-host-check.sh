@@ -27,6 +27,7 @@ set -- \
   "$ROOT/app/src/main/kotlin/usb/files/transfer/TransferContracts.kt" \
   "$ROOT/app/src/main/kotlin/usb/fs/BlockDeviceFatCallback.kt" \
   "$ROOT/app/src/main/kotlin/usb/device/SmartTelemetry.kt" \
+  "$ROOT/app/src/main/kotlin/usb/device/SmartAttributeCatalog.kt" \
   "$ROOT/app/src/main/kotlin/usb/partition/TableInitializer.kt" \
   "$ROOT/app/src/main/kotlin/usb/ventoy/XmlText.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/DevicePresencePolicy.kt" \

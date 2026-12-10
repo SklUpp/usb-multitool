@@ -83,6 +83,10 @@ sealed interface OperationTitle {
         override val logLabel: String get() = "Save global Windows controls"
     }
 
+    data object SaveVentoyPlugins : OperationTitle {
+        override val logLabel: String get() = "Save ventoy.json plugins"
+    }
+
     data object ReadUnattendXml : OperationTitle {
         override val logLabel: String get() = "Read unattend XML"
     }
@@ -211,6 +215,7 @@ fun OperationTitle.originTab(): ShellTab? =
         OperationTitle.ReadXmlBindings,
         OperationTitle.RemoveXmlBindings,
         OperationTitle.SaveGlobalWindowsControls,
+        OperationTitle.SaveVentoyPlugins,
         OperationTitle.ReadUnattendXml,
         OperationTitle.ListVentoyImages,
         OperationTitle.GenerateUnattendXml,
@@ -428,6 +433,8 @@ data class SmartOutcome(
     val reallocatedRaw: Long? = null,
     val checksumOk: Boolean? = null,
     val detail: String? = null,
+    /** Raw ATA attribute records; decoded for the full table and reports, never invented. */
+    val attributes: List<usb.device.SmartAttribute> = emptyList(),
 ) {
     fun toLogLine(): String {
         val modelPart = model?.let { " model=$it" } ?: ""
@@ -453,6 +460,7 @@ data class SmartOutcome(
                 reallocatedRaw = realloc,
                 checksumOk = telemetry.checksumOk,
                 detail = telemetry.detail,
+                attributes = telemetry.attributes,
             )
         }
     }

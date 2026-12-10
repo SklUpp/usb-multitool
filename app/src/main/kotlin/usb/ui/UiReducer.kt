@@ -721,17 +721,8 @@ sealed class UiIntent {
     /** Open the read-only info/preview sheet for [name], or close it when null. */
     data class PreviewFile(val name: String?) : UiIntent()
 
-    /** Update the extended ventoy.json plugin draft; writing stays a host action. */
-    data class SetVentoyPlugins(val plugins: VentoyPluginSettings) : UiIntent()
-
-    /** Switch the active BOT drive; ignored while an operation owns the disk lane. */
-    data class SelectUsbDevice(val deviceKey: String) : UiIntent()
-
-    /** Publish every attached BOT drive; a second drive never cancels work on the first. */
-    data class AttachedDevicesChanged(val drives: List<AttachedUsbDrive>) : UiIntent()
-
-    /** Dismiss the non-blocking second-drive notice. */
-    data object DismissSecondDriveNotice : UiIntent()
+    /** Persist the extended ventoy.json plugin fields; the host mounts and rewrites the file. */
+    data class SaveVentoyPlugins(val plugins: VentoyPluginSettings) : UiIntent()
 
     /** Switch the in-app language; persisted by the host. */
     data class SetLanguage(val language: AppLanguage) : UiIntent()
@@ -988,6 +979,9 @@ sealed interface UiEffect {
     data class RescanAfterEject(val ejectGeneration: Long) : UiEffect
 
     data class CreateFolder(val path: String, val name: String) : UiEffect
+
+    /** Merge [plugins] into `/ventoy/ventoy.json`, preserving every other key. */
+    data class SaveVentoyPlugins(val plugins: VentoyPluginSettings) : UiEffect
 
     data class DeleteEntry(val path: String, val name: String) : UiEffect
 
@@ -1655,7 +1649,6 @@ object UiReducer {
                     volumeSyncUnconfirmed = state.volumeSyncUnconfirmed?.takeIf { sameStick },
                     presence = intent.presence,
                     device = device,
-                    attachedDevices = mergeAttachedDrives(state.attachedDevices, previous, device),
                     pendingEfiWriteBinding = retainedPendingEfi,
                     vtoyEfiWritePartitionId = retainedEfi?.id,
                     vtoyEfiWriteStartLba = retainedEfi?.startLba,
@@ -2594,28 +2587,11 @@ object UiReducer {
             )
         }
 
-        is UiIntent.SetVentoyPlugins ->
-            ReduceResult(state.copy(ventoyPlugins = intent.plugins))
-
-        is UiIntent.SelectUsbDevice -> selectUsbDevice(state, intent.deviceKey)
-
-        is UiIntent.AttachedDevicesChanged -> {
-            val activeKey = state.device?.deviceKey ?: state.device?.identity
-            val activeStillListed =
-                state.device == null || intent.drives.any { it.deviceKey == activeKey }
-            val second = intent.drives.firstOrNull { it.deviceKey != activeKey }?.identity
+        is UiIntent.SaveVentoyPlugins ->
             ReduceResult(
-                state.copy(
-                    attachedDevices = intent.drives,
-                    // A new drive during a running operation never touches the active one.
-                    secondDriveNotice =
-                        second?.takeIf { state.deviceBusy && activeStillListed },
-                ),
+                state.copy(ventoyPlugins = intent.plugins),
+                effects = listOf(UiEffect.SaveVentoyPlugins(intent.plugins)),
             )
-        }
-
-        UiIntent.DismissSecondDriveNotice ->
-            ReduceResult(state.copy(secondDriveNotice = null))
 
         UiIntent.RequestEject -> requestEject(state)
         UiIntent.ReconnectUsbVolume ->
@@ -3191,62 +3167,4 @@ object UiReducer {
 
     internal fun isMissingDirectoryListError(message: String): Boolean =
         FilesReducer.isMissingDirectoryListError(message)
-
-
-    /**
-     * Selection switch for a second attached drive. Refused while an operation owns the
-     * lane: cancelling drive #1 is never a side effect of choosing drive #2.
-     */
-    internal fun selectUsbDevice(state: AppUiState, deviceKey: String): ReduceResult {
-        if (state.deviceBusy || state.ejectInFlight) {
-            return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.WaitForOperation)))
-        }
-        val target = state.attachedDevices.firstOrNull { it.deviceKey == deviceKey }
-        if (target == null) {
-            return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.DeviceDisconnected)))
-        }
-        if (target.identity == state.device) return ReduceResult(state)
-        if (!target.botSupported) {
-            return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.UasDeviceUnsupported)))
-        }
-        // Geometry, files and confirmations belong to the previous drive; the host probe
-        // for the new one lands as DeviceChanged with a fresh attach generation.
-        return ReduceResult(
-            state.copy(
-                device = target.identity,
-                presence = DevicePresence.Busy,
-                partitions = emptyList(),
-                wholeDiskVolume = null,
-                selectedPartitionId = null,
-                currentPath = "/",
-                files = emptyList(),
-                selectedFileNames = emptySet(),
-                filePreview = null,
-                secondDriveNotice = null,
-                pendingConfirmation = null,
-            ),
-        )
-    }
-
-    /** Keep the active drive in the attached list without dropping the others. */
-    internal fun mergeAttachedDrives(
-        current: List<AttachedUsbDrive>,
-        previous: DeviceIdentity?,
-        device: DeviceIdentity?,
-    ): List<AttachedUsbDrive> {
-        val activeKey = device?.deviceKey ?: device?.identity
-        val withoutPrevious = current.filterNot { drive ->
-            previous != null &&
-                (drive.deviceKey == previous.deviceKey || drive.identity == previous) &&
-                drive.deviceKey != activeKey
-        }
-        if (device == null) return withoutPrevious
-        val entry = AttachedUsbDrive(
-            deviceKey = activeKey ?: device.identity,
-            identity = device,
-            botSupported = true,
-        )
-        return (listOf(entry) + withoutPrevious.filterNot { it.deviceKey == entry.deviceKey })
-            .distinctBy { it.deviceKey }
-    }
 }

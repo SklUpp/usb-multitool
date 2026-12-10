@@ -38,9 +38,6 @@ object MassStorageDiscovery {
     /** USB mass-storage interface protocol for UAS (USB Attached SCSI). */
     const val PROTOCOL_UAS = 0x62
 
-    /** BOT reports the highest LUN in a single byte; the spec caps it at 15. */
-    private const val MAX_LUN = 15
-
     /**
      * Pure protocol decision for one interface, independent of Android types so
      * the BOT/UAS split is unit-testable: only a SCSI/BOT interface with both
@@ -124,33 +121,6 @@ object MassStorageDiscovery {
             }
         }
         return uas?.let { UsbDeviceKind.UasOnly(it) } ?: UsbDeviceKind.Unsupported
-    }
-
-    /**
-     * BOT GET_MAX_LUN on [interfaceId]. A stalled, failed or short request is the
-     * spec-defined "one LUN" answer, so 0 is always a safe fallback.
-     */
-    fun queryMaxLun(connection: UsbDeviceConnection, interfaceId: Int): Int {
-        val response = ByteArray(1)
-        val result =
-            runCatching {
-                connection.controlTransfer(
-                    BotConstants.REQUEST_TYPE_CLASS_INTERFACE_IN,
-                    BotConstants.REQUEST_GET_MAX_LUN,
-                    0,
-                    interfaceId,
-                    response,
-                    response.size,
-                    BotConstants.TRANSFER_TIMEOUT_MS,
-                )
-            }.getOrDefault(-1)
-        return maxLunFrom(result, response)
-    }
-
-    /** Pure response decoding for [queryMaxLun], unit-testable without Android. */
-    internal fun maxLunFrom(byteCount: Int, response: ByteArray): Int {
-        if (byteCount <= 0 || response.isEmpty()) return 0
-        return (response[0].toInt() and 0xFF).coerceAtMost(MAX_LUN)
     }
 }
 

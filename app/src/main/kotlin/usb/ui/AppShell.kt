@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +37,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
@@ -61,7 +59,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -70,8 +67,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -215,18 +210,7 @@ fun AppShell(
     onRequestUsbPermission: () -> Unit = {},
     /** SAF CreateDocument for the SMART report; Activity owns the launcher. */
     onExportDiagnostics: (DiagnosticsExportFormat) -> Unit = {},
-    /** Switch the active BOT drive; the Activity re-probes it. */
-    onSelectUsbDevice: (String) -> Unit = {},
 ) {
-    val isDark = state.isDarkTheme(isSystemInDarkTheme())
-    // Immutable scheme: root state updates must not republish it to every color reader.
-    val colors = remember(isDark, state.themeMode) {
-        when {
-            state.themeMode == AppThemeMode.Amoled -> amoledDesignColors()
-            isDark -> darkDesignColors()
-            else -> lightDesignColors()
-        }
-    }
     val baseContext = LocalContext.current
     // One PackageManager read per composition scope, not one per Settings recomposition.
     val installedVersion = remember { installedVersionName(baseContext) }
@@ -238,7 +222,7 @@ fun AppShell(
         LocalResources provides localizedContext.resources,
         LocalAppNumberLocale provides state.numberLocale,
     ) {
-    MaterialTheme(colorScheme = colors, shapes = AppShapes) {
+    UsbMultitoolTheme(themeMode = state.themeMode) {
         // Navigation 3 back stack: MainTabs is the root; Settings, Logs, SMART, Ventoy
         // plugins and the MOK guide are real entries with predictive back.
         val navBackStack = remember { mutableStateListOf<AppRoute>(AppRoute.MainTabs) }
@@ -398,7 +382,6 @@ fun AppShell(
         val snackbarHostState = remember { SnackbarHostState() }
         val transientText = when (val message = state.statusMessage) {
             is UiMessage.Key -> when (message.key) {
-                UiMessageKey.SecondDriveAttached,
                 UiMessageKey.UasDeviceUnsupported,
                 UiMessageKey.FilesPickTargetInvalid,
                 -> message.localized()
@@ -502,13 +485,6 @@ fun AppShell(
                             .padding(horizontal = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        DeviceSwitcher(
-                            state = state,
-                            onSelectUsbDevice = onSelectUsbDevice,
-                            onDismissNotice = {
-                                onIntent(UiIntent.DismissSecondDriveNotice)
-                            },
-                        )
                         ShellHeader(
                             device = state.device,
                             presence = state.presence,
@@ -664,21 +640,14 @@ fun AppShell(
                                 .pointerInput(Unit) { detectTapGestures { } },
                         ) {
                             Column(Modifier.fillMaxSize()) {
-                                ThemeModeChooser(
-                                    state = state,
-                                    onIntent = onIntent,
-                                    modifier = Modifier.padding(
-                                        start = 16.dp,
-                                        end = 16.dp,
-                                        bottom = 4.dp,
-                                    ),
-                                )
                                 SettingsScreen(
                                     state = state,
                                     versionName = installedVersion,
                                     onIntent = onIntent,
                                     onBack = backFromSettings,
                                     onPickBackupFolder = onPickBackupFolder,
+                                    themeMode = state.themeMode,
+                                    onSelectThemeMode = { onIntent(UiIntent.SetThemeMode(it)) },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -1664,72 +1633,6 @@ private fun createLocalizedContext(base: Context, language: AppLanguage): Contex
     return base.createConfigurationContext(config)
 }
 
-/** AMOLED palette: true black background and dark tonal containers. */
-private fun darkDesignColors() = darkColorScheme(
-    primary = Color(0xFFB4C5FF), onPrimary = Color(0xFF0E1E4A),
-    primaryContainer = Color(0xFF25252B), onPrimaryContainer = Color(0xFFE6E6EA),
-    secondaryContainer = Color(0xFF25252B), onSecondaryContainer = Color(0xFFE6E6EA),
-    tertiary = Color(0xFFE8C48A), onTertiary = Color(0xFF402D05),
-    tertiaryContainer = Color(0xFF25252B), onTertiaryContainer = Color(0xFFE6E6EA),
-    background = Color.Black, onBackground = Color(0xFFE6E6EA),
-    surface = Color.Black, onSurface = Color(0xFFE6E6EA),
-    surfaceVariant = Color(0xFF202027), onSurfaceVariant = Color(0xFFA3A3AD),
-    surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF0B0B0D),
-    surfaceContainer = Color(0xFF121216),
-    surfaceContainerHigh = Color(0xFF1D1D22),
-    surfaceContainerHighest = Color(0xFF292930),
-    // Focus/field outline; menus and dialogs use tonal containers, not strokes.
-    outline = Color(0xFF686870), outlineVariant = Color(0xFF303038),
-    scrim = Color.Black,
-    error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
-    inverseSurface = Color(0xFFE6E6EA), inverseOnSurface = Color.Black,
-)
-
-/** True-black palette for OLED panels; accents stay identical to the dark scheme. */
-private fun amoledDesignColors() =
-    darkDesignColors().copy(
-        background = androidx.compose.ui.graphics.Color.Black,
-        surface = androidx.compose.ui.graphics.Color.Black,
-        surfaceContainerLowest = androidx.compose.ui.graphics.Color.Black,
-        surfaceContainerLow = androidx.compose.ui.graphics.Color(0xFF050505),
-        surfaceContainer = androidx.compose.ui.graphics.Color(0xFF0A0A0A),
-        surfaceContainerHigh = androidx.compose.ui.graphics.Color(0xFF111111),
-        surfaceContainerHighest = androidx.compose.ui.graphics.Color(0xFF161616),
-    )
-
-private fun lightDesignColors() = lightColorScheme(
-    primary = Color(0xFF2D55C8), onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE9E9EF), onPrimaryContainer = Color(0xFF1A1A1E),
-    secondaryContainer = Color(0xFFE9E9EF), onSecondaryContainer = Color(0xFF1A1A1E),
-    tertiary = Color(0xFF8A5B12), onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFE0A8), onTertiaryContainer = Color(0xFF2B1700),
-    background = Color(0xFFF7F7FA), onBackground = Color(0xFF1A1A1E),
-    surface = Color(0xFFF7F7FA), onSurface = Color(0xFF1A1A1E),
-    surfaceVariant = Color(0xFFE9E9EF), onSurfaceVariant = Color(0xFF5B5B66),
-    // Explicit Low/Lowest kill the lavender M3 baseline; dialogs stay High/Container.
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF2F2F6),
-    surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFE9E9EF),
-    surfaceContainerHighest = Color(0xFFDCDCE4),
-    // Focus/field outline; outlineVariant stays soft for inner dividers.
-    outline = Color(0xFF767680), outlineVariant = Color(0xFFC6C6D0),
-    scrim = Color.Black,
-    error = Color(0xFFB3261E), onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B),
-    inverseSurface = Color(0xFF1A1A1E), inverseOnSurface = Color(0xFFF7F7FA),
-)
-
-
-private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(28.dp),
-)
-
 /**
  * Real free space of [partition], or null unless a measured snapshot still describes this
  * exact attachment: same attach generation, device identity, start LBA, sector count, sector
@@ -2306,18 +2209,43 @@ internal enum class Glyph {
     Play,
 }
 
-/** Duotone [Glyph]s that have a real `res/drawable` counterpart; null keeps the Canvas path. */
-private fun Glyph.duotoneRes(): Int? = when (this) {
-    Glyph.File -> R.drawable.ic_file
-    Glyph.Iso -> R.drawable.ic_file_iso
-    Glyph.Copy -> R.drawable.ic_copy
-    Glyph.Refresh -> R.drawable.ic_refresh
-    Glyph.Stop -> R.drawable.ic_stop
-    Glyph.More -> R.drawable.ic_more
-    Glyph.Play -> R.drawable.ic_play
-    else -> null
+/** Maps the shell's legacy [Glyph] set onto the packaged Material Symbols vectors. */
+private fun Glyph.appGlyph(): AppGlyph = when (this) {
+    Glyph.Folder -> AppGlyph.Folder
+    Glyph.File -> AppGlyph.File
+    Glyph.Iso -> AppGlyph.Iso
+    Glyph.Usb -> AppGlyph.Usb
+    Glyph.Shield -> AppGlyph.Shield
+    Glyph.Info -> AppGlyph.Info
+    Glyph.Check -> AppGlyph.Check
+    Glyph.Scan -> AppGlyph.Scan
+    Glyph.Copy -> AppGlyph.Copy
+    Glyph.Gpt -> AppGlyph.Table
+    Glyph.Pulse -> AppGlyph.Pulse
+    Glyph.Plus -> AppGlyph.Add
+    Glyph.ArrowUp -> AppGlyph.ArrowUp
+    Glyph.Refresh -> AppGlyph.Refresh
+    Glyph.FolderPlus -> AppGlyph.NewFolder
+    Glyph.Download -> AppGlyph.Download
+    Glyph.Pencil -> AppGlyph.Edit
+    Glyph.Edit -> AppGlyph.Edit
+    Glyph.Trash -> AppGlyph.Delete
+    Glyph.ChevronDown -> AppGlyph.ChevronDown
+    Glyph.ChevronUp -> AppGlyph.ChevronUp
+    Glyph.ChevronLeft -> AppGlyph.ChevronLeft
+    Glyph.Search -> AppGlyph.Search
+    Glyph.Close -> AppGlyph.Close
+    Glyph.Stop -> AppGlyph.Stop
+    Glyph.Log -> AppGlyph.List
+    Glyph.More -> AppGlyph.MoreVert
+    Glyph.Eye -> AppGlyph.Visibility
+    Glyph.EyeOff -> AppGlyph.VisibilityOff
+    Glyph.Package -> AppGlyph.Package
+    Glyph.Cloud -> AppGlyph.Cloud
+    Glyph.Play -> AppGlyph.Play
 }
 
+/** One packaged Material Symbols vector; the Canvas fallback is gone. */
 @Composable
 internal fun GlyphIcon(
     glyph: Glyph,
@@ -2325,284 +2253,10 @@ internal fun GlyphIcon(
     tint: Color = LocalContentColor.current,
     size: Dp = 24.dp,
 ) {
-    // The packaged vectors keep their two tones because each path carries its own alpha and
-    // only the RGB is replaced by [tint]; the rest are drawn below.
-    val duotone = glyph.duotoneRes()
-    if (duotone != null) {
-        Icon(
-            painter = painterResource(duotone),
-            contentDescription = null,
-            tint = tint,
-            modifier = modifier
-                .size(size)
-                .clearAndSetSemantics { },
-        )
-        return
-    }
-    Canvas(
-        modifier = modifier
-            .size(size)
-            .clearAndSetSemantics { },
-    ) {
-        scale(this.size.width / 24f, this.size.height / 24f, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-            val stroke = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            when (glyph) {
-                Glyph.Folder -> drawPath(
-                    Path().apply {
-                        moveTo(3f, 6f); lineTo(10f, 6f); lineTo(12f, 8f); lineTo(21f, 8f)
-                        lineTo(21f, 19f); lineTo(3f, 19f); close()
-                    },
-                    tint,
-                    style = stroke,
-                )
-                Glyph.Usb -> {
-                    drawPath(
-                        Path().apply {
-                            moveTo(9f, 3f); lineTo(15f, 3f); lineTo(15f, 8f); lineTo(18f, 8f)
-                            lineTo(18f, 21f); lineTo(6f, 21f); lineTo(6f, 8f); lineTo(9f, 8f); close()
-                        },
-                        tint,
-                        style = stroke,
-                    )
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(11f, 11f), androidx.compose.ui.geometry.Offset(11f, 17f), 1.8f)
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(13f, 11f), androidx.compose.ui.geometry.Offset(13f, 17f), 1.8f)
-                }
-                Glyph.Shield -> drawPath(
-                    Path().apply {
-                        moveTo(12f, 3f); lineTo(20f, 6f); lineTo(20f, 11f); lineTo(12f, 21f)
-                        lineTo(4f, 11f); lineTo(4f, 6f); close()
-                    },
-                    tint,
-                    style = stroke,
-                )
-                Glyph.Info -> {
-                    drawCircle(tint, radius = 9f, style = stroke)
-                    drawCircle(tint, radius = 1.4f, center = androidx.compose.ui.geometry.Offset(12f, 8f))
-                    drawLine(
-                        tint,
-                        androidx.compose.ui.geometry.Offset(12f, 11f),
-                        androidx.compose.ui.geometry.Offset(12f, 17f),
-                        1.8f,
-                    )
-                }
-                Glyph.Check -> drawPath(
-                    Path().apply {
-                        moveTo(4f, 12f); lineTo(9f, 17f); lineTo(20f, 6f)
-                    },
-                    tint,
-                    style = stroke,
-                )
-                Glyph.Scan -> {
-                    drawPath(
-                        Path().apply {
-                            moveTo(4f, 8f); lineTo(4f, 4f); lineTo(8f, 4f)
-                            moveTo(16f, 4f); lineTo(20f, 4f); lineTo(20f, 8f)
-                            moveTo(20f, 16f); lineTo(20f, 20f); lineTo(16f, 20f)
-                            moveTo(8f, 20f); lineTo(4f, 20f); lineTo(4f, 16f)
-                        },
-                        tint,
-                        style = stroke,
-                    )
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(7f, 12f), androidx.compose.ui.geometry.Offset(17f, 12f), 1.8f)
-                }
-                Glyph.Gpt -> {
-                    drawRect(tint, topLeft = androidx.compose.ui.geometry.Offset(3f, 5f), size = androidx.compose.ui.geometry.Size(18f, 14f), style = stroke)
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(10f, 5f), androidx.compose.ui.geometry.Offset(10f, 19f), 1.8f)
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(16f, 5f), androidx.compose.ui.geometry.Offset(16f, 19f), 1.8f)
-                }
-                Glyph.Pulse -> drawPath(
-                    Path().apply {
-                        moveTo(3f, 12f); lineTo(7f, 12f); lineTo(9f, 7f); lineTo(12f, 17f)
-                        lineTo(15f, 9f); lineTo(17f, 12f); lineTo(21f, 12f)
-                    },
-                    tint,
-                    style = stroke,
-                )
-                Glyph.Plus -> {
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(12f, 5f), androidx.compose.ui.geometry.Offset(12f, 19f), 1.8f)
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(5f, 12f), androidx.compose.ui.geometry.Offset(19f, 12f), 1.8f)
-                }
-                Glyph.ArrowUp -> {
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(12f, 20f), androidx.compose.ui.geometry.Offset(12f, 5f), 1.8f)
-                    drawPath(
-                        Path().apply { moveTo(6f, 11f); lineTo(12f, 5f); lineTo(18f, 11f) },
-                        tint,
-                        style = stroke,
-                    )
-                }
-                Glyph.FolderPlus -> {
-                    drawPath(
-                        Path().apply {
-                            moveTo(3f, 6f); lineTo(10f, 6f); lineTo(12f, 8f); lineTo(21f, 8f)
-                            lineTo(21f, 19f); lineTo(3f, 19f); close()
-                        },
-                        tint,
-                        style = stroke,
-                    )
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(12f, 11f), androidx.compose.ui.geometry.Offset(12f, 17f), 1.8f)
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(9f, 14f), androidx.compose.ui.geometry.Offset(15f, 14f), 1.8f)
-                }
-                Glyph.Download -> {
-                    drawPath(
-                        Path().apply {
-                            moveTo(4f, 16f); lineTo(4f, 20f); lineTo(20f, 20f); lineTo(20f, 16f)
-                        },
-                        tint,
-                        style = stroke,
-                    )
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(12f, 4f), androidx.compose.ui.geometry.Offset(12f, 16f), 1.8f)
-                    drawPath(
-                        Path().apply { moveTo(6f, 10f); lineTo(12f, 16f); lineTo(18f, 10f) },
-                        tint,
-                        style = stroke,
-                    )
-                }
-                Glyph.Pencil -> {
-                    drawPath(
-                        Path().apply {
-                            moveTo(4f, 20f); lineTo(5.5f, 15f); lineTo(15f, 5.5f)
-                            lineTo(18.5f, 9f); lineTo(9f, 18.5f); close()
-                        },
-                        tint,
-                        style = stroke,
-                    )
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(13f, 7.5f), androidx.compose.ui.geometry.Offset(16.5f, 11f), 1.8f)
-                }
-                Glyph.Edit -> {
-                    drawPath(
-                        Path().apply {
-                            moveTo(4f, 20f); lineTo(5.5f, 15f); lineTo(15f, 5.5f)
-                            lineTo(18.5f, 9f); lineTo(9f, 18.5f); close()
-                        },
-                        tint,
-                        style = stroke,
-                    )
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(13f, 7.5f), androidx.compose.ui.geometry.Offset(16.5f, 11f), 1.8f)
-                }
-                Glyph.Trash -> {
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(4f, 7f), androidx.compose.ui.geometry.Offset(20f, 7f), 1.8f)
-                    drawPath(
-                        Path().apply {
-                            moveTo(9f, 7f); lineTo(9f, 4f); lineTo(15f, 4f); lineTo(15f, 7f)
-                        },
-                        tint,
-                        style = stroke,
-                    )
-                    drawPath(
-                        Path().apply {
-                            moveTo(6f, 7f); lineTo(7f, 20f); lineTo(17f, 20f); lineTo(18f, 7f)
-                        },
-                        tint,
-                        style = stroke,
-                    )
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(10f, 10f), androidx.compose.ui.geometry.Offset(10f, 17f), 1.6f)
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(14f, 10f), androidx.compose.ui.geometry.Offset(14f, 17f), 1.6f)
-                }
-                Glyph.ChevronDown -> drawPath(
-                    Path().apply { moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f) },
-                    tint,
-                    style = stroke,
-                )
-                Glyph.ChevronUp -> drawPath(
-                    Path().apply { moveTo(6f, 15f); lineTo(12f, 9f); lineTo(18f, 15f) },
-                    tint,
-                    style = stroke,
-                )
-                Glyph.ChevronLeft -> drawPath(
-                    Path().apply { moveTo(15f, 6f); lineTo(9f, 12f); lineTo(15f, 18f) },
-                    tint,
-                    style = stroke,
-                )
-                Glyph.Search -> {
-                    drawCircle(
-                        tint,
-                        radius = 6.5f,
-                        center = androidx.compose.ui.geometry.Offset(10.5f, 10.5f),
-                        style = stroke,
-                    )
-                    drawLine(
-                        tint,
-                        androidx.compose.ui.geometry.Offset(15.2f, 15.2f),
-                        androidx.compose.ui.geometry.Offset(20f, 20f),
-                        1.8f,
-                    )
-                }
-                Glyph.Close -> {
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(7f, 7f), androidx.compose.ui.geometry.Offset(17f, 17f), 1.8f)
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(17f, 7f), androidx.compose.ui.geometry.Offset(7f, 17f), 1.8f)
-                }
-                Glyph.Log -> {
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(5f, 7f), androidx.compose.ui.geometry.Offset(19f, 7f), 1.8f)
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(5f, 12f), androidx.compose.ui.geometry.Offset(19f, 12f), 1.8f)
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(5f, 17f), androidx.compose.ui.geometry.Offset(13f, 17f), 1.8f)
-                }
-                Glyph.Eye -> {
-                    drawPath(
-                        Path().apply {
-                            moveTo(3f, 12f)
-                            quadraticBezierTo(12f, 4f, 21f, 12f)
-                            quadraticBezierTo(12f, 20f, 3f, 12f)
-                            close()
-                        },
-                        tint,
-                        style = stroke,
-                    )
-                    drawCircle(
-                        tint,
-                        radius = 2.4f,
-                        center = androidx.compose.ui.geometry.Offset(12f, 12f),
-                        style = stroke,
-                    )
-                }
-                Glyph.EyeOff -> {
-                    drawPath(
-                        Path().apply {
-                            moveTo(3f, 12f)
-                            quadraticBezierTo(12f, 4f, 21f, 12f)
-                            quadraticBezierTo(12f, 20f, 3f, 12f)
-                            close()
-                        },
-                        tint,
-                        style = stroke,
-                    )
-                    drawCircle(
-                        tint,
-                        radius = 2.4f,
-                        center = androidx.compose.ui.geometry.Offset(12f, 12f),
-                        style = stroke,
-                    )
-                    drawLine(
-                        tint,
-                        androidx.compose.ui.geometry.Offset(4f, 20f),
-                        androidx.compose.ui.geometry.Offset(20f, 4f),
-                        1.8f,
-                    )
-                }
-                Glyph.Package -> {
-                    drawRect(
-                        tint,
-                        topLeft = androidx.compose.ui.geometry.Offset(4f, 6f),
-                        size = androidx.compose.ui.geometry.Size(16f, 14f),
-                        style = stroke,
-                    )
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(4f, 11f), androidx.compose.ui.geometry.Offset(20f, 11f), 1.8f)
-                    drawLine(tint, androidx.compose.ui.geometry.Offset(12f, 6f), androidx.compose.ui.geometry.Offset(12f, 20f), 1.8f)
-                }
-                Glyph.Cloud -> drawPath(
-                    Path().apply {
-                        moveTo(7f, 18f)
-                        lineTo(17f, 18f)
-                        cubicTo(21f, 18f, 22f, 12f, 18f, 11f)
-                        cubicTo(17f, 6f, 9f, 6f, 8f, 11f)
-                        cubicTo(4f, 11f, 3f, 18f, 7f, 18f)
-                        close()
-                    },
-                    tint,
-                    style = stroke,
-                )
-                // Every other glyph is painted by the painterResource branch above.
-                else -> Unit
-            }
-        }
-    }
+    Icon(
+        painter = painterResource(glyph.appGlyph().res),
+        contentDescription = null,
+        tint = tint,
+        modifier = modifier.size(size),
+    )
 }

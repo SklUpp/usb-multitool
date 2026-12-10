@@ -656,6 +656,7 @@
     <string name="op_read_xml_bindings">Чтение XML-привязок</string>
     <string name="op_remove_xml_bindings">Удаление XML-привязок</string>
     <string name="op_save_global_windows_controls">Сохранение глобальных параметров Windows.</string>
+    <string name="op_save_ventoy_plugins">Сохранение плагинов ventoy.json.</string>
     <string name="op_read_unattend_xml">Чтение unattend XML</string>
     <string name="op_list_ventoy_images">Список образов Ventoy</string>
     <string name="op_generate_unattend_xml">Создание unattend XML</string>
@@ -1024,9 +1025,6 @@
     <string name="ventoy_iso_sha256_missing">Дайджеста пока нет</string>
 
     <string name="files_reconnect_usb">Переподключить USB</string>
-    <string name="device_selector_title">Активный диск</string>
-    <string name="device_selector_count">Подключено: %1$d</string>
-    <string name="second_drive_attached">Подключён второй диск. Переключитесь на него после завершения текущей операции.</string>
     <string name="uas_device_unsupported">Этот диск поддерживает только UAS; приложение работает с дисками BOT mass storage.</string>
     <string name="files_sort_label">Сортировка</string>
     <string name="files_sort_name_asc">Имя А–Я</string>
@@ -1064,11 +1062,6 @@
     <string name="raw_expected_sha_label">Ожидаемый SHA-256</string>
     <string name="raw_expected_sha_hint">64 hex-символа</string>
     <string name="raw_expected_sha_invalid">Введите полный SHA-256 из 64 символов.</string>
-    <string name="theme_mode_label">Тема</string>
-    <string name="theme_mode_system">Системная</string>
-    <string name="theme_mode_dark">Тёмная</string>
-    <string name="theme_mode_light">Светлая</string>
-    <string name="theme_mode_amoled">AMOLED</string>
     <string name="smart_full_table_title">Атрибуты SMART</string>
     <string name="smart_export_title">Экспорт отчёта</string>
     <string name="smart_export_txt">Текст (.txt)</string>
@@ -1086,10 +1079,12 @@
     <string name="ventoy_mok_note">Сертификат находится на флешке Ventoy; не регистрируйте ключ с недоверенного устройства.</string>
     <string name="ventoy_plugins_title">Плагины ventoy.json</string>
     <string name="ventoy_plugins_open">Плагины</string>
-    <string name="ventoy_plugins_theme">Тема</string>
+    <string name="ventoy_plugins_theme">Файл темы (путь на этом диске)</string>
     <string name="ventoy_plugins_menu_alias">Псевдоним меню</string>
     <string name="ventoy_plugins_auto_memdisk">auto_memdisk</string>
     <string name="ventoy_plugins_injection">Внедрение</string>
-    <string name="ventoy_plugins_save">Применить черновик плагинов</string>
-    <string name="ventoy_plugins_saved">Черновик плагинов обновлён; запись выполняет движок Ventoy.</string>
+    <string name="ventoy_plugins_save">Записать в ventoy.json</string>
+    <string name="ventoy_plugins_image_hint">Путь к образу</string>
+    <string name="ventoy_plugins_label_hint">Название в меню</string>
+    <string name="ventoy_plugins_archive_hint">Путь к архиву</string>
 </resources>

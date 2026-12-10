@@ -41,14 +41,6 @@ internal fun ShellHeader(
     ejected: Boolean,
     journalOpen: Boolean,
     logButtonFocus: FocusRequester,
-    /** Attached devices offered by the optional switcher; empty keeps the single-device bar. */
-    devices: List<DeviceIdentity> = emptyList(),
-    onSelectDevice: ((DeviceIdentity) -> Unit)? = null,
-    /**
-     * Localized label for the device-switcher button. The switcher stays hidden until a caller
-     * supplies one, so an icon-only action is never left without an accessibility name.
-     */
-    deviceSwitcherLabel: String? = null,
     onOpenSettings: () -> Unit,
     onOpenLog: () -> Unit,
     onRequestEject: () -> Unit,
@@ -77,11 +69,9 @@ internal fun ShellHeader(
         }
     }
     var moreOpen by remember { mutableStateOf(false) }
-    var deviceMenuOpen by remember { mutableStateOf(false) }
     LaunchedEffect(operationLocked) {
         if (operationLocked) {
             moreOpen = false
-            deviceMenuOpen = false
         }
     }
     val logLabel = stringResource(R.string.log_screen_title)
@@ -110,35 +100,6 @@ internal fun ShellHeader(
         actions = {
             // Req 16: omit journal/menu controls while the journal layer owns the screen.
             if (!journalOpen) {
-                if (deviceSwitcherLabel != null && onSelectDevice != null && devices.size > 1) {
-                    Box {
-                        IconButton(
-                            onClick = { deviceMenuOpen = true },
-                            enabled = !operationLocked,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .semantics { contentDescription = deviceSwitcherLabel },
-                        ) {
-                            AppIcon(AppGlyph.SwapHoriz, contentDescription = null)
-                        }
-                        DropdownMenu(
-                            expanded = deviceMenuOpen,
-                            onDismissRequest = { deviceMenuOpen = false },
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            shadowElevation = 3.dp,
-                        ) {
-                            devices.forEach { candidate ->
-                                DropdownMenuItem(
-                                    text = { Text(candidate.label) },
-                                    onClick = {
-                                        deviceMenuOpen = false
-                                        onSelectDevice(candidate)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
                 IconButton(
                     onClick = onOpenLog,
                     modifier = Modifier

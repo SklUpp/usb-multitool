@@ -1,6 +1,7 @@
 package usb.ui
 
 import java.util.Locale
+import usb.device.SmartAttributeCatalog
 import usb.fs.FilesystemAccess
 import usb.fs.FilesystemId
 import usb.fs.FilesystemUsageKey
@@ -33,8 +34,6 @@ data class DeviceIdentity(
     val serialNumber: String? = null,
     /** Attach generation distinguishes same-model devices without serial. */
     val attachGeneration: Long = 0L,
-    /** Host device key (deviceId:deviceName); selection-only, never shown or persisted. */
-    val deviceKey: String? = null,
 ) {
     /**
      * Stable identity for confirmations and rescue maps.
@@ -86,14 +85,12 @@ data class DeviceIdentity(
             capacityBytes: ULong,
             serialNumber: String? = null,
             attachGeneration: Long = 0L,
-            deviceKey: String? = null,
         ): DeviceIdentity =
             DeviceIdentity(
                 label = label,
                 capacityBytes = capacityBytes,
                 serialNumber = serialNumber,
                 attachGeneration = attachGeneration,
-                deviceKey = deviceKey,
             )
 
         fun formatCapacity(bytes: ULong, locale: Locale = Locale.US): String {
@@ -335,8 +332,6 @@ enum class UiMessageKey {
     IsoHashFailed,
     /** Host was asked to reopen a volume whose close/sync is unconfirmed. */
     ReconnectUsbRequested,
-    /** A second BOT drive attached while the active drive was busy. */
-    SecondDriveAttached,
     /** Mass-storage device only exposes UAS; the BOT engine cannot open it. */
     UasDeviceUnsupported,
 }
@@ -710,14 +705,6 @@ enum class DiagnosticsExportFormat(val mimeType: String, val extension: String) 
     Csv("text/csv", "csv"),
 }
 
-/** One attached BOT mass-storage drive; [device] is the active selection. */
-data class AttachedUsbDrive(
-    val deviceKey: String,
-    val identity: DeviceIdentity,
-    /** False when only UAS (SCSI 0x62) is exposed; the app cannot open it. */
-    val botSupported: Boolean = true,
-)
-
 /** Read-only file preview target: properties always; text/hex only when the host supplies bytes. */
 data class FilePreviewTarget(
     val name: String,
@@ -752,15 +739,21 @@ data class FilePreviewTarget(
     }
 }
 
-/** Draft of extended `ventoy.json` plugin keys; persistence is a host seam (Pipe 3). */
+/** Draft of extended `ventoy.json` plugin keys; [SaveVentoyPlugins] merges it into the file. */
 data class VentoyPluginSettings(
-    val theme: String = "",
-    val menuAlias: String = "",
-    val autoMemdisk: Boolean = false,
-    val injection: String = "",
+    /** Absolute path on the Ventoy data partition for `theme.file`. */
+    val themeFile: String = "",
+    val menuAliasImage: String = "",
+    val menuAliasLabel: String = "",
+    /** Image path added to `auto_memdisk`. */
+    val autoMemdiskImage: String = "",
+    val injectionImage: String = "",
+    val injectionArchive: String = "",
 ) {
     val isEmpty: Boolean
-        get() = theme.isBlank() && menuAlias.isBlank() && !autoMemdisk && injection.isBlank()
+        get() = themeFile.isBlank() && menuAliasImage.isBlank() &&
+            menuAliasLabel.isBlank() && autoMemdiskImage.isBlank() &&
+            injectionImage.isBlank() && injectionArchive.isBlank()
 }
 
 enum class ShellTab {
@@ -776,13 +769,6 @@ enum class ShellTab {
 data class AppUiState(
     val presence: DevicePresence = DevicePresence.Absent,
     val device: DeviceIdentity? = null,
-    /**
-     * Every BOT drive currently attached, including [device]. A second drive that arrives
-     * during an operation is listed here without disturbing the active drive's operation.
-     */
-    val attachedDevices: List<AttachedUsbDrive> = emptyList(),
-    /** Non-blocking notice shown when a second drive attached while the first was busy. */
-    val secondDriveNotice: DeviceIdentity? = null,
     val tab: ShellTab = ShellTab.Files,
     val language: AppLanguage = AppLanguage.System,
     val partitions: List<PartitionTab> = emptyList(),
@@ -1583,6 +1569,19 @@ fun SmartOutcome.attributeRows(
     extra: List<SmartAttributeRow> = emptyList(),
 ): List<SmartAttributeRow> = buildList {
     addAll(extra)
+    for (attribute in attributes) {
+        val detail = SmartAttributeCatalog.detail(attribute)
+        val threshold = detail.threshold?.let { ", threshold $it" }.orEmpty()
+        add(
+            SmartAttributeRow(
+                id = detail.idHex,
+                name = detail.label,
+                value = "${detail.current} (worst ${detail.worst}$threshold) · ${detail.parsedNote}",
+                raw = detail.rawValue.toString(),
+                status = detail.healthStatus.name,
+            ),
+        )
+    }
     model?.let { add(SmartAttributeRow("model", "Model", it)) }
     serial?.let { add(SmartAttributeRow("serial", "Serial", it)) }
     firmware?.let { add(SmartAttributeRow("firmware", "Firmware", it)) }

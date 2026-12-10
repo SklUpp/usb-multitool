@@ -78,7 +78,7 @@ object PartitionVolumeSession {
         readOnly: Boolean,
     ): UsbFsVolume =
         if (id == FilesystemId.ISO) {
-            IsoVolume(partition)
+            Filesystem.openIsoOrUdf(partition)
         } else requireLinkedEngine(engineFor(id)) {
             when (id) {
                 FilesystemId.FAT, FilesystemId.EXFAT ->

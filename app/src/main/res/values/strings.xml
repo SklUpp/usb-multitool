@@ -655,6 +655,7 @@
     <string name="op_read_xml_bindings">Read XML bindings</string>
     <string name="op_remove_xml_bindings">Remove XML bindings</string>
     <string name="op_save_global_windows_controls">Save global Windows controls.</string>
+    <string name="op_save_ventoy_plugins">Save ventoy.json plugins.</string>
     <string name="op_read_unattend_xml">Read unattend XML</string>
     <string name="op_list_ventoy_images">List Ventoy images</string>
     <string name="op_generate_unattend_xml">Generate unattend XML</string>
@@ -1023,9 +1024,6 @@
     <string name="ventoy_iso_sha256_missing">No digest yet</string>
 
     <string name="files_reconnect_usb">Reconnect USB</string>
-    <string name="device_selector_title">Active drive</string>
-    <string name="device_selector_count">%1$d attached</string>
-    <string name="second_drive_attached">A second drive is attached. Switch to it after the current operation finishes.</string>
     <string name="uas_device_unsupported">This drive exposes only UAS; the app can use BOT mass-storage drives.</string>
     <string name="files_sort_label">Sort</string>
     <string name="files_sort_name_asc">Name A–Z</string>
@@ -1063,11 +1061,6 @@
     <string name="raw_expected_sha_label">Expected SHA-256</string>
     <string name="raw_expected_sha_hint">64 hex characters</string>
     <string name="raw_expected_sha_invalid">Enter a complete 64-character SHA-256.</string>
-    <string name="theme_mode_label">Theme</string>
-    <string name="theme_mode_system">System</string>
-    <string name="theme_mode_dark">Dark</string>
-    <string name="theme_mode_light">Light</string>
-    <string name="theme_mode_amoled">AMOLED</string>
     <string name="smart_full_table_title">SMART attributes</string>
     <string name="smart_export_title">Export report</string>
     <string name="smart_export_txt">Text (.txt)</string>
@@ -1085,10 +1078,12 @@
     <string name="ventoy_mok_note">The certificate lives on the Ventoy stick; never enroll a key from an untrusted device.</string>
     <string name="ventoy_plugins_title">ventoy.json plugins</string>
     <string name="ventoy_plugins_open">Plugins</string>
-    <string name="ventoy_plugins_theme">Theme</string>
+    <string name="ventoy_plugins_theme">Theme file (path on this drive)</string>
     <string name="ventoy_plugins_menu_alias">Menu alias</string>
     <string name="ventoy_plugins_auto_memdisk">auto_memdisk</string>
     <string name="ventoy_plugins_injection">Injection</string>
-    <string name="ventoy_plugins_save">Apply plugin draft</string>
-    <string name="ventoy_plugins_saved">Plugin draft updated; the Ventoy writer persists it.</string>
+    <string name="ventoy_plugins_save">Save to ventoy.json</string>
+    <string name="ventoy_plugins_image_hint">Image path</string>
+    <string name="ventoy_plugins_label_hint">Menu label</string>
+    <string name="ventoy_plugins_archive_hint">Archive path</string>
 </resources>

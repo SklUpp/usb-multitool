@@ -712,8 +712,25 @@ internal class DestructiveOperationCoordinator(
                                         overwrite = true,
                                         range = range,
                                         expectedDecodedBytes = confirmed.rawDecodedBytes,
-                                        expectedSha256 = confirmed.rawSourceSha256,
+                                        // A user-supplied reference digest wins: a provider
+                                        // that returns other bytes is refused before writing.
+                                        expectedSha256 = confirmed.rawExpectedSha256
+                                            ?: confirmed.rawSourceSha256,
                                         verifyReadback = confirmed.rawVerifyReadback,
+                                        verifyMode = when (confirmed.rawVerifyMode) {
+                                            usb.ui.RawVerifyMode.Full ->
+                                                usb.image.RawVerifyMode.Full
+                                            usb.ui.RawVerifyMode.Quick ->
+                                                usb.image.RawVerifyMode.Quick
+                                            usb.ui.RawVerifyMode.None ->
+                                                usb.image.RawVerifyMode.None
+                                            null ->
+                                                if (confirmed.rawVerifyReadback) {
+                                                    usb.image.RawVerifyMode.Full
+                                                } else {
+                                                    usb.image.RawVerifyMode.None
+                                                }
+                                        },
                                         operation = this,
                                     )
                                     if (stagedPath != null) {

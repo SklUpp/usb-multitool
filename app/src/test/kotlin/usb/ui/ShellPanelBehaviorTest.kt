@@ -2,7 +2,6 @@ package usb.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -87,14 +86,13 @@ class ShellPanelBehaviorTest {
 }
 
 class NavigationStateBehaviorTest {
-    private fun ready(deviceKey: String = "1:usb1") = AppUiState(
+    private fun ready() = AppUiState(
         presence = DevicePresence.Ready,
         device = DeviceIdentity.of(
             label = "Stick",
             capacityBytes = 8_000_000_000uL,
             serialNumber = "S1",
             attachGeneration = 1L,
-            deviceKey = deviceKey,
         ),
     )
 
@@ -146,41 +144,6 @@ class NavigationStateBehaviorTest {
         assertEquals(setOf("one.iso", "two.iso"), all.selectedFileNames)
         val cleared = UiReducer.reduce(all, UiIntent.ClearFilesSelection).state
         assertTrue(cleared.selectedFileNames.isEmpty())
-    }
-
-    @Test
-    fun secondDriveIsListedWithoutDisturbingTheActiveOperation() {
-        val active = ready()
-        val running = active.copy(
-            operation = OperationProgress(
-                state = OperationState.Running,
-                token = usb.service.OperationTokenGenerator.next(),
-                title = OperationTitle.Destructive(DestructiveAction.RAW_WRITE),
-            ),
-        )
-        val second = DeviceIdentity.of(
-            label = "Other",
-            capacityBytes = 4_000uL,
-            serialNumber = "S2",
-            attachGeneration = 2L,
-            deviceKey = "2:usb2",
-        )
-        val updated = UiReducer.reduce(
-            running,
-            UiIntent.AttachedDevicesChanged(
-                listOf(
-                    AttachedUsbDrive(active.device!!.deviceKey!!, active.device!!),
-                    AttachedUsbDrive("2:usb2", second),
-                ),
-            ),
-        ).state
-        assertEquals(second, updated.secondDriveNotice)
-        assertEquals(running.operation, updated.operation)
-        assertEquals(active.device, updated.device)
-        val switched = UiReducer.reduce(updated, UiIntent.SelectUsbDevice("2:usb2")).state
-        assertEquals(active.device, switched.device)
-        val dismissed = UiReducer.reduce(updated, UiIntent.DismissSecondDriveNotice).state
-        assertNull(dismissed.secondDriveNotice)
     }
 
     @Test

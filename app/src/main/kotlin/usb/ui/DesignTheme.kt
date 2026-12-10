@@ -28,17 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * User-selectable appearance. [System] follows the device setting, [Amoled] is the true-black
- * dark palette, and [Light]/[Dark] pin the scheme regardless of the system setting.
- */
-enum class AppThemeMode {
-    System,
-    Light,
-    Dark,
-    Amoled,
-}
-
-/**
  * Semantic colors that Material's scheme does not model: success and warning tones plus their
  * containers. Screens read these through [LocalStatusColors] so a warning is never a hardcoded
  * literal and always pairs with an accessible `on*` content color.

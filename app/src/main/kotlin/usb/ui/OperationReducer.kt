@@ -327,6 +327,7 @@ private fun OperationTitle.invalidatesVentoyStickCaches(): Boolean =
         OperationTitle.RemoveXmlBindings,
         OperationTitle.SetVentoyGlobalSetting,
         OperationTitle.SaveGlobalWindowsControls,
+        OperationTitle.SaveVentoyPlugins,
         -> true
         else -> false
     }
@@ -337,6 +338,7 @@ private fun OperationTitle.invalidatesFilesListing(): Boolean =
             OperationTitle.AutounattendXmlLink,
             OperationTitle.RemoveXmlBindings,
             OperationTitle.SaveGlobalWindowsControls,
+            OperationTitle.SaveVentoyPlugins,
             OperationTitle.GenerateUnattendXml,
             OperationTitle.WriteUnattendXml,
             OperationTitle.SetVentoyGlobalSetting,

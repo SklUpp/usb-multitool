@@ -821,22 +821,6 @@ class MainActivity : ComponentActivity() {
                 UiIntent.Status(UiMessage.Key(UiMessageKey.BackupFolderActionLost)),
             )
         }
-        // Selection of a listed drive reuses the same attach path: permission check,
-        // generation publish and probe all stay in one owner.
-        viewModel.usbDeviceSelector = { key ->
-            val picked = usbAttachController.selectDevice(key)
-            if (picked == null) {
-                false
-            } else {
-                val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
-                viewModel.onUsbDeviceAttached(
-                    picked,
-                    manager?.hasPermission(picked) == true,
-                    manager,
-                )
-                true
-            }
-        }
         requestPermissionsIfNeeded()
         setContent {
             val darkTheme = viewModel.state.darkTheme
@@ -915,7 +899,6 @@ class MainActivity : ComponentActivity() {
                     traceExportLauncher.launch("usb-multitool-trace.log")
                 },
                 onExportDiagnostics = ::exportDiagnostics,
-                onSelectUsbDevice = { key -> viewModel.selectUsbDevice(key) },
             )
         }
     }

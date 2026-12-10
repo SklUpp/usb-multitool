@@ -177,35 +177,6 @@ class UsbAttachController(
         return false
     }
 
-    /** Every attached device exposing a BOT (SCSI transparent) interface. */
-    fun listBotDevices(): List<UsbDevice> {
-        val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
-            ?: return emptyList()
-        return usbManager.deviceList.values
-            .filter { MassStorageDiscovery.findBotInterface(it) != null }
-            .sortedBy { UsbPermissionPolicy.key(it.deviceId, it.deviceName) }
-    }
-
-    /** Mass-storage devices that only advertise UAS (protocol 0x62), unopenable via BOT. */
-    fun listUasOnlyDevices(): List<UsbDevice> = listBotDevices().let { bots ->
-        val botKeys = bots.mapTo(HashSet()) { UsbPermissionPolicy.key(it.deviceId, it.deviceName) }
-        val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
-            ?: return emptyList()
-        usbManager.deviceList.values.filter { device ->
-            UsbPermissionPolicy.key(device.deviceId, device.deviceName) !in botKeys &&
-                isUasOnly(device)
-        }
-    }
-
-    /** Select [deviceKey] without dropping a grant; null when the device is gone. */
-    fun selectDevice(deviceKey: String): UsbDevice? {
-        val device = listBotDevices().firstOrNull {
-            UsbPermissionPolicy.key(it.deviceId, it.deviceName) == deviceKey
-        } ?: return null
-        selectUsbDevice(device)
-        return device
-    }
-
     /** True when no BOT interface exists but a UAS (protocol 0x62) one does. */
     fun isUasOnly(device: UsbDevice): Boolean {
         if (MassStorageDiscovery.findBotInterface(device) != null) return false

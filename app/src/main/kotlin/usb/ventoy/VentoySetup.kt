@@ -1002,6 +1002,25 @@ object VentoySetup {
         }
 
     /**
+     * Read `/ventoy/ventoy.json`, let [transform] return the full replacement document, and
+     * write it back. Callers merge plugin sections with [VentoyPlugins] so keys this app does
+     * not model (`control`, `auto_install`, `persistence`, vendor sections) survive untouched.
+     */
+    fun editConfig(
+        disk: BlockDevice,
+        transform: (String?) -> String,
+        onMutation: () -> Unit = {},
+    ): String =
+        withVolume(disk) { volume ->
+            val existingJson = readText(volume, CONFIG_PATH)
+            val updated = transform(existingJson)
+            onMutation()
+            ensureDirectory(volume, VENTOY_DIR)
+            replaceFile(volume, CONFIG_PATH, updated.toByteArray(Charsets.UTF_8))
+            updated
+        }
+
+    /**
      * Remove only the auto_install entries whose image path matches. Images, XML files,
      * unrelated entries, and every other JSON key stay untouched.
      * @return true when ventoy.json changed.

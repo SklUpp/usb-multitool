@@ -116,6 +116,26 @@ set -- \
   "$ROOT/app/src/main/kotlin/usb/ui/PartitionUiModels.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/VentoyModels.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/OperationProgressMapper.kt" \
+  "$ROOT/app/src/main/kotlin/usb/service/OperationToken.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ui/OperationFailure.kt" \
+  "$ROOT/app/src/main/kotlin/usb/operation/OperationFailureMarkers.kt" \
+  "$ROOT/app/src/main/kotlin/usb/files/FilesOperationPolicy.kt" \
+  "$ROOT/app/src/main/kotlin/usb/files/transfer/TransferContracts.kt" \
+  "$ROOT/app/src/main/kotlin/usb/fs/BlockDeviceFatCallback.kt" \
+  "$ROOT/app/src/main/kotlin/usb/device/SmartTelemetry.kt" \
+  "$ROOT/app/src/main/kotlin/usb/device/SmartAttributeCatalog.kt" \
+  "$ROOT/app/src/main/kotlin/usb/device/TransferTuning.kt" \
+  "$ROOT/app/src/main/kotlin/usb/partition/TableInitializer.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ventoy/XmlText.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ui/DevicePresencePolicy.kt" \
+  "$ROOT/app/src/main/kotlin/usb/diagnostics/DestructiveConfirmation.kt" \
+  "$ROOT/app/src/main/kotlin/usb/service/OperationSubmitter.kt" \
+  "$ROOT/scripts/host-stubs/FilesExceptions.kt" \
+  "$ROOT/scripts/host-stubs/ImageExceptions.kt" \
+  "$ROOT/scripts/host-stubs/MultitoolExceptions.kt" \
+  "$ROOT/scripts/host-stubs/RestorePathStub.kt" \
+  "$ROOT/scripts/host-stubs/VentoyAssetsStub.kt" \
+  "$ROOT/scripts/host-stubs/VentoyExceptions.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/FilesPickTransitions.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/PartitionTransitions.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/RawTransitions.kt" \
@@ -146,6 +166,8 @@ set -- \
   "$ROOT/app/src/test/kotlin/usb/ui/PartitionRepairUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/SchemeInitUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/ConfirmationTest.kt" \
+  "$ROOT/app/src/test/kotlin/usb/ui/OperationTestSupport.kt" \
+  "$ROOT/app/src/test/kotlin/usb/ui/TestIntents.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/BackupFolderUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/BackupFolderLaunchTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/RestoreInspectionTest.kt" \
@@ -192,6 +214,161 @@ do
   }
   set -- "$@" "$src"
 done
+# Host-only typecheck stubs in $OUT (never in the repo). Android/Compose surface and pure
+# helpers that live inside Compose files; exception types come from scripts/host-stubs.
+{
+  echo 'package androidx.compose.runtime'
+  echo '@Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE)'
+  echo 'annotation class Composable'
+} > "$OUT/StubComposeRuntime.kt"
+{
+  echo 'package androidx.compose.ui'
+  echo 'interface Modifier { companion object : Modifier }'
+} > "$OUT/StubComposeModifier.kt"
+{
+  echo 'package androidx.compose.ui.unit'
+  echo 'data class Dp(val value: Float)'
+  echo 'val Int.dp: Dp get() = Dp(toFloat())'
+} > "$OUT/StubComposeUnit.kt"
+{
+  echo 'package androidx.compose.ui.text.font'
+  echo 'object FontWeight { val SemiBold: Any = Any() }'
+} > "$OUT/StubComposeFontWeight.kt"
+{
+  echo 'package androidx.compose.ui.res'
+  echo 'fun stringResource(id: Int, vararg args: Any?): String = ""'
+} > "$OUT/StubComposeResources.kt"
+{
+  echo 'package androidx.compose.foundation.layout'
+  echo 'import androidx.compose.runtime.Composable'
+  echo 'import androidx.compose.ui.Modifier'
+  echo 'import androidx.compose.ui.unit.Dp'
+  echo 'object Arrangement {'
+  echo '  class Vertical'
+  echo '  fun spacedBy(space: Dp): Vertical = Vertical()'
+  echo '}'
+  echo '@Composable'
+  echo 'fun Column('
+  echo '  modifier: Modifier = Modifier,'
+  echo '  verticalArrangement: Arrangement.Vertical? = null,'
+  echo '  horizontalAlignment: Any? = null,'
+  echo '  content: @Composable () -> Unit,'
+  echo ') {}'
+  echo 'fun Modifier.fillMaxWidth(): Modifier = this'
+  echo 'fun Modifier.heightIn(min: Dp = Dp(0f), max: Dp = Dp(Float.MAX_VALUE)): Modifier = this'
+} > "$OUT/StubComposeLayout.kt"
+{
+  echo 'package androidx.compose.material3'
+  echo 'import androidx.compose.runtime.Composable'
+  echo 'import androidx.compose.ui.Modifier'
+  echo 'object MaterialTheme {'
+  echo '  object typography { val bodySmall: Any = Any(); val labelSmall: Any = Any() }'
+  echo '  object colorScheme {'
+  echo '    val error: Any = Any(); val onSurface: Any = Any(); val onSurfaceVariant: Any = Any()'
+  echo '  }'
+  echo '}'
+  echo '@Composable'
+  echo 'fun Text('
+  echo '  text: String,'
+  echo '  modifier: Modifier = Modifier,'
+  echo '  style: Any? = null,'
+  echo '  fontWeight: Any? = null,'
+  echo '  color: Any? = null,'
+  echo '  maxLines: Int = Int.MAX_VALUE,'
+  echo '  overflow: Any? = null,'
+  echo ') {}'
+  echo '@Composable'
+  echo 'fun TextButton('
+  echo '  onClick: () -> Unit,'
+  echo '  modifier: Modifier = Modifier,'
+  echo '  enabled: Boolean = true,'
+  echo '  content: @Composable () -> Unit,'
+  echo ') {}'
+  echo '@Composable'
+  echo 'fun LinearProgressIndicator(progress: () -> Float = { 0f }, modifier: Modifier = Modifier) {}'
+} > "$OUT/StubComposeMaterial3.kt"
+{
+  echo 'package androidx.annotation'
+  echo 'annotation class StringRes'
+} > "$OUT/StubAndroidXAnnotation.kt"
+{
+  echo 'package android.os'
+  echo 'class Bundle {'
+  echo '  private val values = HashMap<String, Any?>()'
+  echo '  fun getString(key: String): String? = values[key] as? String'
+  echo '  fun getLong(key: String, defaultValue: Long): Long = values[key] as? Long ?: defaultValue'
+  echo '  fun getBoolean(key: String, defaultValue: Boolean): Boolean ='
+  echo '    values[key] as? Boolean ?: defaultValue'
+  echo '  fun putString(key: String, value: String?) { values[key] = value }'
+  echo '  fun putLong(key: String, value: Long) { values[key] = value }'
+  echo '  fun putBoolean(key: String, value: Boolean) { values[key] = value }'
+  echo '}'
+} > "$OUT/StubAndroidBundle.kt"
+{
+  echo 'package usb.ui'
+  echo 'import java.util.Locale'
+  echo 'import usb.fs.FilesystemUsage'
+  echo 'import usb.fs.FilesystemSpace'
+  echo 'object LocalAppNumberLocale { val current: Locale = Locale.US }'
+  echo 'fun normalizeProviderText(text: String): String = text'
+  echo 'fun readScanSummary(outcome: ReadScanOutcome): String = ""'
+  echo 'fun smartInspectionLines(outcome: SmartOutcome): List<String> = emptyList()'
+  echo 'fun DestructiveAction.statusTitle(): String = ""'
+  echo 'fun operationStateLabel(state: OperationState): String = ""'
+  echo 'internal fun operationProgressFacts(metric: String?, speed: String?, eta: String?): String ='
+  echo '  listOfNotNull(metric, speed, eta).filter { it.isNotEmpty() }.joinToString(", ")'
+  echo 'internal fun AppUiState.filesystemSpace(partition: PartitionTab): FilesystemSpace? {'
+  echo '  val snapshot = partitionUsageSnapshot(partition) ?: return null'
+  echo '  return (snapshot.usage as? FilesystemUsage.Known)?.space'
+  echo '}'
+  echo 'internal fun partitionDisplayName(partition: PartitionTab): String ='
+  echo '  partition.name.ifBlank { partition.id } +'
+  echo '    partition.volumeLabel.orEmpty().trim().takeIf { it.isNotEmpty() }'
+  echo '      ?.let { " ($it)" }.orEmpty()'
+  echo 'internal fun FileEntry.toBatchItem(): FilesBatchItem ='
+  echo '  FilesBatchItem(name = name, isDirectory = isDirectory, sizeBytes = sizeBytes)'
+  echo 'internal fun filesBatchSelectionOrNull('
+  echo '  state: AppUiState,'
+  echo '  entries: List<FileEntry>,'
+  echo '): FilesBatchSelection? {'
+  echo '  val device = state.device ?: return null'
+  echo '  val partition = state.selectedPartitionId?.let { id ->'
+  echo '    state.filesVolumes.firstOrNull { it.id == id }'
+  echo '  } ?: return null'
+  echo '  if (entries.isEmpty()) return null'
+  echo '  return FilesBatchSelection('
+  echo '    directory = state.currentPath,'
+  echo '    items = entries.map { it.toBatchItem() },'
+  echo '    identity = device.identity,'
+  echo '    attachGeneration = device.attachGeneration,'
+  echo '    partitionId = partition.id,'
+  echo '    startLba = partition.startLba,'
+  echo '    sectorCount = partition.sectorCount,'
+  echo '  )'
+  echo '}'
+} > "$OUT/StubUsbUiHelpers.kt"
+{
+  echo 'package usb.multitool'
+  echo 'object R {'
+  echo '  object string {'
+  awk -F'"' '/<string name=/{print $2}' "$ROOT"/app/src/main/res/values/*.xml "$ROOT"/app/src/main/res/values-ru/*.xml |
+    sort -u | awk '{printf "    const val %s = %d\n", $1, NR}'
+  echo '  }'
+  echo '}'
+} > "$OUT/StubR.kt"
+set -- "$@" \
+  "$OUT/StubComposeRuntime.kt" \
+  "$OUT/StubComposeModifier.kt" \
+  "$OUT/StubComposeUnit.kt" \
+  "$OUT/StubComposeFontWeight.kt" \
+  "$OUT/StubComposeResources.kt" \
+  "$OUT/StubComposeLayout.kt" \
+  "$OUT/StubComposeMaterial3.kt" \
+  "$OUT/StubAndroidXAnnotation.kt" \
+  "$OUT/StubAndroidBundle.kt" \
+  "$OUT/StubUsbUiHelpers.kt" \
+  "$OUT/StubR.kt"
+
 kotlinc -cp "$CP" -d "$OUT" "$@"
 
 # Run from the module root so resource-parsing tests resolve app/src/main/res.

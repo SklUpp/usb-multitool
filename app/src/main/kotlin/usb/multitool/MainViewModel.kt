@@ -76,7 +76,7 @@ import usb.ui.UiMessageKey
 import usb.ui.UiReducer
 import usb.ui.AppLanguage
 import usb.ui.AppThemeMode
-import usb.ui.AttachedUsbDrive
+import usb.ui.VentoyPluginSettings
 import usb.diagnostics.AppTraceLogger
 import usb.diagnostics.RescueMap
 import usb.saf.SafBackupFolder
@@ -239,56 +239,6 @@ class MainViewModel(
     private val attachGeneration: Long get() = attachment.snapshot().generation
     internal val attachedDevice: UsbDevice? get() = attachment.snapshot().device
 
-    /** Set by the Activity: select a BOT drive by host key and start a permission/probe pass. */
-    @Volatile internal var usbDeviceSelector: ((String) -> Boolean)? = null
-
-    /** Every BOT drive known to the host, including a second stick attached mid-operation. */
-    private var attachedDrives: List<AttachedUsbDrive> = emptyList()
-
-    private fun publishAttachedDrives() {
-        onIntent(UiIntent.AttachedDevicesChanged(attachedDrives))
-    }
-
-    private fun rememberAttachedDrive(device: UsbDevice, identity: DeviceIdentity? = null) {
-        val key = deviceKey(device) ?: return
-        val entry = AttachedUsbDrive(
-            deviceKey = key,
-            identity = identity ?: UsbDeviceIdentity.of(device),
-            botSupported = true,
-        )
-        attachedDrives = (listOf(entry) + attachedDrives.filterNot { it.deviceKey == key })
-            .distinctBy { it.deviceKey }
-    }
-
-    private fun forgetAttachedDrive(deviceKey: String) {
-        val next = attachedDrives.filterNot { it.deviceKey == deviceKey }
-        if (next.size != attachedDrives.size) {
-            attachedDrives = next
-            publishAttachedDrives()
-        }
-    }
-
-    /** Switch the active drive. Never cancels the running operation on the current one. */
-    fun selectUsbDevice(deviceKey: String) {
-        if (deviceKey == state.device?.deviceKey) return
-        if (state.deviceBusy) {
-            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.WaitForOperation)))
-            return
-        }
-        val drive = attachedDrives.firstOrNull { it.deviceKey == deviceKey }
-        if (drive == null) {
-            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.DeviceDisconnected)))
-            return
-        }
-        if (!drive.botSupported) {
-            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.UasDeviceUnsupported)))
-            return
-        }
-        val selected = usbDeviceSelector?.invoke(deviceKey) == true
-        if (!selected) {
-            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.DeviceDisconnected)))
-        }
-    }
     internal fun nextOperationToken(): OperationToken = OperationTokenGenerator.next()
     // GPT/rescue/folder pick generations live on SafBackupCoordinator.
     private val ventoyUpstreamCache by lazy {
@@ -1292,6 +1242,8 @@ class MainViewModel(
 
             UiEffect.SaveWindowsControls -> saveWindowsControls()
 
+            is UiEffect.SaveVentoyPlugins -> saveVentoyPlugins(effect.plugins)
+
             is UiEffect.LoadAutounattend ->
                 loadAutounattend(effect.xmlName, effect.requestGeneration)
 
@@ -1402,14 +1354,6 @@ class MainViewModel(
             // a different device never reaches this branch.
             return
         }
-        // A second drive arriving while drive #1 runs a disk operation is additive only:
-        // its operation, confirmation and log stay untouched and it is listed for later.
-        if (isNewDevice && state.deviceBusy && attachedDevice != null) {
-            rememberAttachedDrive(device)
-            publishAttachedDrives()
-            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.SecondDriveAttached)))
-            return
-        }
         if (isNewDevice) {
             inspectionOwner.cancel(cancelUsb = true)
             usb.operation.OperationLifecyclePolicy.cancelAll(activeHandles)
@@ -1451,9 +1395,7 @@ class MainViewModel(
                 device,
                 capacityBytes = prior?.capacityBytes ?: 0uL,
                 attachGeneration = gen,
-            ).copy(deviceKey = key)
-        rememberAttachedDrive(device, identity)
-        publishAttachedDrives()
+            )
         if (!hasPermission || mgr == null) {
             onIntent(
                 UiIntent.DeviceChanged(
@@ -1860,7 +1802,6 @@ class MainViewModel(
     fun onUsbDeviceDetached(device: UsbDevice? = null) {
         val live = attachment.snapshot()
         if (device == null && live.device == null) return
-        device?.let { forgetAttachedDrive(deviceKey(it) ?: return@let) }
         if (device != null && device.deviceId != live.device?.deviceId) return
         val detachedKey = deviceKey(device ?: live.device)
         val detachedGeneration = attachment.publish(null, bumpGeneration = true)
@@ -3126,6 +3067,113 @@ class MainViewModel(
                     ),
                 )
                 if (state.operation?.token == token && message != null) onIntent(UiIntent.Status(UiMessage.Raw(message)))
+            } finally {
+                activeHandles.remove(handle)
+            }
+        }
+    }
+
+    private fun saveVentoyPlugins(plugins: VentoyPluginSettings) {
+        if (plugins.isEmpty) {
+            onIntent(UiIntent.Status(UiMessage.Raw("No ventoy.json plugin field to save")))
+            return
+        }
+        val opTitle = OperationTitle.SaveVentoyPlugins
+        val op = object : DiskOperation(name = opTitle.logLabel) {
+            @Volatile var result: String? = null
+
+            override suspend fun run() {
+                val raw = openRawDisk() ?: throw DiskException.Disconnected()
+                val disk = raw.disk
+                try {
+                    usb.ventoy.VentoySetup.editConfig(
+                        disk = disk,
+                        transform = { existing ->
+                            val document = usb.ventoy.VentoyPlugins.parse(existing)
+                            var json = existing
+                            if (plugins.themeFile.isNotBlank()) {
+                                json = usb.ventoy.VentoyPlugins.applyTheme(
+                                    json,
+                                    usb.ventoy.VentoyPlugins.Theme(file = plugins.themeFile),
+                                )
+                            }
+                            if (plugins.menuAliasImage.isNotBlank() &&
+                                plugins.menuAliasLabel.isNotBlank()
+                            ) {
+                                val aliases = document.menuAlias.filterNot {
+                                    it.imagePath.equals(plugins.menuAliasImage, ignoreCase = true)
+                                } + usb.ventoy.VentoyPlugins.MenuAlias(
+                                    imagePath = plugins.menuAliasImage,
+                                    alias = plugins.menuAliasLabel,
+                                )
+                                json = usb.ventoy.VentoyPlugins.applyMenuAlias(json, aliases)
+                            }
+                            if (plugins.autoMemdiskImage.isNotBlank()) {
+                                val images = document.autoMemdisk.filterNot {
+                                    it.equals(plugins.autoMemdiskImage, ignoreCase = true)
+                                } + plugins.autoMemdiskImage
+                                json = usb.ventoy.VentoyPlugins.applyAutoMemdisk(json, images)
+                            }
+                            if (plugins.injectionImage.isNotBlank() &&
+                                plugins.injectionArchive.isNotBlank()
+                            ) {
+                                val entries = document.injection.filterNot {
+                                    it.imagePath.equals(
+                                        plugins.injectionImage,
+                                        ignoreCase = true,
+                                    ) && it.archivePath.equals(
+                                        plugins.injectionArchive,
+                                        ignoreCase = true,
+                                    )
+                                } + usb.ventoy.VentoyPlugins.Injection(
+                                    imagePath = plugins.injectionImage,
+                                    archivePath = plugins.injectionArchive,
+                                )
+                                json = usb.ventoy.VentoyPlugins.applyInjection(json, entries)
+                            }
+                            json
+                        },
+                        onMutation = { mutationAttempted = true },
+                    )
+                    if (mutationAttempted) commitReached = true
+                    result = "ventoy.json plugin fields saved"
+                } finally {
+                    disk.close()
+                }
+            }
+        }
+        val token = nextOperationToken()
+        val handle = DiskController.get().submit(op, token)
+        activeHandles.add(handle)
+        onIntent(
+            UiIntent.OperationBegan(
+                OperationProgress(
+                    state = OperationState.Queued,
+                    title = opTitle,
+                    token = token,
+                    cancelable = false,
+                ),
+            ),
+        )
+        publishOperationStarted(handle, opTitle, token, cancelable = false)
+        scope.launch {
+            try {
+                val outcome = handle.await()
+                val result = outcome.toOperationResult(op.failureCause)
+                val message = result.toMessage()
+                onIntent(
+                    UiIntent.OperationUpdated(
+                        result.toProgress(
+                            token = token,
+                            title = opTitle,
+                            cancelable = false,
+                            resultMessage = op.result,
+                        ),
+                    ),
+                )
+                if (state.operation?.token == token && message != null) {
+                    onIntent(UiIntent.Status(UiMessage.Raw(message)))
+                }
             } finally {
                 activeHandles.remove(handle)
             }

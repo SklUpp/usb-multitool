@@ -2,7 +2,6 @@ package usb.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,8 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
@@ -32,7 +29,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -71,119 +67,6 @@ internal fun MutableList<AppRoute>.openRoute(route: AppRoute) {
 /** Pop one route; the root [AppRoute.MainTabs] is never removed. */
 internal fun MutableList<AppRoute>.popRoute() {
     if (size > 1) removeAt(lastIndex)
-}
-
-/**
- * Multi-drive chip: only rendered when more than one BOT drive (or a queued second drive)
- * exists. Selection is refused while an operation owns the active drive.
- */
-@Composable
-internal fun DeviceSwitcher(
-    state: AppUiState,
-    onSelectUsbDevice: (String) -> Unit,
-    onDismissNotice: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val drives = state.attachedDevices
-    val notice = state.secondDriveNotice
-    if (drives.size <= 1 && notice == null) return
-    var expanded by remember { mutableStateOf(false) }
-    val activeKey = state.device?.deviceKey ?: state.device?.identity
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            FilledTonalButton(
-                onClick = { expanded = true },
-                enabled = !state.deviceBusy,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = stringResource(R.string.device_selector_title) + ": " +
-                        (state.device?.label ?: "—") + " · " +
-                        stringResource(R.string.device_selector_count, drives.size),
-                    maxLines = 1,
-                )
-            }
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                drives.forEach { drive ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                drive.identity.displayName(LocalAppNumberLocale.current),
-                                maxLines = 1,
-                            )
-                        },
-                        enabled = drive.deviceKey != activeKey && drive.botSupported,
-                        onClick = {
-                            expanded = false
-                            onSelectUsbDevice(drive.deviceKey)
-                        },
-                    )
-                }
-            }
-        }
-        notice?.let {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.second_drive_attached),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onDismissNotice) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        }
-    }
-}
-
-/** Theme mode chooser rendered inside the Settings route. */
-@Composable
-internal fun ThemeModeChooser(
-    state: AppUiState,
-    onIntent: (UiIntent) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val modes = listOf(
-        AppThemeMode.System to R.string.theme_mode_system,
-        AppThemeMode.Dark to R.string.theme_mode_dark,
-        AppThemeMode.Light to R.string.theme_mode_light,
-        AppThemeMode.Amoled to R.string.theme_mode_amoled,
-    )
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.theme_mode_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.semantics { heading() },
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            modes.forEach { (mode, label) ->
-                FilledTonalButton(
-                    onClick = { onIntent(UiIntent.SetThemeMode(mode)) },
-                    enabled = state.themeMode != mode,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(label), maxLines = 1)
-                }
-            }
-        }
-    }
 }
 
 /** Shared secondary-route top bar: title, back, no status-bar inset (shell already pads). */
@@ -390,8 +273,8 @@ internal fun VentoyMokGuideRoute(
 }
 
 /**
- * Extended ventoy.json plugin draft. Editing is local state; Apply hands the draft to the
- * reducer. Persistence is a host seam (Pipe 3 Ventoy writer) and never implicit here.
+ * Extended ventoy.json plugin editor. Save emits [UiEffect.SaveVentoyPlugins]; the host merges
+ * the filled sections into `/ventoy/ventoy.json` and leaves every other key untouched.
  */
 @Composable
 internal fun VentoyPluginsRoute(
@@ -400,11 +283,12 @@ internal fun VentoyPluginsRoute(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var theme by rememberSaveable { mutableStateOf(state.ventoyPlugins.theme) }
-    var menuAlias by rememberSaveable { mutableStateOf(state.ventoyPlugins.menuAlias) }
-    var autoMemdisk by rememberSaveable { mutableStateOf(state.ventoyPlugins.autoMemdisk) }
-    var injection by rememberSaveable { mutableStateOf(state.ventoyPlugins.injection) }
-    var saved by rememberSaveable { mutableStateOf(false) }
+    var themeFile by rememberSaveable { mutableStateOf(state.ventoyPlugins.themeFile) }
+    var menuAliasImage by rememberSaveable { mutableStateOf(state.ventoyPlugins.menuAliasImage) }
+    var menuAliasLabel by rememberSaveable { mutableStateOf(state.ventoyPlugins.menuAliasLabel) }
+    var autoMemdiskImage by rememberSaveable { mutableStateOf(state.ventoyPlugins.autoMemdiskImage) }
+    var injectionImage by rememberSaveable { mutableStateOf(state.ventoyPlugins.injectionImage) }
+    var injectionArchive by rememberSaveable { mutableStateOf(state.ventoyPlugins.injectionArchive) }
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -422,68 +306,71 @@ internal fun VentoyPluginsRoute(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedTextField(
-                    value = theme,
-                    onValueChange = { theme = it; saved = false },
+                    value = themeFile,
+                    onValueChange = { themeFile = it },
                     label = { Text(stringResource(R.string.ventoy_plugins_theme)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = menuAlias,
-                    onValueChange = { menuAlias = it; saved = false },
+                    value = menuAliasImage,
+                    onValueChange = { menuAliasImage = it },
                     label = { Text(stringResource(R.string.ventoy_plugins_menu_alias)) },
+                    placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.ventoy_plugins_auto_memdisk),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(
-                        checked = autoMemdisk,
-                        onCheckedChange = { autoMemdisk = it; saved = false },
-                        role = Role.Switch,
-                    )
-                }
                 OutlinedTextField(
-                    value = injection,
-                    onValueChange = { injection = it; saved = false },
+                    value = menuAliasLabel,
+                    onValueChange = { menuAliasLabel = it },
+                    label = { Text(stringResource(R.string.ventoy_plugins_menu_alias)) },
+                    placeholder = { Text(stringResource(R.string.ventoy_plugins_label_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = autoMemdiskImage,
+                    onValueChange = { autoMemdiskImage = it },
+                    label = { Text(stringResource(R.string.ventoy_plugins_auto_memdisk)) },
+                    placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = injectionImage,
+                    onValueChange = { injectionImage = it },
                     label = { Text(stringResource(R.string.ventoy_plugins_injection)) },
-                    singleLine = false,
-                    minLines = 3,
+                    placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = injectionArchive,
+                    onValueChange = { injectionArchive = it },
+                    label = { Text(stringResource(R.string.ventoy_plugins_injection)) },
+                    placeholder = { Text(stringResource(R.string.ventoy_plugins_archive_hint)) },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 FilledTonalButton(
                     onClick = {
                         onIntent(
-                            UiIntent.SetVentoyPlugins(
+                            UiIntent.SaveVentoyPlugins(
                                 VentoyPluginSettings(
-                                    theme = theme.trim(),
-                                    menuAlias = menuAlias.trim(),
-                                    autoMemdisk = autoMemdisk,
-                                    injection = injection.trim(),
+                                    themeFile = themeFile.trim(),
+                                    menuAliasImage = menuAliasImage.trim(),
+                                    menuAliasLabel = menuAliasLabel.trim(),
+                                    autoMemdiskImage = autoMemdiskImage.trim(),
+                                    injectionImage = injectionImage.trim(),
+                                    injectionArchive = injectionArchive.trim(),
                                 ),
                             ),
                         )
-                        saved = true
                     },
-                    enabled = state.actionsEnabled,
+                    enabled = state.actionsEnabled && !state.ventoyPlugins.isEmpty,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.ventoy_plugins_save))
-                }
-                if (saved) {
-                    Text(
-                        text = stringResource(R.string.ventoy_plugins_saved),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
                 }
             }
         }
