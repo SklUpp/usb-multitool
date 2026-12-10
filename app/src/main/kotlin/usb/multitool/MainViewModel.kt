@@ -3090,7 +3090,7 @@ class MainViewModel(
                         disk = disk,
                         transform = { existing ->
                             val document = usb.ventoy.VentoyPlugins.parse(existing)
-                            var json = existing
+                            var json: String = existing ?: "{}"
                             if (plugins.themeFile.isNotBlank()) {
                                 json = usb.ventoy.VentoyPlugins.applyTheme(
                                     json,

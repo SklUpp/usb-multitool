@@ -125,7 +125,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.navigation3.runtime.entry
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import androidx.activity.compose.BackHandler
@@ -872,6 +871,7 @@ fun AppShell(
     }
 }
 
+}
 /**
  * Installed `versionName`, read from [android.content.pm.PackageManager] instead of
  * `BuildConfig`: a sideloaded or repackaged APK then reports the version actually on the
