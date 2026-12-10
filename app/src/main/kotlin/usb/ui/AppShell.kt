@@ -585,8 +585,8 @@ fun AppShell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
-        ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
+        ) { contentPadding ->
+        Box(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
             val covered = currentRoute.overlaysShell() || pickOpen
             val shellModifier =
                 if (covered) {
