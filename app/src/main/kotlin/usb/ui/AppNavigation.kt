@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import usb.multitool.R
+import usb.ventoy.VentoySettingsSource
 
 /**
  * Navigation 3 destination keys. [MainTabs] is the work shell; every other key is a real
@@ -315,6 +316,9 @@ internal fun VentoyPluginsRoute(
     var autoMemdiskImage by rememberSaveable { mutableStateOf(state.ventoyPlugins.autoMemdiskImage) }
     var injectionImage by rememberSaveable { mutableStateOf(state.ventoyPlugins.injectionImage) }
     var injectionArchive by rememberSaveable { mutableStateOf(state.ventoyPlugins.injectionArchive) }
+    // The host always edits the default /ventoy/ventoy.json; a custom global settings
+    // source must not look as if these fields belong to it.
+    val editsDefaultFile = state.ventoySettingsSource == VentoySettingsSource.Default
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -336,6 +340,13 @@ internal fun VentoyPluginsRoute(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (!editsDefaultFile) {
+                    Text(
+                        text = stringResource(R.string.vd_plugins_source_guard),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 OutlinedTextField(
                     value = themeFile,
                     onValueChange = { themeFile = it },
@@ -415,7 +426,7 @@ internal fun VentoyPluginsRoute(
                 }
                 FilledTonalButton(
                     onClick = { onIntent(UiIntent.SaveVentoyPlugins(draft)) },
-                    enabled = state.actionsEnabled && !draft.isEmpty &&
+                    enabled = state.actionsEnabled && editsDefaultFile && !draft.isEmpty &&
                         !menuAliasHalfFilled && !injectionHalfFilled,
                     modifier = Modifier.fillMaxWidth(),
                 ) {

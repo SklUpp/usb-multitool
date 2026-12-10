@@ -43,4 +43,5 @@
     <string name="vd_diag_export">Экспорт отчёта диагностики…</string>
     <string name="vd_diag_export_warning_plain">Отчёт содержит модель и серийный номер накопителя; журнал устройства включается только в .txt. Делитесь отчётом только там, где это допустимо.</string>
     <string name="vd_diag_export_confirm_format">Экспорт %1$s</string>
+    <string name="vd_plugins_source_guard">В глобальных настройках выбран другой файл, поэтому правка плагинов недоступна: этот экран пишет только /ventoy/ventoy.json по умолчанию.</string>
 </resources>

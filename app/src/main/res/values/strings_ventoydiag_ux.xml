@@ -43,4 +43,5 @@
     <string name="vd_diag_export">Export diagnostics report…</string>
     <string name="vd_diag_export_warning_plain">The report contains the drive model and its serial number; the on-device log is included only in .txt. Share it only where that is acceptable.</string>
     <string name="vd_diag_export_confirm_format">Export %1$s</string>
+    <string name="vd_plugins_source_guard">Global settings use a custom file, so plugin edits are disabled: this screen only writes the default /ventoy/ventoy.json.</string>
 </resources>
