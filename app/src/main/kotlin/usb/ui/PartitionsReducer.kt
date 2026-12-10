@@ -172,6 +172,9 @@ internal object PartitionsReducer {
             val needsDigest = normalizeSha256(normalized.orEmpty()) != null &&
                 stagedPath != null &&
                 next.rawDecodedSha256 == null &&
+                !next.rawSizeMeasuring &&
+                !next.rawMeasurementPending &&
+                !next.rawMeasurementWaitingForPrevious &&
                 next.pendingConfirmation == null &&
                 !next.isRunning &&
                 next.operation?.state != OperationState.Queued

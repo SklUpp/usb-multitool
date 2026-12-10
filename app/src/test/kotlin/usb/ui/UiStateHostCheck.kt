@@ -722,6 +722,13 @@ object UiStateHostCheck {
                 UiIntent.RawSourceMeasured(measure.generation, measure.source, 1024L, digest),
             )
             require(measured.state.rawDecodedSha256 == digest)
+
+            // A running pass already publishes the digest; typing it must not restart it.
+            val measuring = staged.copy(rawSizeMeasuring = true)
+            val alreadyMeasuring = UiReducer.reduce(measuring, UiIntent.SetRawExpectedSha256(digest))
+            require(alreadyMeasuring.effects.isEmpty())
+            require(alreadyMeasuring.state.rawSizeGeneration == 3L)
+            require(alreadyMeasuring.state.rawExpectedSha256 == digest)
         }
 
         // Files screen truthfulness: only guaranteed EFI protection is RO; no state claims a

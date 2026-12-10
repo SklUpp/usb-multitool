@@ -28,7 +28,12 @@ internal object RawTransitions {
                 val sourceBytes = state.rawWriteDecodedBytes()
                 val measuredSha = state.rawDecodedSha256
                 val expectedSha = state.rawExpectedSha256
-                if (expectedSha != null && measuredSha == null) {
+                if (expectedSha != null &&
+                    measuredSha == null &&
+                    state.stagedRawImagePath != null
+                ) {
+                    // Snapshot sources are verified from the staged digest; the writer's own
+                    // pass covers live sources, so only a staged source needs this wait.
                     return ReduceResult(
                         state.withStatus(UiMessage.Key(UiMessageKey.RawShaPending)),
                     )
