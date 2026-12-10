@@ -1,16 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols Rounded (Apache License 2.0, google/material-design-icons).
+     Source: google/material-symbols-rounded "phone_android" 24px, converted to Android VectorDrawable.
+     Fill follows the content tint; geometry uses the 960-unit symbol grid. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:pathData="M3 6 h3.5 a1.5 1.5 0 0 1 1.5 1.5 v9 a1.5 1.5 0 0 1 -1.5 1.5 h-3.5 a1.5 1.5 0 0 1 -1.5 -1.5 v-9 a1.5 1.5 0 0 1 1.5 -1.5 z M13 4 h5.5 l3 3 v12 a1 1 0 0 1 -1 1 H13 a1 1 0 0 1 -1 -1 V5 a1 1 0 0 1 1 -1 z"
-        android:fillColor="#29000000"
-        android:fillType="evenOdd" />
-    <path
-        android:pathData="M3 6 h3.5 a1.5 1.5 0 0 1 1.5 1.5 v9 a1.5 1.5 0 0 1 -1.5 1.5 h-3.5 a1.5 1.5 0 0 1 -1.5 -1.5 v-9 a1.5 1.5 0 0 1 1.5 -1.5 z M4.1 15.5 h1.6 M13 4 h5.5 l3 3 v12 a1 1 0 0 1 -1 1 H13 a1 1 0 0 1 -1 -1 V5 a1 1 0 0 1 1 -1 z M18.5 4 v3 h3 M14.5 11.5 h4.5 M14.5 14.5 h4.5"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="1.5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <group android:translateY="960">
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M280-40q-33 0-56.5-23.5T200-120v-720q0-33 23.5-56.5T280-920h400q33 0 56.5 23.5T760-840v124q18 7 29 22t11 34v80q0 19-11 34t-29 22v404q0 33-23.5 56.5T680-40H280Zm0-80h400v-720H280v720Zm0 0v-720 720Zm228.5-51.5Q520-183 520-200t-11.5-28.5Q497-240 480-240t-28.5 11.5Q440-217 440-200t11.5 28.5Q463-160 480-160t28.5-11.5Z" />
+    </group>
 </vector>
