@@ -95,33 +95,6 @@ internal fun rememberReducedMotion(context: Context): Boolean {
  * stick disappears: the reducer still owns exit/cancel, and hiding it would strand the
  * session behind a disabled header with no visible close control.
  */
-internal fun shellTabContentVisible(
-    tab: ShellTab,
-    presence: DevicePresence,
-    pickOpen: Boolean,
-): Boolean =
-    when {
-        tab == ShellTab.Files && pickOpen -> true
-        tab == ShellTab.Files || tab == ShellTab.Partitions -> usbContentAvailable(presence)
-        else -> true
-    }
-
-internal fun shellTabSwitchBlocked(
-    tab: ShellTab,
-    selected: ShellTab,
-    operationLocked: Boolean,
-    readOnlyReturn: ShellTab?,
-): Boolean =
-    tab != selected && tab != ShellTab.Diagnostics &&
-        !((selected == ShellTab.Settings || selected == ShellTab.Diagnostics) &&
-            tab == readOnlyReturn) && operationLocked
-
-@Immutable
-internal data class ShellTabEntry(val tab: ShellTab, val enabled: Boolean)
-
-@Immutable
-internal data class ShellTabsModel(val entries: List<ShellTabEntry>)
-
 @Composable
 internal fun ShellTabs(
     state: AppUiState,
