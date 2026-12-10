@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import usb.device.BlockDevice
 import usb.device.TransferPlan
+import usb.device.TransferTuning
 import usb.device.capacityBytes
 import usb.diagnostics.DestructiveConfirmation
 import usb.partition.RawRangePlan
@@ -32,6 +33,14 @@ class ImageVerifyException(
     message: String,
     cause: Throwable? = null,
 ) : Exception(message, cause)
+
+/**
+ * How much of the written range the readback pass re-reads and compares.
+ * [Full] is byte-for-byte; [Quick] samples the first 16 MiB and the last 4 MiB
+ * so a multi-gigabyte image finishes its check in bounded time; [None] skips
+ * readback and reports [ReadbackVerdict.Skipped].
+ */
+enum class RawVerifyMode { Full, Quick, None }
 
 private class ReadbackOutcome(
     val verdict: ReadbackVerdict,
@@ -88,7 +97,8 @@ object RawWriter {
     }
 
     /**
-     * Stream [source] into [range] on [disk] in [TransferPlan.MAX_CHUNK]-sized blocks.
+     * Stream [source] into [range] on [disk] in sector-aligned chunks sized from
+     * [TransferTuning.scsiChunkBytes].
      * The range is absolute; every write and the readback use `range.startLba + offset`.
      * Size/bounds rejection happens before any sector write. An uncompressed source uses
      * its declared decoded length; a compressed or unknown stream is decoded once to count
@@ -123,6 +133,11 @@ object RawWriter {
         expectedSha256: String? = null,
         /** Run the source+disk readback pass. Disabled only by an explicit user choice. */
         verifyReadback: Boolean = true,
+        /**
+         * Readback coverage. Defaults to [RawVerifyMode.Full] unless [verifyReadback]
+         * is false, which maps to [RawVerifyMode.None]. An explicit mode wins.
+         */
+        verifyMode: RawVerifyMode = if (verifyReadback) RawVerifyMode.Full else RawVerifyMode.None,
         operation: DiskOperation = DiskOperation("raw-write"),
     ): RawWriteResult = withCloseAdmission { admission ->
         confirmation.requireMatch(identity, disk.capacityBytes)
@@ -132,9 +147,9 @@ object RawWriter {
         RawRangePlan.requireWritable(range, disk.sectorCount, sectorSize)
         val capacity = range.byteLength(sectorSize)
 
-        val chunkBytes = TransferPlan.MAX_CHUNK
+        val chunkBytes = rawChunkBytes(sectorSize)
         require(chunkBytes % sectorSize == 0) {
-            "TransferPlan.MAX_CHUNK must be a multiple of sectorSize"
+            "raw write chunk $chunkBytes must be a multiple of sectorSize $sectorSize"
         }
 
         // Opening resolves magic. An uncompressed image may use its declared length; a
@@ -222,7 +237,7 @@ object RawWriter {
                 chunkBytes = chunkBytes,
                 known = known,
                 digest = writeDigest,
-                verifyReadback = verifyReadback,
+                verifyMode = verifyMode,
                 operation = operation,
                 admission = admission,
             )
@@ -310,7 +325,7 @@ object RawWriter {
         chunkBytes: Int,
         known: Long?,
         digest: java.security.MessageDigest? = null,
-        verifyReadback: Boolean,
+        verifyMode: RawVerifyMode,
         operation: DiskOperation,
         admission: WriteAdmission,
     ): RawWriteResult {
@@ -497,7 +512,7 @@ object RawWriter {
                 }
             }
 
-            if (!verifyReadback) {
+            if (verifyMode == RawVerifyMode.None) {
                 val failure = stop
                 if (failure != null) {
                     operation.state = OperationState.Partial
@@ -538,6 +553,7 @@ object RawWriter {
                         operation = operation,
                         requireSourceExhausted = stop == null,
                         checkActive = stop == null,
+                        mode = verifyMode,
                     )
                 } catch (e: ImageCancelledException) {
                     ReadbackOutcome(
@@ -643,10 +659,25 @@ object RawWriter {
     }
 
     /**
-     * Re-open [source] and compare against the disk for every decoded byte, starting at
-     * absolute [startLba]. The zero pad of a final partial sector is compared too.
-     * Cancellation aborts between chunks. Mismatches are counted, not thrown, so the
-     * caller can report how many sectors differ.
+     * Chunk size for the write and readback passes: [TransferTuning.scsiChunkBytes]
+     * rounded down to a whole sector, so each writer chunk maps to complete SCSI
+     * commands. A tuning value that cannot hold one sector falls back to
+     * [TransferPlan.MAX_CHUNK].
+     */
+    private fun rawChunkBytes(sectorSize: Int): Int {
+        val tuned = TransferTuning.scsiChunkBytes
+        val aligned = tuned - tuned % sectorSize
+        return if (aligned >= sectorSize) aligned else TransferPlan.MAX_CHUNK
+    }
+
+    /**
+     * Re-open [source] and compare against the disk starting at absolute [startLba].
+     * [RawVerifyMode.Full] compares every decoded byte; [RawVerifyMode.Quick] compares
+     * only the first [QUICK_HEAD_BYTES] and the last [QUICK_TAIL_BYTES] (sector aligned)
+     * while still decoding the source once — skipped source chunks are validated for
+     * length and discarded, never re-opened in a second pass. The zero pad of a final
+     * partial sector is compared too. Cancellation aborts between chunks. Mismatches are
+     * counted, not thrown, so the caller can report how many compared sectors differ.
      */
     private fun verify(
         source: ImageSource,
@@ -657,13 +688,26 @@ object RawWriter {
         operation: DiskOperation,
         requireSourceExhausted: Boolean,
         checkActive: Boolean,
+        mode: RawVerifyMode = RawVerifyMode.Full,
     ): ReadbackOutcome {
         if (totalDecoded <= 0L) {
             return ReadbackOutcome(ReadbackVerdict.Verified)
         }
-        val chunkBytes = TransferPlan.MAX_CHUNK
+        val chunkBytes = rawChunkBytes(sectorSize)
         val expectedDiskBytes =
             ((totalDecoded - 1) / sectorSize + 1) * sectorSize.toLong()
+        val quickHeadBytes =
+            if (mode == RawVerifyMode.Quick) {
+                minOf(QUICK_HEAD_BYTES, expectedDiskBytes)
+            } else {
+                expectedDiskBytes
+            }
+        val quickTailStart =
+            if (mode == RawVerifyMode.Quick && expectedDiskBytes > quickHeadBytes) {
+                maxOf(quickHeadBytes, expectedDiskBytes - QUICK_TAIL_BYTES)
+            } else {
+                expectedDiskBytes
+            }
         val srcChunk = ByteArray(chunkBytes)
         val diskChunk = ByteArray(chunkBytes)
         var mismatched = 0UL
@@ -746,25 +790,30 @@ object RawWriter {
                         srcChunk.fill(0, 0, want)
                         source = srcChunk
                     }
-                    val lba = startLba + (offset / sectorSize).toULong()
-                    disk.read(lba, ByteBuffer.wrap(diskChunk, 0, want))
-                    var inChunk = 0
-                    while (inChunk < want) {
-                        val sectorLen = minOf(sectorSize, want - inChunk)
-                        var differs = false
-                        for (i in 0 until sectorLen) {
-                            if (source[inChunk + i] != diskChunk[inChunk + i]) {
-                                differs = true
-                                break
+                    // Quick mode samples head and tail; the source chunk is still
+                    // decoded and length-checked above, then discarded here.
+                    val compare = offset < quickHeadBytes || offset >= quickTailStart
+                    if (compare) {
+                        val lba = startLba + (offset / sectorSize).toULong()
+                        disk.read(lba, ByteBuffer.wrap(diskChunk, 0, want))
+                        var inChunk = 0
+                        while (inChunk < want) {
+                            val sectorLen = minOf(sectorSize, want - inChunk)
+                            var differs = false
+                            for (i in 0 until sectorLen) {
+                                if (source[inChunk + i] != diskChunk[inChunk + i]) {
+                                    differs = true
+                                    break
+                                }
                             }
-                        }
-                        if (differs) {
-                            mismatched++
-                            if (firstMismatchLba == null) {
-                                firstMismatchLba = lba + (inChunk / sectorSize).toULong()
+                            if (differs) {
+                                mismatched++
+                                if (firstMismatchLba == null) {
+                                    firstMismatchLba = lba + (inChunk / sectorSize).toULong()
+                                }
                             }
+                            inChunk += sectorLen
                         }
-                        inChunk += sectorLen
                     }
                     offset += want
                     operation.report(offset)
@@ -1139,6 +1188,10 @@ private const val WRITER_ZERO_READ_LIMIT = 3
 private const val SOURCE_QUEUE_DEPTH = 3
 private const val SOURCE_POLL_MILLIS = 50L
 private const val SOURCE_CLOSE_WAIT_MS = 2_000L
+
+/** Quick readback window: verify the first 16 MiB and the last 4 MiB. */
+private const val QUICK_HEAD_BYTES = 16L * 1024 * 1024
+private const val QUICK_TAIL_BYTES = 4L * 1024 * 1024
 
 private fun ByteArray.digestHex(): String {
     val digits = "0123456789abcdef"

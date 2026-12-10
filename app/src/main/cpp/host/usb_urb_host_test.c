@@ -383,6 +383,92 @@ static void test_reset_device(void)
 	assert(g_reset_calls == 1);
 }
 
+static void test_context_reuses_slot_buffers(void)
+{
+	usb_urb_context *ctx;
+	void *first;
+	int n;
+
+	reset_mock();
+	ctx = usb_urb_context_create();
+	assert(ctx != NULL);
+	g_actual_length = 4096;
+	n = usb_urb_bulk_transfer_ctx(ctx, 7, 0x81, g_buffer, 8192, 100, NULL);
+	assert(n == 4096);
+	first = g_submit_buffer;
+	assert(first != NULL);
+
+	reset_mock();
+	g_actual_length = 4096;
+	n = usb_urb_bulk_transfer_ctx(ctx, 7, 0x81, g_buffer, 8192, 100, NULL);
+	assert(n == 4096);
+	/* The same slot was recycled instead of allocating a new bounce buffer. */
+	assert(g_submit_buffer == first);
+	/* Reused slots must not leak the previous completion's status. */
+	assert(g_submit_calls == 1);
+	usb_urb_context_destroy(ctx);
+}
+
+static void test_poisoned_slot_is_not_reused_and_context_keeps_working(void)
+{
+	usb_urb_context *ctx;
+	void *poisoned;
+	void *fresh;
+	void *again;
+	int n;
+
+	ctx = usb_urb_context_create();
+	assert(ctx != NULL);
+
+	reset_mock();
+	g_poll_result = -1;
+	g_poll_errno = EIO;
+	g_reap_blocking_errno = EPERM;
+	n = usb_urb_bulk_transfer_ctx(ctx, 7, 0x81, g_buffer, 8192, 10, NULL);
+	assert(n == -EIO);
+	poisoned = g_submit_buffer;
+	assert(poisoned != NULL);
+
+	reset_mock();
+	g_actual_length = 1024;
+	n = usb_urb_bulk_transfer_ctx(ctx, 7, 0x81, g_buffer, 8192, 100, NULL);
+	assert(n == 1024);
+	fresh = g_submit_buffer;
+	/* The kernel may still own the leaked slot, so a fresh one is used. */
+	assert(fresh != poisoned);
+
+	reset_mock();
+	g_actual_length = 1024;
+	n = usb_urb_bulk_transfer_ctx(ctx, 7, 0x81, g_buffer, 8192, 100, NULL);
+	assert(n == 1024);
+	again = g_submit_buffer;
+	assert(again == fresh);
+
+	/* Destroy frees the clean slot; the poisoned one is intentionally leaked. */
+	usb_urb_context_destroy(ctx);
+}
+
+static void test_distinct_contexts_do_not_share_slots(void)
+{
+	usb_urb_context *a = usb_urb_context_create();
+	usb_urb_context *b = usb_urb_context_create();
+	void *buffer_a;
+	void *buffer_b;
+
+	assert(a != NULL && b != NULL);
+	reset_mock();
+	g_actual_length = 512;
+	assert(usb_urb_bulk_transfer_ctx(a, 7, 0x81, g_buffer, 8192, 100, NULL) == 512);
+	buffer_a = g_submit_buffer;
+	reset_mock();
+	g_actual_length = 512;
+	assert(usb_urb_bulk_transfer_ctx(b, 7, 0x81, g_buffer, 8192, 100, NULL) == 512);
+	buffer_b = g_submit_buffer;
+	assert(buffer_a != buffer_b);
+	usb_urb_context_destroy(a);
+	usb_urb_context_destroy(b);
+}
+
 int main(void)
 {
 	test_unsupported_errno();
@@ -401,6 +487,9 @@ int main(void)
 	test_zero_timeout_is_infinite();
 	test_unreapable_urb_leaks_and_returns_eio();
 	test_reset_device();
+	test_context_reuses_slot_buffers();
+	test_poisoned_slot_is_not_reused_and_context_keeps_working();
+	test_distinct_contexts_do_not_share_slots();
 	puts("usb_urb_host_test: OK");
 	return 0;
 }

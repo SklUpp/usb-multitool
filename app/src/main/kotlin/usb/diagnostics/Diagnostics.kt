@@ -5,6 +5,7 @@ import java.io.OutputStream
 import java.nio.ByteBuffer
 import usb.device.DiskException
 import usb.device.TransferPlan
+import usb.device.TransferTuning
 import usb.device.UsbDisk
 import usb.image.CountedInputStream
 import usb.image.ImageCancelledException
@@ -107,6 +108,10 @@ object Diagnostics {
      * Write-speed probe over an explicit target range that must sit entirely
      * outside partition metadata (LBA 0..[PARTITION_METADATA_SECTORS]-1).
      * Confirmation mismatch throws before any write.
+     *
+     * Writes [TransferTuning.scsiChunkBytes] (sector aligned) per call from one
+     * preallocated zero buffer, so the measured throughput is the transport's,
+     * not one 512-byte SCSI command per iteration.
      */
     fun writeBenchmark(
         disk: UsbDisk,
@@ -127,18 +132,23 @@ object Diagnostics {
         require(startLba + sectors <= disk.geometry.sectorCount) {
             "benchmark range past end of disk"
         }
-        val buf = ByteBuffer.allocate(disk.geometry.sectorSize)
+        val sectorSize = disk.geometry.sectorSize
+        val chunkSectors = (TransferTuning.scsiChunkBytes / sectorSize).coerceAtLeast(1)
+        val buf = ByteBuffer.allocate(chunkSectors * sectorSize)
         val start = System.nanoTime()
         var written = 0L
         var lba = startLba
         val end = startLba + sectors
         while (lba < end) {
             if (!operation.isActive()) break
+            val count = minOf(chunkSectors.toULong(), end - lba).toInt()
+            val bytes = count * sectorSize
             buf.clear()
+            buf.limit(bytes)
             operation.mutationAttempted = true
             disk.write(lba, buf)
-            written += disk.geometry.sectorSize.toLong()
-            lba++
+            written += bytes.toLong()
+            lba += count.toULong()
             operation.report(written)
         }
         val elapsed = (System.nanoTime() - start) / 1_000_000L

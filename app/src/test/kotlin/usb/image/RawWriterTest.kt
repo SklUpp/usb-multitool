@@ -15,6 +15,7 @@ import org.junit.Before
 import org.junit.Test
 import kotlinx.coroutines.test.runTest
 import usb.device.TransferPlan
+import usb.device.TransferTuning
 import usb.device.capacityBytes
 import usb.diagnostics.ConfirmationMismatchException
 import usb.diagnostics.DestructiveConfirmation
@@ -126,6 +127,100 @@ class RawWriterTest {
         assertEquals(ReadbackVerdict.Skipped, result.readback)
         assertEquals(1, disk.writes.size)
         assertEquals(0L, disk.readCount)
+        awaitFreshBudget()
+    }
+
+    @Test fun writeChunksFollowTunedScsiChunkSize() {
+        awaitFreshBudget()
+        try {
+            TransferTuning.apply(
+                scsiChunkKib = 16,
+                jniCapKib = TransferTuning.DEFAULT_JNI_CAP_KIB,
+                rescueCheckpointMib = TransferTuning.DEFAULT_RESCUE_CHECKPOINT_MIB,
+                sectorSize = 512,
+            )
+            val payload = ByteArray(64 * 1024) { (it * 13).toByte() }
+            val disk = RecordingDisk(sectorCount = 128UL, sectorSize = 512)
+            val result =
+                RawWriter.write(
+                    rawSource(payload),
+                    disk,
+                    identity,
+                    conf(disk),
+                    overwrite = true,
+                    range = wholeDisk(disk),
+                )
+            assertEquals(RawWriteStatus.Completed, result.state)
+            assertEquals(ReadbackVerdict.Verified, result.readback)
+            // 64 KiB written as four sector-aligned 16 KiB chunks, not one 64 KiB call.
+            assertEquals(listOf(32, 32, 32, 32), disk.writtenRanges.map { it.second })
+            assertEquals(64L * 1024L, result.writtenBytes)
+        } finally {
+            TransferTuning.apply(
+                TransferTuning.DEFAULT_SCSI_CHUNK_KIB,
+                TransferTuning.DEFAULT_JNI_CAP_KIB,
+                TransferTuning.DEFAULT_RESCUE_CHECKPOINT_MIB,
+            )
+        }
+        awaitFreshBudget()
+    }
+
+    @Test fun quickVerifySamplesHeadAndTailAndSkipsTheMiddle() {
+        awaitFreshBudget()
+        val sectorSize = 4096
+        val payload = ByteArray(24 * 1024 * 1024) { (it * 131 + 7).toByte() }
+        // Middle sector, outside the 16 MiB head and the 4 MiB tail windows.
+        val middleLba = (18 * 1024 * 1024 / sectorSize).toULong()
+        val disk =
+            object : RecordingDisk(
+                sectorCount = (payload.size / sectorSize).toULong(),
+                sectorSize = sectorSize,
+            ) {
+                override fun read(lba: ULong, destination: ByteBuffer) {
+                    val at = destination.position()
+                    super.read(lba, destination)
+                    if (lba == middleLba) {
+                        destination.put(at, (destination.get(at).toInt() xor 0x5A).toByte())
+                    }
+                }
+            }
+        val quick =
+            RawWriter.write(
+                rawSource(payload),
+                disk,
+                identity,
+                conf(disk),
+                overwrite = true,
+                range = wholeDisk(disk),
+                verifyMode = RawVerifyMode.Quick,
+            )
+        assertEquals(RawWriteStatus.Completed, quick.state)
+        assertEquals(ReadbackVerdict.Verified, quick.readback)
+        val headEnd = (16 * 1024 * 1024 / sectorSize).toULong()
+        val tailStart = (20 * 1024 * 1024 / sectorSize).toULong()
+        assertTrue(disk.reads.any { it < headEnd })
+        assertTrue(disk.reads.any { it >= tailStart })
+        assertTrue(
+            "quick readback must not reread the sampled-out middle",
+            disk.reads.none { it >= headEnd && it < tailStart },
+        )
+        awaitFreshBudget()
+
+        val full =
+            RawWriter.write(
+                rawSource(payload),
+                disk,
+                identity,
+                conf(disk),
+                overwrite = true,
+                range = wholeDisk(disk),
+                verifyMode = RawVerifyMode.Full,
+            )
+        assertEquals(RawWriteStatus.Partial, full.state)
+        assertTrue(disk.reads.any { it == middleLba })
+        val verdict = full.readback as ReadbackVerdict.Mismatch
+        assertEquals(1UL, verdict.mismatchedSectors)
+        assertEquals(middleLba, verdict.firstMismatchLba)
         awaitFreshBudget()
     }
 
