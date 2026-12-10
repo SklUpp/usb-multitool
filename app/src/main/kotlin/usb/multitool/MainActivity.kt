@@ -321,6 +321,10 @@ class MainActivity : ComponentActivity() {
                     ),
                 )
             }
+            if (live.smartResult == null) {
+                // Absence of SMART rows must not read as "healthy".
+                add(ReportFact("SMART telemetry", "not run"))
+            }
             add(ReportFact("Partition scheme", live.partitionScheme?.name ?: "unknown"))
             add(ReportFact("Ventoy store", live.ventoyStoreState.toString()))
             live.installedVentoyRelease?.let { add(ReportFact("Ventoy installed", it)) }
