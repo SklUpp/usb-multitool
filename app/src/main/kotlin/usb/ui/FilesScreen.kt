@@ -13,7 +13,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -38,11 +36,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
@@ -64,7 +59,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -78,7 +72,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.selected
@@ -86,27 +79,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import usb.formatBinaryBytesPerSecond
-import usb.formatBinarySize
-import usb.formatEtaDuration
+import usb.fs.FilesystemId
 import usb.fs.FilesystemUsage
 import usb.fs.FilesystemUsagePhase
 import usb.fs.FilesystemUsageReason
 import usb.fs.FilesystemUsageSnapshot
 import usb.multitool.R
-import usb.remainingSeconds
 import java.util.Locale
 
 /** Crossfade through: no horizontal translation, so the list can never overflow its box. */
@@ -287,12 +274,18 @@ fun FilesScreen(
     val writeAccess = selected?.let(state::partitionWriteAccess) ?: PartitionWriteAccess.Unknown
     val volumeWritable = writeAccess != PartitionWriteAccess.ReadOnly &&
         writeAccess != PartitionWriteAccess.DriverReadOnly
+    // Upload is offered only after the driver measured a read-write handle. Unknown or a
+    // read-only handle never paints an enabled copy action.
+    val writeVerified = writeAccess == PartitionWriteAccess.ReadWrite
     // An unconfirmed close/sync stays read-only until the volume is reconnected.
     val syncWarning = volumeSyncUnconfirmedWarning(state)
     val canWrite = canAct && volumeWritable && syncWarning == null
+    val canUpload = canAct && writeVerified && syncWarning == null
     val uploading = state.operation?.takeIf {
         it.title is OperationTitle.UploadBatch && !it.state.isTerminal()
     }
+    // The FAB owns the bottom 96 dp safe zone; without it the list keeps its normal gap.
+    val showUploadFab = uploading == null && canUpload
     val uploadDescription = stringResource(R.string.files_copy_from_phone)
 
     if (state.filesVolumes.isEmpty()) {
@@ -350,31 +343,12 @@ fun FilesScreen(
         return
     }
 
-    var viewportHeightPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
-    val headerMaxHeight = if (viewportHeightPx > 0) {
-        with(density) { (viewportHeightPx * 0.45f).toDp() }
-    } else {
-        // First frame only; the onSizeChanged callback replaces this immediately.
-        220.dp
-    }
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .onSizeChanged { viewportHeightPx = it.height },
-    ) {
-        // A large font or short window must not squeeze the file list out of existence.
-        // The compact partition row scrolls inside its cap; folder block keeps the rest.
+    Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = headerMaxHeight)
-                    .verticalScroll(rememberScrollState()),
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 PartitionDropdown(
                     partitions = state.filesVolumes,
                     selectedId = selected?.id,
@@ -447,23 +421,13 @@ fun FilesScreen(
                 onSelectAllFiles = { onIntent(UiIntent.SelectAllFiles) },
                 onClearSelection = { onIntent(UiIntent.ClearFilesSelection) },
                 onToggleFileSelection = { name -> onIntent(UiIntent.ToggleFileSelection(name)) },
-                isLoading = state.filesListingState == FilesListingState.Loading,
+                bottomOverlay = showUploadFab,
                 modifier = Modifier
                     .weight(1f)
                     .padding(bottom = 12.dp),
             )
         }
-        val uploadCancelToken = OperationPresentation.cancelToken(uploading, ownerTab = ShellTab.Files)
-        if (uploading != null) {
-            UploadProgressRow(
-                operation = uploading,
-                onCancel = uploadCancelToken?.let { token -> { onIntent(UiIntent.CancelOperation(token)) } },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .fillMaxWidth()
-                    .padding(16.dp),
-            )
-        } else if (canWrite) {
+        if (showUploadFab) {
             ExtendedFloatingActionButton(
                 onClick = onRequestBatchUpload,
                 modifier = Modifier
@@ -480,6 +444,7 @@ fun FilesScreen(
             entry = entry,
             canWrite = canWrite,
             canDownload = filesBatchDownloadEnabled(canAct, listOf(entry.toBatchItem())),
+            isSelected = entry.name in state.selectedFileNames,
             onDismiss = { actionEntry = null },
             onDownload = {
                 actionEntry = null
@@ -526,6 +491,10 @@ fun FilesScreen(
             onPreview = {
                 actionEntry = null
                 onIntent(UiIntent.PreviewFile(entry.name))
+            },
+            onToggleSelection = {
+                actionEntry = null
+                onIntent(UiIntent.ToggleFileSelection(entry.name))
             },
         )
     }
@@ -947,56 +916,20 @@ private fun FilesPickScreen(
             val pickError = target.error.ifEmpty { null }
             when {
                 pickListingState == FilesListingState.Failed.name -> item(key = "pick-error", contentType = "status") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = pickError?.let(::normalizeProviderText)
-                                ?: stringResource(R.string.import_folder_read_failed),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                        )
-                        // A failed pick listing otherwise has no way out but cancel/re-pick.
-                        TextButton(
-                            onClick = { onIntent(UiIntent.RefreshFiles) },
-                            enabled = canAct && !state.deviceBusy,
-                        ) {
-                            Text(stringResource(R.string.settings_retry))
-                        }
-                    }
+                    FilesListingFailure(
+                        message = pickError?.let(::normalizeProviderText)
+                            ?: stringResource(R.string.import_folder_read_failed),
+                        canRetry = canAct && !state.deviceBusy,
+                        onRetry = { onIntent(UiIntent.RefreshFiles) },
+                    )
                 }
                 pickListingState == FilesListingState.Loading.name -> item(key = "pick-loading", contentType = "status") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Text(
-                            text = stringResource(R.string.files_listing),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
+                    FilesListingSpinner()
                 }
                 pickListingState == FilesListingState.Stale.name -> item(key = "pick-not-loaded", contentType = "status") {
-                    Text(
-                        text = stringResource(R.string.import_folder_not_loaded),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    EmptyHint(
+                        stringResource(R.string.import_folder_not_loaded),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
                 pickRows.isEmpty() -> item(key = "pick-empty", contentType = "empty") {
@@ -1008,7 +941,10 @@ private fun FilesPickScreen(
                         } else {
                             R.string.files_empty_folder
                         }
-                    EmptyHint(stringResource(emptyText))
+                    EmptyHint(
+                        stringResource(emptyText),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
                 }
                     else -> items(
                         pickRows,
@@ -1141,10 +1077,10 @@ private fun FolderCard(
     onSelectAllFiles: () -> Unit = {},
     onClearSelection: () -> Unit = {},
     onToggleFileSelection: (String) -> Unit = {},
-    isLoading: Boolean,
+    /** True while the upload FAB owns the bottom safe zone; otherwise the list keeps its gap. */
+    bottomOverlay: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val loadingDescription = stringResource(R.string.files_listing)
     val listState = rememberLazyListState()
     val scrollKey = remember(
         state.selectedPartitionId,
@@ -1221,7 +1157,7 @@ private fun FolderCard(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 96.dp),
+                contentPadding = PaddingValues(bottom = if (bottomOverlay) 96.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 userScrollEnabled = true
             ) {
@@ -1245,23 +1181,9 @@ private fun FolderCard(
                                 searchOpen = true
                             }
                         },
-                        isLoading = isLoading,
+                        sortOrder = state.filesSortOrder,
+                        onSort = onSort,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                    )
-                }
-                item(key = "files-sort", contentType = "sort") {
-                    CompactChoice(
-                        options = listOf(
-                            FilesSortOrder.NameAsc to stringResource(R.string.files_sort_name_asc),
-                            FilesSortOrder.NameDesc to stringResource(R.string.files_sort_name_desc),
-                            FilesSortOrder.SizeDesc to stringResource(R.string.files_sort_size_desc),
-                            FilesSortOrder.Type to stringResource(R.string.files_sort_type),
-                        ),
-                        selected = state.filesSortOrder,
-                        onSelect = onSort,
-                        label = stringResource(R.string.files_sort_label),
-                        enabled = canAct && !locked,
-                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
                 if (state.deviceBusy) {
@@ -1281,21 +1203,14 @@ private fun FolderCard(
                         )
                     }
                     rowsState == FilesListingState.Loading.name -> item(key = "loading", contentType = "loading") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp)
-                                .semantics { contentDescription = loadingDescription },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                        }
+                        FilesListingSpinner()
                     }
                     rowsState == FilesListingState.Failed.name -> item(key = "error", contentType = "status") {
-                        EmptyHint(
-                            rowsFailure?.let { OperationPresentation.failureText(it) }
+                        FilesListingFailure(
+                            message = rowsFailure?.let { OperationPresentation.failureText(it) }
                                 ?: stringResource(R.string.import_folder_read_failed),
-                            modifier = Modifier.padding(16.dp),
+                            canRetry = canAct && !locked,
+                            onRetry = onRefresh,
                         )
                     }
                     rowsState == FilesListingState.Stale.name -> item(key = "not-loaded", contentType = "status") {
@@ -1311,17 +1226,10 @@ private fun FolderCard(
                         )
                     }
                     visibleRows.isEmpty() -> item(key = "empty", contentType = "empty") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.files_empty_folder),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
+                        EmptyHint(
+                            stringResource(R.string.files_empty_folder),
+                            modifier = Modifier.padding(16.dp),
+                        )
                     }
                     else -> items(
                         visibleRows,
@@ -1343,6 +1251,49 @@ private fun FolderCard(
     }
 }
 
+/** One spinner row: the only listing spinner in both the browser and the picker. */
+@Composable
+private fun FilesListingSpinner(modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.files_listing)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .semantics { contentDescription = label },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        Text(text = label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** One failure row with a single Retry action; shared by the browser and the picker. */
+@Composable
+private fun FilesListingFailure(
+    message: String,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        TextButton(onClick = onRetry, enabled = canRetry) {
+            Text(stringResource(R.string.settings_retry))
+        }
+    }
+}
+
 /** Path row with an expanding search slot plus the fixed Refresh/CreateFolder icons. Selection
  * Download/Rename/Delete/Clear live in the selection row above and the per-row bottom sheet. */
 @Composable
@@ -1358,12 +1309,21 @@ private fun FolderSubblock(
     filter: String,
     onFilterChange: (String) -> Unit,
     onSearchToggle: () -> Unit,
-    isLoading: Boolean,
+    sortOrder: FilesSortOrder,
+    onSort: (FilesSortOrder) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val refreshDescription = stringResource(R.string.unattend_refresh)
     val newFolderDescription = stringResource(R.string.files_create_folder)
     val searchDescription = stringResource(R.string.files_filter_hint)
+    val sortDescription = stringResource(R.string.files_sort_label)
+    var sortOpen by remember { mutableStateOf(false) }
+    val sortOptions = listOf(
+        FilesSortOrder.NameAsc to stringResource(R.string.files_sort_name_asc),
+        FilesSortOrder.NameDesc to stringResource(R.string.files_sort_name_desc),
+        FilesSortOrder.SizeDesc to stringResource(R.string.files_sort_size_desc),
+        FilesSortOrder.Type to stringResource(R.string.files_sort_type),
+    )
     val clearSearchDescription = stringResource(R.string.files_search_clear)
     val closeSearchDescription = stringResource(R.string.files_search_close)
     val pathA11y = stringResource(R.string.files_current_path, pathLabel)
@@ -1451,27 +1411,49 @@ private fun FolderSubblock(
                     enabled = true,
                     onClick = onSearchToggle,
                 )
-                if (isLoading) {
-                    IconButton(
-                        onClick = onRefresh,
-                        enabled = canAct,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .semantics { contentDescription = refreshDescription },
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    }
-                } else {
+                Box {
                     FolderActionButton(
-                        glyph = Glyph.Refresh,
-                        description = refreshDescription,
+                        glyph = Glyph.ChevronDown,
+                        description = sortDescription,
                         enabled = canAct,
-                        onClick = onRefresh,
+                        onClick = { sortOpen = true },
                     )
+                    DropdownMenu(
+                        expanded = sortOpen,
+                        onDismissRequest = { sortOpen = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        sortOptions.forEach { (order, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    sortOpen = false
+                                    onSort(order)
+                                },
+                                trailingIcon = if (order == sortOrder) {
+                                    {
+                                        GlyphIcon(
+                                            glyph = Glyph.Check,
+                                            size = 20.dp,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.semantics {
+                                    selected = order == sortOrder
+                                },
+                            )
+                        }
+                    }
                 }
+                FolderActionButton(
+                    glyph = Glyph.Refresh,
+                    description = refreshDescription,
+                    enabled = canAct,
+                    onClick = onRefresh,
+                )
                 FolderActionButton(
                     glyph = Glyph.FolderPlus,
                     description = newFolderDescription,
@@ -1581,13 +1563,29 @@ internal fun PartitionDropdown(
     var expanded by remember { mutableStateOf(false) }
     val selected = selectedId?.let { id -> partitions.firstOrNull { it.id == id } }
         ?: partitions.firstOrNull()
-    val selectable = partitions.size > 1
-    val rowEnabled = enabled && selectable
+    val placeholder = stringResource(R.string.files_select_partition)
+    val label = stringResource(R.string.files_partition_radio_group)
+    // One volume cannot be switched; a disabled dropdown would hide the access badge
+    // behind a dead 56 dp control. Show the same facts as a compact read-only row.
+    if (partitions.size <= 1) {
+        PartitionSummaryRow(
+            partition = selected,
+            access = selected?.let(writeAccessOf) ?: PartitionWriteAccess.Unknown,
+            usage = selected?.let { partition ->
+                filesystemUsageText(
+                    snapshot = usageOf(partition),
+                    phase = phaseOf(partition),
+                    totalBytes = partitionSizeBytes(partition, sectorSize),
+                )
+            },
+            modifier = modifier,
+        )
+        return
+    }
+    val rowEnabled = enabled
     LaunchedEffect(rowEnabled) {
         if (!rowEnabled) expanded = false
     }
-    val placeholder = stringResource(R.string.files_select_partition)
-    val label = stringResource(R.string.files_partition_radio_group)
     ExposedDropdownMenuBox(
         expanded = expanded && rowEnabled,
         onExpandedChange = { if (rowEnabled) expanded = !expanded },
@@ -1600,7 +1598,17 @@ internal fun PartitionDropdown(
             enabled = rowEnabled,
             label = { Text(label) },
             placeholder = { Text(placeholder) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            trailingIcon = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    selected?.let { partition ->
+                        WriteAccessBadge(writeAccessOf(partition), partition.filesystemId)
+                    }
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                }
+            },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth(),
@@ -1653,6 +1661,66 @@ internal fun PartitionDropdown(
     }
 }
 
+/**
+ * Read-only replacement for a single-volume dropdown: the partition cannot change, so the
+ * row states its real facts once and keeps the write/image badge visible.
+ */
+@Composable
+private fun PartitionSummaryRow(
+    partition: PartitionTab?,
+    access: PartitionWriteAccess,
+    usage: String?,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = partition?.let(::partitionDisplayName).orEmpty(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                partition?.let { current ->
+                    if (current.filesystemLabel.isNotEmpty()) {
+                        Badge(text = current.filesystemLabel)
+                    }
+                    if (current.displayEfi) {
+                        Badge(text = stringResource(R.string.partitions_badge_efi))
+                    }
+                    if (current.displayBootable) {
+                        Badge(text = stringResource(R.string.partitions_badge_boot))
+                    }
+                    WriteAccessBadge(access, current.filesystemId)
+                }
+            }
+            usage?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun PartitionOptionRow(
     partition: PartitionTab,
@@ -1698,7 +1766,7 @@ private fun PartitionOptionRow(
                     if (partition.displayBootable) {
                         Badge(text = stringResource(R.string.partitions_badge_boot))
                     }
-                    WriteAccessBadge(access)
+                    WriteAccessBadge(access, partition.filesystemId)
                 }
             }
             usage?.let {
@@ -1733,26 +1801,39 @@ private fun PartitionOptionRow(
 }
 
 /**
- * Compact write chip: only `RO` or `RW` on one neutral tonal container.
- * Tone from [writeAccessTone]: RW primary, RO theme-aware amber. Error stays reserved for
- * failures and destructive actions. Unknown renders no chip; the long factual description
- * remains the a11y label.
+ * Compact write chip on one neutral tonal container.
+ *
+ * `ISO/UDF` marks a read-only image format; `RO` marks app/EFI policy or a driver-mounted
+ * read-only handle; `?` means the write state is still unverified and no write action is
+ * offered. Tone from [writeAccessTone] for measured states; Unknown stays neutral. Error is
+ * reserved for failures and destructive actions. The long factual description is the a11y label.
  */
 @Composable
-internal fun WriteAccessBadge(access: PartitionWriteAccess) {
-    val label = when (access) {
-        PartitionWriteAccess.ReadOnly, PartitionWriteAccess.DriverReadOnly ->
-            stringResource(R.string.files_write_short_ro)
-        PartitionWriteAccess.ReadWrite -> stringResource(R.string.files_write_short_rw)
-        PartitionWriteAccess.Unknown -> return
+internal fun WriteAccessBadge(
+    access: PartitionWriteAccess,
+    filesystemId: FilesystemId? = null,
+) {
+    val imageReadOnly = filesystemId == FilesystemId.ISO &&
+        access != PartitionWriteAccess.ReadWrite
+    val label = when {
+        imageReadOnly -> stringResource(R.string.files_write_short_image)
+        access == PartitionWriteAccess.Unknown ->
+            stringResource(R.string.files_write_short_unknown)
+        access == PartitionWriteAccess.ReadWrite -> stringResource(R.string.files_write_short_rw)
+        else -> stringResource(R.string.files_write_short_ro)
     }
-    val description = when (access) {
-        PartitionWriteAccess.ReadOnly -> stringResource(R.string.files_write_policy_ro)
-        PartitionWriteAccess.DriverReadOnly -> stringResource(R.string.files_write_driver_ro)
-        PartitionWriteAccess.ReadWrite -> stringResource(R.string.files_write_driver_rw)
-        PartitionWriteAccess.Unknown -> return
+    val description = when {
+        imageReadOnly -> stringResource(R.string.files_write_image_ro)
+        access == PartitionWriteAccess.ReadOnly -> stringResource(R.string.files_write_policy_ro)
+        access == PartitionWriteAccess.DriverReadOnly -> stringResource(R.string.files_write_driver_ro)
+        access == PartitionWriteAccess.ReadWrite -> stringResource(R.string.files_write_driver_rw)
+        else -> stringResource(R.string.files_write_unknown)
     }
-    val content = writeAccessTone(readWrite = access == PartitionWriteAccess.ReadWrite)
+    val content = when (access) {
+        PartitionWriteAccess.ReadWrite -> writeAccessTone(readWrite = true)
+        PartitionWriteAccess.Unknown -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> writeAccessTone(readWrite = false)
+    }
     Box(modifier = Modifier.clearAndSetSemantics { contentDescription = description }) {
         Badge(
             text = label,
@@ -1782,7 +1863,13 @@ private fun FileRow(
         !entry.isDirectory -> stringResource(R.string.files_more_actions)
         else -> stringResource(R.string.files_open_folder)
     }
-    val longClickLabel = stringResource(R.string.files_more_actions)
+    val longClickLabel = if (entry.isDirectory) {
+        stringResource(R.string.files_more_actions)
+    } else if (isSelected) {
+        stringResource(R.string.files_deselect)
+    } else {
+        stringResource(R.string.files_select_file)
+    }
     val contentColor = when {
         !actionsEnabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         else -> MaterialTheme.colorScheme.onSurface
@@ -1832,23 +1919,14 @@ private fun FileRow(
             null
         },
         leadingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!entry.isDirectory) {
-                    Checkbox(
-                        checked = isSelected,
-                        onCheckedChange = { onToggleSelection() },
-                        enabled = actionsEnabled,
-                    )
-                }
-                Icon(
-                    painter = painterResource(
-                        if (entry.isDirectory) R.drawable.ic_file_folder else R.drawable.ic_file,
-                    ),
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            Icon(
+                painter = painterResource(
+                    if (entry.isDirectory) R.drawable.ic_file_folder else R.drawable.ic_file,
+                ),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(24.dp),
+            )
         },
         trailingContent = if (showActions) {
             {
@@ -1869,6 +1947,7 @@ private fun FileRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
+            .semantics { selected = isSelected }
             .combinedClickable(
                 enabled = actionsEnabled,
                 onClickLabel = clickLabel,
@@ -1877,7 +1956,7 @@ private fun FileRow(
                 onClick = {
                     if (entry.isDirectory) onNavigate() else onAction()
                 },
-                onLongClick = onAction,
+                onLongClick = if (entry.isDirectory) onAction else onToggleSelection,
             )
             .heightIn(min = 48.dp),
     )
@@ -2092,132 +2171,6 @@ internal fun filesBatchConflictPathDisplay(conflict: FilesConflict): String {
 }
 
 /**
- * Expanded copy control: the picker button grows into one 56 dp row with the current
- * SAF name, percent and live speed. The row has no pulsing border; progress and speed
- * already communicate motion without redrawing the outline every frame.
- */
-@Composable
-private fun UploadProgressRow(
-    operation: OperationProgress,
-    onCancel: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val numberLocale = LocalAppNumberLocale.current
-    val running = operation.state == OperationState.Running || operation.state == OperationState.Queued
-    val failed = operation.state == OperationState.Failed ||
-        operation.state == OperationState.Cancelled ||
-        operation.state == OperationState.Partial
-    val cancelLabel = stringResource(R.string.action_cancel)
-    val cancellingLabel = stringResource(R.string.action_cancelling)
-    val shape = RoundedCornerShape(28.dp)
-    var cancelRequested by remember(operation.token) { mutableStateOf(false) }
-    val container = when {
-        failed -> MaterialTheme.colorScheme.errorContainer
-        operation.state == OperationState.Completed -> MaterialTheme.colorScheme.secondaryContainer
-        else -> MaterialTheme.colorScheme.primaryContainer
-    }
-    val content = when {
-        failed -> MaterialTheme.colorScheme.onErrorContainer
-        operation.state == OperationState.Completed -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
-    }
-    Surface(
-        color = container,
-        contentColor = content,
-        shape = shape,
-        modifier = modifier.heightIn(min = 56.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
-                if (operation.bytesTotal > 0L) {
-                    CircularProgressIndicator(
-                        progress = { operation.fraction },
-                        modifier = Modifier.fillMaxSize(),
-                        strokeWidth = 2.5.dp,
-                        color = content,
-                        trackColor = content.copy(alpha = 0.25f),
-                    )
-                } else {
-                    CircularProgressIndicator(
-                        modifier = Modifier.fillMaxSize(),
-                        strokeWidth = 2.5.dp,
-                        color = content,
-                        trackColor = content.copy(alpha = 0.25f),
-                    )
-                }
-                if (!running) {
-                    GlyphIcon(
-                        glyph = if (failed) Glyph.Close else Glyph.Check,
-                        size = 16.dp,
-                        tint = content,
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = operation.currentFile
-                        ?: OperationPresentation.label(operation.title),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val percent = (operation.fraction * 100f).toInt().coerceIn(0, 100)
-                val speed = operation.bytesPerSecond
-                    .takeIf { running && it > 0L }
-                    ?.let { formatBinaryBytesPerSecond(it, numberLocale) }
-                val progressText = when {
-                    cancelRequested -> cancellingLabel
-                    operation.bytesTotal <= 0L ->
-                        formatBinarySize(operation.bytesDone, numberLocale)
-                    else -> listOfNotNull("$percent%", speed).joinToString(", ")
-                }
-                Text(
-                    text = progressText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
-            }
-            if (running && onCancel != null) {
-                FilledIconButton(
-                    onClick = {
-                        cancelRequested = true
-                        onCancel()
-                    },
-                    enabled = !cancelRequested,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .semantics {
-                            contentDescription = if (cancelRequested) cancellingLabel else cancelLabel
-                        },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                        disabledContainerColor =
-                            MaterialTheme.colorScheme.error.copy(alpha = 0.38f),
-                        disabledContentColor =
-                            MaterialTheme.colorScheme.onError.copy(alpha = 0.38f),
-                    ),
-                ) {
-                    GlyphIcon(
-                        glyph = Glyph.Stop,
-                        size = 20.dp,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
  * Read-only file info sheet. Text/hex sections render only when the host supplies preview
  * bytes (<= 64 KiB); otherwise the sheet stays a properties view instead of guessing content.
  */
@@ -2377,11 +2330,13 @@ private fun FileActionSheet(
     entry: FileEntry,
     canWrite: Boolean,
     canDownload: Boolean,
+    isSelected: Boolean,
     onDismiss: () -> Unit,
     onDownload: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onPreview: () -> Unit = {},
+    onToggleSelection: () -> Unit = {},
 ) {
     val numberLocale = LocalAppNumberLocale.current
     ModalBottomSheet(
@@ -2423,6 +2378,16 @@ private fun FileActionSheet(
                 enabled = true,
                 onClick = onPreview,
             )
+            if (!entry.isDirectory) {
+                sheetActionRow(
+                    label = stringResource(
+                        if (isSelected) R.string.files_deselect else R.string.files_select,
+                    ),
+                    glyph = Glyph.Check,
+                    enabled = true,
+                    onClick = onToggleSelection,
+                )
+            }
             sheetActionRow(
                 label = stringResource(R.string.files_save_to_phone),
                 glyph = Glyph.Download,

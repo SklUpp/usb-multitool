@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_select">Выбрать</string>
+    <string name="files_deselect">Снять выбор</string>
+    <string name="files_write_short_image">ISO/UDF</string>
+    <string name="files_write_short_unknown">?</string>
+    <string name="files_write_image_ro">Образ ISO/UDF только для чтения; запись не поддерживается.</string>
+</resources>
