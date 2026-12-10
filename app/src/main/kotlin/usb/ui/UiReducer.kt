@@ -547,7 +547,8 @@ sealed class UiIntent {
         val catalog: usb.ventoy.VentoyControlKeyCatalog? = null,
         val error: String? = null,
     ) : UiIntent()
-    data object CheckVentoyUpstream : UiIntent()
+    /** [force] skips the cached answer; the refresh control always forces. */
+    data class CheckVentoyUpstream(val force: Boolean = false) : UiIntent()
     /**
      * Answer to [CheckVentoyUpstream]. An older [requestToken] is stale; the check is
      * global, so an in-flight answer lands even if the stick detached mid-flight.
@@ -1160,7 +1161,10 @@ sealed interface UiEffect {
 
 
     /** Read-only GitHub check; [requestToken] fences a superseded request. */
-    data class CheckVentoyUpstream(val requestToken: Long) : UiEffect
+    data class CheckVentoyUpstream(
+        val requestToken: Long,
+        val force: Boolean = false,
+    ) : UiEffect
     /**
      * Fetch and verify a release into app-private storage. No USB device is opened, no
      * volume is mounted and no disk byte is written.

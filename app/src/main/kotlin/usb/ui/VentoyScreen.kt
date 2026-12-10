@@ -470,7 +470,8 @@ private fun VentoyVersionRow(
                 softWrap = false,
             )
             IconButton(
-                onClick = { onIntent(UiIntent.CheckVentoyUpstream) },
+                // A manual check must reach the network, not echo the cached tag.
+                onClick = { onIntent(UiIntent.CheckVentoyUpstream(force = true)) },
                 enabled = !serverBusy,
                 modifier = Modifier
                     .size(48.dp)

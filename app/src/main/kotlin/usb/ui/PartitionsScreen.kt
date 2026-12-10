@@ -2695,7 +2695,8 @@ private fun PartitionSelectStrip(
         // Keep tiny partitions selectable without hiding larger proportions. When the
         // minimum widths no longer fit, the strip scrolls instead of collapsing to pixels.
         val strip = remember(segments, maxWidth, canCreateFree) {
-            val minimumSegmentWidth = 18.dp
+            // 48 dp is the touch/AT minimum; the strip already scrolls when they add up.
+            val minimumSegmentWidth = 48.dp
             val rawWidths = segments.map { segment ->
                 val proportional =
                     maxWidth * (segmentSpan(segment).toDouble() / diskSectorCount.toDouble()).toFloat()

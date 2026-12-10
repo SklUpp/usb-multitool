@@ -70,11 +70,15 @@ class VentoyReleaseUiTest {
 
     @Test
     fun upstreamCheckAndAnswerAreTokenFenced() {
-        val request = UiReducer.reduce(ready(), UiIntent.CheckVentoyUpstream)
+        val request = UiReducer.reduce(ready(), UiIntent.CheckVentoyUpstream())
         assertEquals(1L, request.state.ventoyUpstreamRequest)
         assertTrue(request.state.ventoyUpstreamChecking)
         val effect = request.effects.single() as UiEffect.CheckVentoyUpstream
         assertEquals(1L, effect.requestToken)
+        assertTrue(!effect.force)
+
+        val forced = UiReducer.reduce(ready(), UiIntent.CheckVentoyUpstream(force = true))
+        assertTrue((forced.effects.single() as UiEffect.CheckVentoyUpstream).force)
 
         val stale = UiReducer.reduce(
             request.state,
@@ -145,7 +149,7 @@ class VentoyReleaseUiTest {
     }
     @Test
     fun detachKeepsGlobalUpstreamFenceAndClearsInstalled() {
-        val request = UiReducer.reduce(ready(), UiIntent.CheckVentoyUpstream)
+        val request = UiReducer.reduce(ready(), UiIntent.CheckVentoyUpstream())
         val token = request.state.ventoyUpstreamRequest
         val detached = UiReducer.reduce(
             request.state.copy(installedVentoyRelease = "1.1.18"),

@@ -1125,4 +1125,5 @@
     <string name="log_clear_body">Все строки журнала приложения будут удалены. Системный logcat не затрагивается.</string>
     <string name="msg_cannot_read_usb_detail">Не удалось прочитать USB-устройство: %1$s</string>
     <string name="msg_cannot_read_partition_table_detail">Не удалось прочитать таблицу разделов: %1$s</string>
+    <string name="diagnostics_exfat_repair_hint">Сначала запустите проверку: «Исправить» доступно, только если проверка нашла ошибки на этом разделе.</string>
 </resources>

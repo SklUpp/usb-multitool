@@ -38,8 +38,15 @@ internal fun PopupChoiceBlock(
             role = role,
             onValueChange = { onClick() },
         )
-        else -> Modifier.selectable(
+        // Only an actual choice publishes selected state; plain action rows must not be
+        // announced as "not selected" by TalkBack.
+        role == Role.RadioButton -> Modifier.selectable(
             selected = selected,
+            enabled = enabled,
+            role = role,
+            onClick = onClick,
+        )
+        else -> Modifier.clickable(
             enabled = enabled,
             role = role,
             onClick = onClick,

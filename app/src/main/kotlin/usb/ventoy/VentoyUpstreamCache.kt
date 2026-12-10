@@ -20,6 +20,8 @@ internal class VentoyUpstreamCache(context: Context) {
             prefs.edit().clear().apply()
             return null
         }
+        val savedAt = prefs.getLong(KEY_SAVED_AT, 0L)
+        if (savedAt <= 0L || System.currentTimeMillis() - savedAt > TTL_MILLIS) return null
         return prefs.getString(KEY_RELEASE, null)?.trim()?.takeIf { it.isNotEmpty() }
     }
 
@@ -28,6 +30,7 @@ internal class VentoyUpstreamCache(context: Context) {
             .clear()
             .putString(KEY_INSTALL_STAMP, installStamp)
             .putString(KEY_RELEASE, release)
+            .putLong(KEY_SAVED_AT, System.currentTimeMillis())
             .apply()
     }
 
@@ -35,5 +38,7 @@ internal class VentoyUpstreamCache(context: Context) {
         const val PREFS = "ventoy_upstream_cache"
         const val KEY_INSTALL_STAMP = "install_stamp"
         const val KEY_RELEASE = "release"
+        const val KEY_SAVED_AT = "saved_at"
+        const val TTL_MILLIS = 24L * 60L * 60L * 1000L
     }
 }

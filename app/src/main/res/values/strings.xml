@@ -1124,4 +1124,5 @@
     <string name="log_clear_body">Every line is removed from the app journal. Android logcat is not affected.</string>
     <string name="msg_cannot_read_usb_detail">Cannot read the USB device: %1$s</string>
     <string name="msg_cannot_read_partition_table_detail">Cannot read the partition table: %1$s</string>
+    <string name="diagnostics_exfat_repair_hint">Run Check first; Repair is enabled only when the check reports errors on this partition.</string>
 </resources>

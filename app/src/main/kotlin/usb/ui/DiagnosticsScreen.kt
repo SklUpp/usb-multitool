@@ -290,9 +290,14 @@ fun DiagnosticsScreen(
                         ) {
                             Text(stringResource(R.string.diagnostics_exfat_check))
                         }
+                        val checkForPartition = state.exfatCheckOutcome
+                            ?.takeIf { it.partitionId == exfatPartition.id }
                         Button(
                             onClick = { onIntent(UiIntent.RequestExfatRepair(exfatPartition.id)) },
-                            enabled = state.actionsEnabled,
+                            // Repair only after a check found something to fix on this
+                            // exact partition; the confirmation itself says to run Check.
+                            enabled = state.actionsEnabled &&
+                                checkForPartition != null && !checkForPartition.clean,
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.error,
@@ -301,6 +306,13 @@ fun DiagnosticsScreen(
                         ) {
                             Text(stringResource(R.string.diagnostics_exfat_repair))
                         }
+                    }
+                    if (state.actionsEnabled && checkForPartition == null) {
+                        Text(
+                            text = stringResource(R.string.diagnostics_exfat_repair_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     state.exfatCheckOutcome
                         ?.takeIf { it.partitionId == exfatPartition.id }

@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,6 +81,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
@@ -1329,6 +1331,7 @@ private fun FolderSubblock(
     val pathA11y = stringResource(R.string.files_current_path, pathLabel)
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var wasSearchOpen by remember { mutableStateOf(searchOpen) }
     LaunchedEffect(searchOpen) {
         if (searchOpen && !wasSearchOpen) {
@@ -1382,10 +1385,17 @@ private fun FolderSubblock(
                         ) { GlyphIcon(Glyph.Close, size = 18.dp) }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            keyboard?.hide()
+                            focusManager.clearFocus()
+                        },
+                    ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        // M3 outlined fields are 56 dp tall; a fixed 48 dp clipped the label.
+                        .heightIn(min = 48.dp)
                         .focusRequester(focusRequester),
                 )
             } else {
@@ -2045,9 +2055,11 @@ private fun FilesPickRow(
         leadingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!entry.isDirectory) {
+                    // The whole row is the click target; a live Checkbox here would add a
+                    // second focus stop and an unlabeled toggle for TalkBack.
                     Checkbox(
                         checked = isSelected,
-                        onCheckedChange = { onToggleSelect() },
+                        onCheckedChange = null,
                         enabled = actionsEnabled,
                     )
                 }

@@ -1257,7 +1257,8 @@ class MainViewModel(
             is UiEffect.GenerateAutounattend -> generateAutounattend(effect)
 
             is UiEffect.WriteAutounattendRaw -> writeAutounattendRaw(effect)
-            is UiEffect.CheckVentoyUpstream -> checkVentoyUpstream(effect.requestToken)
+            is UiEffect.CheckVentoyUpstream ->
+                checkVentoyUpstream(effect.requestToken, effect.force)
             is UiEffect.FetchVentoyControlKeyCatalog ->
                 fetchVentoyControlKeyCatalog(effect.requestToken, effect.release)
             is UiEffect.DownloadVentoyRelease ->
@@ -3590,10 +3591,10 @@ class MainViewModel(
     }
 
 
-    private fun checkVentoyUpstream(requestToken: Long) {
-        // One successful server answer is reused until the app version changes;
-        // reinstall clears app data, update changes the stored version code.
-        ventoyUpstreamCache.readRelease()?.let { cached ->
+    private fun checkVentoyUpstream(requestToken: Long, force: Boolean = false) {
+        // One successful server answer is reused for a day; a manual refresh (force)
+        // always asks the network so a new upstream release is detectable.
+        if (!force) ventoyUpstreamCache.readRelease()?.let { cached ->
             onIntent(
                 UiIntent.SetVentoyUpstreamRelease(
                     requestToken = requestToken,

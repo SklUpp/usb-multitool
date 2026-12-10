@@ -1532,7 +1532,7 @@ internal object VentoyReducer {
             }
 
 
-        UiIntent.CheckVentoyUpstream -> {
+        is UiIntent.CheckVentoyUpstream -> {
             val token = state.ventoyUpstreamRequest + 1L
             ReduceResult(
                 state.copy(
@@ -1542,7 +1542,9 @@ internal object VentoyReducer {
                     upstreamVentoyRelease = null,
                     upstreamVentoyPinned = null,
                 ),
-                effects = listOf(UiEffect.CheckVentoyUpstream(requestToken = token)),
+                effects = listOf(
+                    UiEffect.CheckVentoyUpstream(requestToken = token, force = intent.force),
+                ),
             )
         }
 
