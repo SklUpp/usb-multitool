@@ -137,6 +137,8 @@ fun DiagnosticsScreen(
     onCreateGptCopy: () -> Unit = {},
     /** Live persisted-grant check from the shell; required so a stale snapshot cannot ship. */
     backupFolderGrantValid: () -> Boolean,
+    onOpenSmartDetails: () -> Unit = {},
+    onExportDiagnostics: (DiagnosticsExportFormat) -> Unit = {},
 ) {
     var dangerExpanded by remember(state.device?.identity, state.device?.attachGeneration) {
         mutableStateOf(false)
@@ -244,6 +246,27 @@ fun DiagnosticsScreen(
                     else -> emptyList()
                 }
                 InspectionText(checkLines)
+                if (state.smartResult != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = onOpenSmartDetails,
+                            enabled = true,
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(R.string.smart_full_table_title)) }
+                        FilledTonalButton(
+                            onClick = {
+                                if (state.smartResult != null) {
+                                    onExportDiagnostics(DiagnosticsExportFormat.Txt)
+                                }
+                            },
+                            enabled = state.smartResult != null,
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(R.string.smart_export_title)) }
+                    }
+                }
                 if (checkOp?.title == OperationTitle.SelfTest ||
                     checkOp?.title == OperationTitle.ReadScan ||
                     checkOp?.title == OperationTitle.SmartRead

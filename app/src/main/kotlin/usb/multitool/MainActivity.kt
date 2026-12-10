@@ -3,19 +3,19 @@ package usb.multitool
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.ViewModelProvider
@@ -33,11 +33,12 @@ import usb.ui.BackupFolderLaunch
 import usb.ui.BackupFolderLaunchQueue
 import usb.ui.PendingBackupFolderAction
 import usb.ui.DevicePresence
+import usb.ui.DiagnosticsExportFormat
+import usb.ui.DiagnosticsReportExporter
 import usb.ui.UiEffect
 import usb.ui.UiIntent
 import usb.ui.UiMessage
 import usb.ui.UiMessageKey
-import usb.ui.WindowsImportRequestCodes
 import usb.ui.WindowsImportPickerCoordinator
 import usb.diagnostics.AppTraceLogger
 import usb.diagnostics.Diagnostics
@@ -268,6 +269,50 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** SMART report content snapshotted at launch time; SAF writing runs off main. */
+    private var pendingDiagnosticsReport: Pair<DiagnosticsExportFormat, String>? = null
+
+    private val diagnosticsExportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri: Uri? ->
+        val pending = pendingDiagnosticsReport
+        pendingDiagnosticsReport = null
+        if (uri == null || pending == null) return@registerForActivityResult
+        pickerEventsScope.launch {
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(pending.second.toByteArray(Charsets.UTF_8))
+                    } ?: error("cannot open the export target")
+                }.isSuccess
+            }
+            Toast.makeText(
+                this@MainActivity,
+                if (written) R.string.diagnostics_export_done else R.string.diagnostics_export_failed,
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    private fun exportDiagnostics(format: DiagnosticsExportFormat) {
+        val live = viewModel.state
+        val text = DiagnosticsReportExporter.render(
+            format = format,
+            smart = live.smartResult,
+            device = live.device,
+            logLines = live.logLines,
+        )
+        pendingDiagnosticsReport = format to text
+        runCatching {
+            diagnosticsExportLauncher.launch("usb-multitool-smart-report.${format.extension}")
+        }.onFailure {
+            pendingDiagnosticsReport = null
+            viewModel.onIntent(
+                UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)),
+            )
+        }
+    }
+
     /** Request code of the launch handed to the Activity Result callback; fences stale results. */
     private var windowsImportLaunchCode: Int = -1
     /** A system picker is still outstanding even if our pending context was invalidated. */
@@ -276,7 +321,9 @@ class MainActivity : ComponentActivity() {
     /** Windows SAF picker queue, timeout, recreation state, and result fencing. */
     private val windowsImportCoordinator: WindowsImportPickerCoordinator by lazy {
         WindowsImportPickerCoordinator(
-            queue = usb.ui.WindowsImportLaunchQueue(requestCodeAllocator(applicationContext)),
+            // Activity Result callbacks carry no request code; the in-memory queue already
+            // serializes one pending picker. No durable allocator is needed.
+            queue = usb.ui.WindowsImportLaunchQueue(),
             onTimeout = { context ->
                 context.pickSessionId?.let { session ->
                     viewModel.onIntent(
@@ -616,6 +663,12 @@ class MainActivity : ComponentActivity() {
                         batchDownloadPicker.clear()
                         batchUploadPicker.clear()
                     }
+
+                    override fun onUasOnlyAttached(device: UsbDevice) {
+                        viewModel.onIntent(
+                            UiIntent.Status(UiMessage.Key(UiMessageKey.UasDeviceUnsupported)),
+                        )
+                    }
                 },
         )
     }
@@ -682,9 +735,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Keep system bars edge-to-edge and contrast icons with the active theme. */
+    /**
+     * Edge-to-edge through Activity 1.10: transparent scrims with automatic light/dark
+     * icon detection. Runtime theme changes still update the controller below.
+     */
     private fun configureSystemBars(darkTheme: Boolean) {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val dark = { _: android.content.res.Resources -> darkTheme }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+                dark,
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+                dark,
+            ),
+        )
         applySystemBarIconAppearance(darkTheme)
     }
 
@@ -752,6 +820,22 @@ class MainActivity : ComponentActivity() {
             viewModel.onIntent(
                 UiIntent.Status(UiMessage.Key(UiMessageKey.BackupFolderActionLost)),
             )
+        }
+        // Selection of a listed drive reuses the same attach path: permission check,
+        // generation publish and probe all stay in one owner.
+        viewModel.usbDeviceSelector = { key ->
+            val picked = usbAttachController.selectDevice(key)
+            if (picked == null) {
+                false
+            } else {
+                val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
+                viewModel.onUsbDeviceAttached(
+                    picked,
+                    manager?.hasPermission(picked) == true,
+                    manager,
+                )
+                true
+            }
         }
         requestPermissionsIfNeeded()
         setContent {
@@ -830,6 +914,8 @@ class MainActivity : ComponentActivity() {
                 onExportTrace = {
                     traceExportLauncher.launch("usb-multitool-trace.log")
                 },
+                onExportDiagnostics = ::exportDiagnostics,
+                onSelectUsbDevice = { key -> viewModel.selectUsbDevice(key) },
             )
         }
     }
@@ -925,23 +1011,5 @@ class MainActivity : ComponentActivity() {
         // USB permission action/token/counter live on UsbAttachController.
         // Picker STATE_PENDING_* keys live on SafPickerCoordinator.
 
-        @Volatile
-        private var sharedImportCodes: WindowsImportRequestCodes? = null
-
-        /**
-         * One allocator per process, shared by every Activity instance that the USB
-         * attach intent may create. Its lock makes read-advance-write durable and atomic.
-         */
-        private fun requestCodeAllocator(context: Context): WindowsImportRequestCodes =
-            sharedImportCodes ?: synchronized(this) {
-                sharedImportCodes ?: WindowsImportRequestCodes(
-                    SharedPreferencesRequestCodeStorage(
-                        context.applicationContext.getSharedPreferences(
-                            WINDOWS_IMPORT_PREFS,
-                            Context.MODE_PRIVATE,
-                        ),
-                    ),
-                ).also { sharedImportCodes = it }
-            }
     }
 }

@@ -56,6 +56,8 @@ internal object RawTransitions {
                                         rawDecodedBytes = sourceBytes,
                                         rawSourceSha256 = state.rawDecodedSha256,
                                         rawVerifyReadback = state.rawVerifyReadback,
+                                        rawVerifyMode = state.rawVerifyMode,
+                                        rawExpectedSha256 = state.rawExpectedSha256,
                                         diskSectorCount = geometry.diskSectorCount,
                                         diskSectorSize = geometry.sectorSize,
                                         rawSourceName = state.rawWriteSourceName,

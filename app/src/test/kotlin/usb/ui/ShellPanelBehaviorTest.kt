@@ -7,240 +7,234 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Behaviour of the shell-owned presentation state, the tab swipe policy and the gesture
- * arbiter. All assertions drive pure code; no source text is inspected.
+ * Behaviour of the adaptive navigation suite gates: Settings and Diagnostics stay
+ * reachable while a disk operation runs, while disk-mutating work tabs lock.
  */
 class ShellPanelBehaviorTest {
-
     @Test
-    fun repeatedStatusIntentsBumpTheSequence() {
-        val message = UiMessage.Key(UiMessageKey.LogCopied)
-        val first = UiReducer.reduce(AppUiState(), UiIntent.Status(message)).state
-        assertEquals(1L, first.statusSequence)
-        val second = UiReducer.reduce(first, UiIntent.Status(message)).state
-        assertEquals(2L, second.statusSequence)
-        assertEquals(message, second.statusMessage)
+    fun settingsAndDiagnosticsOpenWhileLocked() {
+        for (target in listOf(ShellTab.Settings, ShellTab.Diagnostics)) {
+            assertFalse(
+                "read-only $target must open during an operation",
+                shellTabSwitchBlocked(
+                    tab = target,
+                    selected = ShellTab.Files,
+                    operationLocked = true,
+                    readOnlyReturn = null,
+                ),
+            )
+        }
     }
 
     @Test
-    fun repeatedRunningTicksDoNotBumpTheSequence() {
-        val token = usb.service.OperationToken(1L)
-        val progress = OperationProgress(
-            state = OperationState.Running,
-            title = OperationTitle.Upload,
-            token = token,
-        )
-        val begun = UiReducer.reduce(
-            AppUiState(),
-            UiIntent.OperationBegan(progress),
-        ).state
-        val tick = begun.copy(statusSequence = 0L)
-        val first = UiReducer.reduce(tick, UiIntent.OperationUpdated(progress)).state
-        val second = UiReducer.reduce(first, UiIntent.OperationUpdated(progress)).state
-        assertEquals(
-            "progress tickers post every 120 ms; only a state change may re-emit the status",
-            first.statusSequence,
-            second.statusSequence,
-        )
+    fun lockedWorkTabsStayBlocked() {
+        for (target in listOf(ShellTab.Ventoy, ShellTab.Partitions)) {
+            assertTrue(
+                shellTabSwitchBlocked(
+                    tab = target,
+                    selected = ShellTab.Files,
+                    operationLocked = true,
+                    readOnlyReturn = ShellTab.Files,
+                ),
+            )
+        }
     }
 
     @Test
-    fun clearingStatusKeepsTheSequence() {
-        val message = UiMessage.Key(UiMessageKey.LogCopied)
-        val shown = UiReducer.reduce(AppUiState(), UiIntent.Status(message)).state
-        val cleared = UiReducer.reduce(shown, UiIntent.Status(null)).state
-        assertEquals(1L, cleared.statusSequence)
-        assertNull(cleared.statusMessage)
-    }
-
-    @Test
-    fun journalLayerOpensAndClosesIdempotently() {
-        val closed = ShellPanelState()
-        assertFalse(closed.journalScreenOpen)
-        val opened = closed.openJournalScreen()
-        assertTrue(opened.journalScreenOpen)
-        assertEquals(opened, opened.openJournalScreen())
-    }
-
-    @Test
-    fun closingTheJournalReturnsToTheIdleShell() {
-        val closed = ShellPanelState(journalScreenOpen = true).closeJournalScreen()
-        assertFalse(closed.journalScreenOpen)
-        assertEquals(ShellPanelState(), closed)
-        assertEquals(closed, closed.closeJournalScreen())
-    }
-
-
-    @Test
-    fun swipeNeedsDistanceAndHorizontalDominance() {
-        val threshold = 72f
-        assertNull(ShellSwipePolicy.direction(0f, 0f, threshold))
-        assertNull("just under the threshold", ShellSwipePolicy.direction(-71f, 1f, threshold))
-        assertNull("vertical drag", ShellSwipePolicy.direction(-100f, -140f, threshold))
-        assertNull("diagonal tie", ShellSwipePolicy.direction(-100f, 100f, threshold))
-        assertEquals(
-            ShellSwipeDirection.Forward,
-            ShellSwipePolicy.direction(-100f, 20f, threshold),
-        )
-        assertEquals(
-            ShellSwipeDirection.Backward,
-            ShellSwipePolicy.direction(100f, -20f, threshold),
-        )
-        assertNull("non-positive threshold disables swiping", ShellSwipePolicy.direction(500f, 0f, 0f))
-    }
-
-    @Test
-    fun rtlFlipsThePhysicalDirectionOfNextTab() {
-        val threshold = 72f
-        assertEquals(
-            ShellSwipeDirection.Forward,
-            ShellSwipePolicy.direction(100f, 10f, threshold, isRtl = true),
-        )
-        assertEquals(
-            ShellSwipeDirection.Backward,
-            ShellSwipePolicy.direction(-100f, 10f, threshold, isRtl = true),
-        )
-        // Dominance still decides before reading direction.
-        assertNull(ShellSwipePolicy.direction(100f, 140f, threshold, isRtl = true))
-    }
-
-    @Test
-    fun swipeStartingInSystemBackEdgeIsRejected() {
-        assertTrue(
-            ShellSwipePolicy.startsInSystemBackEdge(
-                xPx = 10f,
-                widthPx = 1000f,
-                leftInsetPx = 48f,
-                rightInsetPx = 0f,
+    fun readOnlyReturnIsAlwaysAllowed() {
+        assertFalse(
+            shellTabSwitchBlocked(
+                tab = ShellTab.Files,
+                selected = ShellTab.Settings,
+                operationLocked = true,
+                readOnlyReturn = ShellTab.Files,
             ),
         )
         assertFalse(
-            ShellSwipePolicy.startsInSystemBackEdge(
-                xPx = 100f,
-                widthPx = 1000f,
-                leftInsetPx = 48f,
-                rightInsetPx = 0f,
-            ),
-        )
-        assertTrue(
-            ShellSwipePolicy.startsInSystemBackEdge(
-                xPx = 953f,
-                widthPx = 1000f,
-                leftInsetPx = 0f,
-                rightInsetPx = 48f,
-            ),
-        )
-        assertFalse(
-            "no system gesture zone means no exclusion",
-            ShellSwipePolicy.startsInSystemBackEdge(
-                xPx = 1f,
-                widthPx = 1000f,
-                leftInsetPx = 0f,
-                rightInsetPx = 0f,
+            shellTabSwitchBlocked(
+                tab = ShellTab.Diagnostics,
+                selected = ShellTab.Settings,
+                operationLocked = true,
+                readOnlyReturn = null,
             ),
         )
     }
 
     @Test
-    fun swipeMovesExactlyOneTabAndNeverWraps() {
-        val tabs = ShellTab.entries
-        assertEquals(ShellTab.Ventoy, ShellSwipePolicy.target(ShellTab.Files, ShellSwipeDirection.Forward))
-        assertEquals(
-            ShellTab.Partitions,
-            ShellSwipePolicy.target(ShellTab.Ventoy, ShellSwipeDirection.Forward),
-        )
-        assertEquals(
-            ShellTab.Files,
-            ShellSwipePolicy.target(ShellTab.Ventoy, ShellSwipeDirection.Backward),
-        )
-        assertNull("first tab has no previous", ShellSwipePolicy.target(ShellTab.Files, ShellSwipeDirection.Backward))
-        assertNull("last tab has no next", ShellSwipePolicy.target(ShellTab.Diagnostics, ShellSwipeDirection.Forward))
-        assertNull("unknown tab", ShellSwipePolicy.target(ShellTab.Files, ShellSwipeDirection.Forward, tabs - ShellTab.Files))
+    fun idleAllowsEveryPrimaryTab() {
+        for (tab in PrimaryShellTabs) {
+            assertFalse(
+                shellTabSwitchBlocked(
+                    tab = tab,
+                    selected = ShellTab.Files,
+                    operationLocked = false,
+                    readOnlyReturn = null,
+                ),
+            )
+        }
     }
 
     @Test
-    fun tapOnClickableConsumesDownAndUpWithoutSwipe() {
-        val recognizer = ShellSwipeRecognizer(thresholdPx = 72f, isRtl = false)
-        // Compose clickable consumes its down; that alone must not abort the shell.
-        recognizer.down(x = 200f, y = 300f, consumed = true)
-        assertFalse(recognizer.move(202f, 301f, consumed = false))
-        // A tap ends with the clickable consuming the up and handling its own action.
-        assertFalse(recognizer.move(205f, 303f, consumed = true))
-        assertTrue(recognizer.isAborted)
-        assertNull("short tap must not switch tabs", recognizer.up(consumed = true))
-    }
-
-    @Test
-    fun clickableRowSwipeQualifiesDespiteConsumedDown() {
-        val recognizer = ShellSwipeRecognizer(thresholdPx = 72f, isRtl = false)
-        // Full-width clickable rows consume the down before the shell sees it.
-        recognizer.down(x = 300f, y = 200f, consumed = true)
-        // Moves are not consumed by a clickable before its up.
-        assertFalse(recognizer.move(280f, 200f, consumed = false))
-        // Crossing the threshold consumes the change: the row's tap detector is cancelled.
-        assertTrue(recognizer.move(180f, 205f, consumed = false))
-        assertTrue(recognizer.move(170f, 205f, consumed = false))
-        assertEquals(ShellSwipeDirection.Forward, recognizer.up(consumed = false))
-    }
-
-    @Test
-    fun consumedUpAtTheEndCancelsTheCommittedSwipe() {
-        val recognizer = ShellSwipeRecognizer(thresholdPx = 72f, isRtl = false)
-        recognizer.down(x = 300f, y = 200f)
-        assertTrue(recognizer.move(180f, 200f, consumed = false))
-        // Another handler claimed the terminal up (system cancellation): no tab change.
-        assertNull(recognizer.up(consumed = true))
-    }
-
-    @Test
-    fun childDragWinsBeforeTheSwipeQualifies() {
-        // RangeSlider and horizontalScroll/vertical lists consume their moves, not the down.
-        val recognizer = ShellSwipeRecognizer(thresholdPx = 72f, isRtl = false)
-        recognizer.down(x = 300f, y = 200f, consumed = true)
-        assertFalse(recognizer.move(290f, 200f, consumed = true))
-        assertTrue(recognizer.isAborted)
-        assertNull(recognizer.up())
-    }
-
-    @Test
-    fun childVerticalDragWinsBeforeTheSwipeQualifies() {
-        val recognizer = ShellSwipeRecognizer(thresholdPx = 72f, isRtl = false)
-        recognizer.down(x = 300f, y = 200f)
-        assertFalse(recognizer.move(300f, 260f, consumed = true))
-        assertTrue(recognizer.isAborted)
-        assertNull(recognizer.up())
-    }
-
-    @Test
-    fun cancellationAfterQualificationDispatchesNothing() {
-        val recognizer = ShellSwipeRecognizer(thresholdPx = 72f, isRtl = false)
-        recognizer.down(x = 300f, y = 200f)
-        assertTrue(recognizer.move(200f, 200f, consumed = false))
-        recognizer.cancel()
-        assertNull("system back / ACTION_CANCEL must not switch tabs", recognizer.up())
-    }
-
-    @Test
-    fun openPickerKeepsItsContentWhenTheStickDisappears() {
-        assertTrue(
-            "the picker owns Back/cancel even without a listed volume",
-            shellTabContentVisible(ShellTab.Files, DevicePresence.Absent, pickOpen = true),
-        )
+    fun filesContentVisibilityFollowsPresenceAndPickerOwnership() {
+        assertTrue(shellTabContentVisible(ShellTab.Files, DevicePresence.Ready, pickOpen = false))
         assertFalse(shellTabContentVisible(ShellTab.Files, DevicePresence.Absent, pickOpen = false))
-        assertFalse(
-            shellTabContentVisible(ShellTab.Partitions, DevicePresence.Disconnected, pickOpen = false),
+        assertTrue(
+            "an open pick session stays mounted while the stick is gone",
+            shellTabContentVisible(ShellTab.Files, DevicePresence.Absent, pickOpen = true),
         )
         assertTrue(shellTabContentVisible(ShellTab.Ventoy, DevicePresence.Absent, pickOpen = false))
     }
+}
+
+class NavigationStateBehaviorTest {
+    private fun ready(deviceKey: String = "1:usb1") = AppUiState(
+        presence = DevicePresence.Ready,
+        device = DeviceIdentity.of(
+            label = "Stick",
+            capacityBytes = 8_000_000_000uL,
+            serialNumber = "S1",
+            attachGeneration = 1L,
+            deviceKey = deviceKey,
+        ),
+    )
 
     @Test
-    fun progressLineShowsOnlyMeasuredFacts() {
-        assertEquals(
-            "42%, 12.3 MiB/s, 3 min",
-            operationProgressFacts("42%", "12.3 MiB/s", "3 min"),
+    fun themeModesCycleThroughExplicitSelections() {
+        val dark = ready()
+        assertTrue(dark.darkTheme)
+        val light = UiReducer.reduce(dark, UiIntent.SetThemeMode(AppThemeMode.Light)).state
+        assertFalse(light.darkTheme)
+        val amoled = UiReducer.reduce(light, UiIntent.SetThemeMode(AppThemeMode.Amoled)).state
+        assertTrue(amoled.darkTheme)
+        val toggled = UiReducer.reduce(amoled, UiIntent.ToggleTheme).state
+        assertFalse(toggled.themeMode == AppThemeMode.Amoled)
+        assertFalse(toggled.darkTheme)
+    }
+
+    @Test
+    fun filesSortKeepsFoldersFirstAndOrdersWithinGroups() {
+        val files = listOf(
+            FileEntry("z.iso", false, 10uL),
+            FileEntry("B", true, 0uL),
+            FileEntry("a.bin", false, 30uL),
+            FileEntry("a", true, 0uL),
         )
-        assertEquals("42%, 3 min", operationProgressFacts("42%", null, "3 min"))
-        assertEquals("42%, 12.3 MiB/s", operationProgressFacts("42%", "12.3 MiB/s", null))
-        assertEquals("", operationProgressFacts(null, null, null))
+        val base = ready().copy(files = files)
+        val byName = base.copy(filesSortOrder = FilesSortOrder.NameAsc).sortedFiles()
+        assertEquals(listOf("a", "B", "a.bin", "z.iso"), byName.map { it.name })
+        val bySize = base.copy(filesSortOrder = FilesSortOrder.SizeDesc).sortedFiles()
+        assertEquals(listOf("a", "B", "a.bin", "z.iso"), bySize.map { it.name })
+        val byType = base.copy(filesSortOrder = FilesSortOrder.Type).sortedFiles()
+        assertEquals(listOf("a", "B", "a.bin", "z.iso"), byType.map { it.name })
+    }
+
+    @Test
+    fun selectionTracksRegularFilesOnly() {
+        val state = ready().copy(
+            files = listOf(
+                FileEntry("dir", true, 0uL),
+                FileEntry("one.iso", false, 1uL),
+                FileEntry("two.iso", false, 2uL),
+            ),
+        )
+        val selected = UiReducer.reduce(state, UiIntent.ToggleFileSelection("one.iso")).state
+        assertEquals(setOf("one.iso"), selected.selectedFileNames)
+        val folderIgnored =
+            UiReducer.reduce(selected, UiIntent.ToggleFileSelection("dir")).state
+        assertEquals(setOf("one.iso"), folderIgnored.selectedFileNames)
+        val all = UiReducer.reduce(folderIgnored, UiIntent.SelectAllFiles).state
+        assertEquals(setOf("one.iso", "two.iso"), all.selectedFileNames)
+        val cleared = UiReducer.reduce(all, UiIntent.ClearFilesSelection).state
+        assertTrue(cleared.selectedFileNames.isEmpty())
+    }
+
+    @Test
+    fun secondDriveIsListedWithoutDisturbingTheActiveOperation() {
+        val active = ready()
+        val running = active.copy(
+            operation = OperationProgress(
+                state = OperationState.Running,
+                token = usb.service.OperationTokenGenerator.next(),
+                title = OperationTitle.Destructive(DestructiveAction.RAW_WRITE),
+            ),
+        )
+        val second = DeviceIdentity.of(
+            label = "Other",
+            capacityBytes = 4_000uL,
+            serialNumber = "S2",
+            attachGeneration = 2L,
+            deviceKey = "2:usb2",
+        )
+        val updated = UiReducer.reduce(
+            running,
+            UiIntent.AttachedDevicesChanged(
+                listOf(
+                    AttachedUsbDrive(active.device!!.deviceKey!!, active.device!!),
+                    AttachedUsbDrive("2:usb2", second),
+                ),
+            ),
+        ).state
+        assertEquals(second, updated.secondDriveNotice)
+        assertEquals(running.operation, updated.operation)
+        assertEquals(active.device, updated.device)
+        val switched = UiReducer.reduce(updated, UiIntent.SelectUsbDevice("2:usb2")).state
+        assertEquals(active.device, switched.device)
+        val dismissed = UiReducer.reduce(updated, UiIntent.DismissSecondDriveNotice).state
+        assertNull(dismissed.secondDriveNotice)
+    }
+
+    @Test
+    fun rawVerifyModeKeepsBooleanCoherentAndValidatesHash() {
+        val state = ready()
+        val quick = UiReducer.reduce(state, UiIntent.SetRawVerifyMode(RawVerifyMode.Quick)).state
+        assertEquals(RawVerifyMode.Quick, quick.rawVerifyMode)
+        assertTrue(quick.rawVerifyReadback)
+        val none = UiReducer.reduce(quick, UiIntent.SetRawVerifyMode(RawVerifyMode.None)).state
+        assertEquals(RawVerifyMode.None, none.rawVerifyMode)
+        assertFalse(none.rawVerifyReadback)
+        val typed = UiReducer.reduce(
+            none,
+            UiIntent.SetRawExpectedSha256("ABC"),
+        ).state
+        assertEquals("abc", typed.rawExpectedSha256)
+        assertFalse(typed.rawExpectedSha256Valid)
+        val full = UiReducer.reduce(
+            typed,
+            UiIntent.SetRawExpectedSha256("a".repeat(64)),
+        ).state
+        assertTrue(full.rawExpectedSha256Valid)
+    }
+
+    @Test
+    fun smartRowsAndExporterCoverSummaryFacts() {
+        val smart = SmartOutcome(
+            availability = usb.device.SmartAvailability.Available,
+            model = "Drive",
+            serial = "SER",
+            attributeCount = 3,
+            reallocatedRaw = 0L,
+            checksumOk = true,
+        )
+        val rows = smart.attributeRows()
+        assertTrue(rows.any { it.name == "Model" && it.value == "Drive" })
+        assertTrue(rows.any { it.id == "reallocated" })
+        val txt = DiagnosticsReportExporter.render(
+            DiagnosticsExportFormat.Txt,
+            smart,
+            ready().device,
+        )
+        assertTrue(txt.contains("Model: Drive"))
+        val json = DiagnosticsReportExporter.render(
+            DiagnosticsExportFormat.Json,
+            smart,
+            null,
+        )
+        assertTrue(json.contains("\"model\""))
+        val csv = DiagnosticsReportExporter.render(
+            DiagnosticsExportFormat.Csv,
+            smart,
+            null,
+        )
+        assertTrue(csv.startsWith("device,capacity_bytes,serial"))
     }
 }

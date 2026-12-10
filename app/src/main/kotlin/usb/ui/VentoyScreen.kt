@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -38,6 +39,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
@@ -88,6 +90,8 @@ fun VentoyScreen(
     onPickWindowsFile: (WindowsImportKind, String?) -> Unit = { _, _ -> },
     onPickVentoySettingsFile: () -> Unit = {},
     onRequestUsbPermission: () -> Unit = {},
+    onOpenPlugins: () -> Unit = {},
+    onOpenMokGuide: () -> Unit = {},
 ) {
     // Absent/Disconnected hides device-gated actions; Busy keeps them with enabled guards.
     val usbGone = isUsbDetached(state.presence)
@@ -233,6 +237,21 @@ fun VentoyScreen(
                     releaseActionEnabled = releaseActionEnabled,
                     showDeviceActions = !usbUnavailable,
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = onOpenPlugins,
+                        enabled = state.actionsEnabled,
+                        modifier = Modifier.weight(1f),
+                    ) { Text(stringResource(R.string.ventoy_plugins_open)) }
+                    FilledTonalButton(
+                        onClick = onOpenMokGuide,
+                        enabled = true,
+                        modifier = Modifier.weight(1f),
+                    ) { Text(stringResource(R.string.ventoy_mok_open)) }
+                }
                 // The centered empty state already names the missing device; only Busy
                 // still needs the per-card hint. A confirmation already owns the screen,
                 // so it gets no duplicate availability hint.
@@ -1057,9 +1076,8 @@ internal fun ImportOverwriteDialog(
     var overwriteAck by remember(proposal) { mutableStateOf(false) }
     var markersAck by remember(proposal) { mutableStateOf(proposal.templateMarkers.isEmpty()) }
 
-    Dialog(
+    BasicAlertDialog(
         onDismissRequest = onCancel,
-        properties = DialogProperties(usePlatformDefaultWidth = true),
     ) {
         Surface(
             shape = MaterialTheme.shapes.extraLarge,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import android.content.ClipData
@@ -78,6 +81,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -126,6 +130,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.entry
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.ui.NavDisplay
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -206,10 +213,20 @@ fun AppShell(
     progressFlow: StateFlow<OperationProgress?>? = null,
     /** Android USB permission request; the Activity owns the real claim. */
     onRequestUsbPermission: () -> Unit = {},
+    /** SAF CreateDocument for the SMART report; Activity owns the launcher. */
+    onExportDiagnostics: (DiagnosticsExportFormat) -> Unit = {},
+    /** Switch the active BOT drive; the Activity re-probes it. */
+    onSelectUsbDevice: (String) -> Unit = {},
 ) {
-    val isDark = state.darkTheme
+    val isDark = state.isDarkTheme(isSystemInDarkTheme())
     // Immutable scheme: root state updates must not republish it to every color reader.
-    val colors = remember(isDark) { if (isDark) darkDesignColors() else lightDesignColors() }
+    val colors = remember(isDark, state.themeMode) {
+        when {
+            state.themeMode == AppThemeMode.Amoled -> amoledDesignColors()
+            isDark -> darkDesignColors()
+            else -> lightDesignColors()
+        }
+    }
     val baseContext = LocalContext.current
     // One PackageManager read per composition scope, not one per Settings recomposition.
     val installedVersion = remember { installedVersionName(baseContext) }
@@ -222,11 +239,12 @@ fun AppShell(
         LocalAppNumberLocale provides state.numberLocale,
     ) {
     MaterialTheme(colorScheme = colors, shapes = AppShapes) {
-        // Presentation-only state, saved across rotation and restored back-stack entry:
-        // closing the journal never destroys a running operation.
-        var panels by rememberSaveable(stateSaver = ShellPanelStateSaver) {
-            mutableStateOf(ShellPanelState())
-        }
+        // Navigation 3 back stack: MainTabs is the root; Settings, Logs, SMART, Ventoy
+        // plugins and the MOK guide are real entries with predictive back.
+        val navBackStack = remember { mutableStateListOf<AppRoute>(AppRoute.MainTabs) }
+        val currentRoute = navBackStack.lastOrNull() ?: AppRoute.MainTabs
+        val journalOpen = currentRoute == AppRoute.Logs
+        val settingsOpen = currentRoute == AppRoute.Settings
         val pickOpen = state.filesPickMode != null
         // Shell status lives in OperationStatusHost only; LogScreen keeps its own host.
         var settingsReturnTab by rememberSaveable { mutableStateOf(ShellTab.Files.name) }
@@ -240,35 +258,42 @@ fun AppShell(
         val operationLocked = state.deviceBusy
         val operationToken = state.operation?.token?.toString()
         var restoreLogFocus by remember { mutableStateOf(false) }
-        val onSelectTab = remember(onIntent) { { tab: ShellTab -> onIntent(UiIntent.SelectTab(tab)) } }
-        val latestTab = rememberUpdatedState(state.tab)
-        val openSettings = remember(onIntent) {
-            {
-                if (latestTab.value in PrimaryShellTabs) {
-                    settingsReturnTab = latestTab.value.name
+        val onSelectTab = remember(onIntent, navBackStack) {
+            { tab: ShellTab ->
+                if (tab == ShellTab.Settings) {
+                    navBackStack.openRoute(AppRoute.Settings)
+                } else {
+                    // Selecting a work tab always returns to the shell root first.
+                    if (navBackStack.lastOrNull() != AppRoute.MainTabs) navBackStack.popRoute()
+                    onIntent(UiIntent.SelectTab(tab))
                 }
-                onIntent(UiIntent.SelectTab(ShellTab.Settings))
             }
         }
-        val openLog = remember {
+        val openSettings = remember(navBackStack) {
+            { navBackStack.openRoute(AppRoute.Settings) }
+        }
+        val openLog = remember(navBackStack) {
             {
                 restoreLogFocus = true
-                panels = panels.openJournalScreen()
+                navBackStack.openRoute(AppRoute.Logs)
             }
         }
-        val backFromSettings = remember(onIntent) {
+        val backFromSettings = remember(navBackStack, onIntent, settingsReturnTab) {
             {
-                onIntent(
-                    UiIntent.SelectTab(
-                        ShellTabPersistence.decode(settingsReturnTab) ?: ShellTab.Files,
-                    ),
-                )
+                navBackStack.popRoute()
+                if (state.tab == ShellTab.Settings) {
+                    onIntent(
+                        UiIntent.SelectTab(
+                            ShellTabPersistence.decode(settingsReturnTab) ?: ShellTab.Files,
+                        ),
+                    )
+                }
             }
         }
-        val openBackupSettings = remember(onIntent) {
+        val openBackupSettings = remember(navBackStack) {
             {
                 settingsReturnTab = ShellTab.Diagnostics.name
-                onIntent(UiIntent.SelectTab(ShellTab.Settings))
+                navBackStack.openRoute(AppRoute.Settings)
             }
         }
         val requestEject = remember(onIntent) { { onIntent(UiIntent.RequestEject) } }
@@ -296,6 +321,21 @@ fun AppShell(
                 state.tab == ShellTab.Partitions
             ) {
                 lastWorkTab = state.tab.name
+            }
+            // A child may still ask for SelectTab(Settings); promote it to the route.
+            if (state.tab == ShellTab.Settings) {
+                navBackStack.openRoute(AppRoute.Settings)
+            }
+        }
+        // Leaving the Settings route while the reducer still reports the Settings tab
+        // restores the work tab captured before the route opened.
+        LaunchedEffect(currentRoute) {
+            if (currentRoute != AppRoute.Settings && state.tab == ShellTab.Settings) {
+                onIntent(
+                    UiIntent.SelectTab(
+                        ShellTabPersistence.decode(settingsReturnTab) ?: ShellTab.Files,
+                    ),
+                )
             }
         }
         LaunchedEffect(operationLocked, operationToken) {
@@ -353,18 +393,24 @@ fun AppShell(
         LaunchedEffect(operationLocked) {
             if (!operationLocked) runningExitDialog = false
         }
-        BackHandler(enabled = panels.journalScreenOpen && !pickOpen) {
-            panels = panels.closeJournalScreen()
-        }
-        BackHandler(enabled = !pickOpen && state.tab == ShellTab.Settings) {
-            onIntent(
-                UiIntent.SelectTab(
-                    ShellTabPersistence.decode(settingsReturnTab) ?: ShellTab.Files,
-                ),
-            )
-        }
         val logButtonFocus = remember { FocusRequester() }
         val logScreenFocus = remember { FocusRequester() }
+        val snackbarHostState = remember { SnackbarHostState() }
+        val transientText = when (val message = state.statusMessage) {
+            is UiMessage.Key -> when (message.key) {
+                UiMessageKey.SecondDriveAttached,
+                UiMessageKey.UasDeviceUnsupported,
+                UiMessageKey.FilesPickTargetInvalid,
+                -> message.localized()
+                else -> null
+            }
+            else -> null
+        }
+        LaunchedEffect(state.statusSequence) {
+            transientText?.let { text ->
+                snackbarHostState.showSnackbar(text, withDismissAction = true)
+            }
+        }
         val focusManager = LocalFocusManager.current
         val haptic = LocalHapticFeedback.current
         var terminalHapticToken by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -400,8 +446,8 @@ fun AppShell(
                 terminalHapticToken = token
             }
         }
-        LaunchedEffect(panels.journalScreenOpen, pickOpen) {
-            if (panels.journalScreenOpen && !pickOpen) {
+        LaunchedEffect(journalOpen, pickOpen) {
+            if (journalOpen && !pickOpen) {
                 // Clear focus before fencing the covered group, then focus the journal layer.
                 focusManager.clearFocus(force = true)
                 logScreenFocus.requestFocusIfAttached("log screen")
@@ -417,199 +463,271 @@ fun AppShell(
         LaunchedEffect(pickOpen) {
             if (pickOpen) focusManager.clearFocus(force = true)
         }
-        Scaffold(
-            modifier = modifier.fillMaxSize(),
-            // Horizontal + top from safeDrawing only. Bottom comes from bottomBar /
-            // NavigationBar measurement so content PaddingValues.bottom is not short when
-            // safeDrawing-bottom is treated as already consumed.
-            contentWindowInsets = WindowInsets.safeDrawing.only(
-                WindowInsetsSides.Horizontal + WindowInsetsSides.Top,
-            ),
-            bottomBar = {
-                if (compactHeight) {
-                    Box(
+        val expandedWidth = LocalConfiguration.current.screenWidthDp >= 600
+        val suiteVisible = !pickOpen && currentRoute == AppRoute.MainTabs
+        // The adaptive suite owns BottomBar/Rail selection; compact-height phones and
+        // medium/expanded windows use the rail, everything else the bottom bar.
+        val suiteType =
+            if (compactHeight || expandedWidth) {
+                NavigationSuiteType.NavigationRail
+            } else {
+                NavigationSuiteType.NavigationBar
+            }
+        val shellBody: @Composable () -> Unit = {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Top,
+                        ),
+                    )
+                    .then(
+                        if (suiteVisible) {
+                            Modifier
+                        } else {
+                            // No suite bar means the system navigation inset belongs here.
+                            Modifier.windowInsetsPadding(
+                                WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+                            )
+                        },
+                    ),
+            ) {
+                // Settings owns a single TopAppBar and hides header/status; the picker
+                // owns the whole screen.
+                if (!pickOpen && !settingsOpen) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .windowInsetsPadding(
-                                WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
-                            ),
-                    )
-                } else {
-                Column(
-                    modifier = Modifier
-                        .then(
-                            // Empty bottomBar still reserves the system nav inset while the
-                            // NavigationBar itself is hidden (journal layer or Files pick).
-                            // Avoid double padding: Scaffold already pads content for an
-                            // occupied bottomBar; only pad the empty column.
-                            if (panels.journalScreenOpen || pickOpen) {
-                                Modifier.windowInsetsPadding(
-                                    WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
-                                )
-                            } else {
-                                Modifier
+                            .padding(horizontal = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        DeviceSwitcher(
+                            state = state,
+                            onSelectUsbDevice = onSelectUsbDevice,
+                            onDismissNotice = {
+                                onIntent(UiIntent.DismissSecondDriveNotice)
                             },
-                        ),
-                ) {
-                    if (!panels.journalScreenOpen && !pickOpen) {
-                        ShellTabBar(
-                            selected = state.tab,
-                            entries = shellTabsModel,
-                            onSelect = onSelectTab,
+                        )
+                        ShellHeader(
+                            device = state.device,
+                            presence = state.presence,
+                            partitionScheme = state.partitionScheme,
+                            operationLocked = operationLocked,
+                            ejectInFlight = state.ejectInFlight,
+                            ejected = state.ejected,
+                            journalOpen = journalOpen,
+                            logButtonFocus = logButtonFocus,
+                            onOpenSettings = openSettings,
+                            onOpenLog = openLog,
+                            onRequestEject = requestEject,
+                            onRequestEjectRescan = requestEjectRescan,
                         )
                     }
-                }
-                }
-            },
-        ) { padding ->
-            Row(
-                modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding)
-                    .fillMaxSize(),
-            ) {
-                if (compactHeight && !panels.journalScreenOpen && !pickOpen) {
-                    ShellTabRail(
-                        selected = state.tab,
-                        entries = shellTabsModel,
-                        onSelect = onSelectTab,
-                        modifier = Modifier.fillMaxHeight(),
-                    )
+                    if (!journalOpen) {
+                        LiveOperationStatusHost(
+                            fallbackOperation = state.operation,
+                            progressFlow = progressFlow,
+                            diskSectorSize = state.diskSectorSize,
+                            statusMessage = state.statusMessage,
+                            statusSequence = state.statusSequence,
+                            operationStatusSequence = state.operationStatusSequence,
+                            numberLocale = state.numberLocale,
+                            onOpenDetails = { statusDialogOpen = true },
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxSize(),
+                        .fillMaxWidth(),
                 ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Header and status block share the 12 dp side rhythm. Settings owns
-                    // a single standard TopAppBar (with back) and hides both; the journal
-                    // covers the work tabs; the picker owns the whole screen.
-                    if (!pickOpen && state.tab != ShellTab.Settings) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                        ) {
-                            ShellHeader(
-                                device = state.device,
-                                presence = state.presence,
-                                partitionScheme = state.partitionScheme,
-                                operationLocked = operationLocked,
-                                ejectInFlight = state.ejectInFlight,
-                                ejected = state.ejected,
-                                journalOpen = panels.journalScreenOpen,
-                                logButtonFocus = logButtonFocus,
-                                onOpenSettings = openSettings,
-                                onOpenLog = openLog,
-                                onRequestEject = requestEject,
-                                onRequestEjectRescan = requestEjectRescan,
-                            )
-                        }
-                        if (!panels.journalScreenOpen) {
-                            LiveOperationStatusHost(
-                                fallbackOperation = state.operation,
-                                progressFlow = progressFlow,
-                                diskSectorSize = state.diskSectorSize,
-                                statusMessage = state.statusMessage,
-                                statusSequence = state.statusSequence,
-                                operationStatusSequence = state.operationStatusSequence,
-                                numberLocale = state.numberLocale,
-                                onOpenDetails = { statusDialogOpen = true },
-                            )
-                        }
-                    }
-                    // Tab content and the journal share this weight box: the journal covers
-                    // the tab content only, never the status line above it.
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp)
-                                .padding(top = 8.dp)
-                                .focusProperties {
-                                    // A focus group boundary is the supported subtree gate: keyboard
-                                    // traversal calls onEnter before choosing any descendant. Cancel
-                                    // entry while opaque journal layer owns focus.
-                                    if (panels.journalScreenOpen) {
-                                        onEnter = { cancelFocusChange() }
-                                    }
-                                }
-                                .focusGroup()
-                                .then(
-                                    if (panels.journalScreenOpen) {
-                                        // Merging node: the whole covered tab is removed from the
-                                        // accessibility tree in one step, including every child.
-                                        Modifier.semantics(mergeDescendants = true) {
-                                            hideFromAccessibility()
-                                        }
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                    // Horizontal tab swipe: the parent only watches pointers that no child
-                    // consumed, so a range slider, a horizontally scrolled row or a vertical
-                    // list keeps its own gesture. A committed swipe goes through the reducer
-                    // exactly like a navigation-bar tap.
-                    ShellTabs(
-                        state = state,
-                        onIntent = onIntent,
-                        onPickImage = onPickImage,
-                        onPickWindowsFile = onPickWindowsFile,
-                        onPickWindowsImage = onPickWindowsImage,
-                        onPickVentoySettingsFile = onPickVentoySettingsFile,
-                        onRequestDownload = onRequestDownload,
-                        onRequestBatchDownload = onRequestBatchDownload,
-                        onRequestBatchUpload = onRequestBatchUpload,
-                        onPickBackupFolder = onPickBackupFolder,
-                        onPickRescueFile = onPickRescueFile,
-                        onPickRescueMap = onPickRescueMap,
-                        onPickRescueFolder = onPickRescueFolder,
-                        onPickGptFile = onPickGptFile,
-                        onStartRescueBackup = onStartRescueBackup,
-                        onCreateGptCopy = onCreateGptCopy,
-                        backupFolderGrantValid = backupFolderGrantValid,
-                        onOpenBackupSettings = openBackupSettings,
-                        onBackFromSettings = backFromSettings,
-                        onRequestUsbPermission = onRequestUsbPermission,
-                        versionName = installedVersion,
-                        journalOpen = panels.journalScreenOpen,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
-                }
-
-                if (panels.journalScreenOpen && !pickOpen) {
-                    // Opaque layer, not a replacement: it covers the tab, swallows taps
-                    // that miss its own controls so nothing underneath reacts, and Back
-                    // closes it. Compose keeps the tab (and its drafts) alive below.
-                    Surface(
-                        color = MaterialTheme.colorScheme.background,
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .pointerInput(Unit) { detectTapGestures { } },
+                            .padding(horizontal = 12.dp)
+                            .padding(top = 8.dp)
+                            .focusProperties {
+                                if (journalOpen) {
+                                    onEnter = { cancelFocusChange() }
+                                }
+                            }
+                            .focusGroup()
+                            .then(
+                                if (journalOpen) {
+                                    Modifier.semantics(mergeDescendants = true) {
+                                        hideFromAccessibility()
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        LogScreen(
-                            lines = state.logLines,
-                            focusRequester = logScreenFocus,
-                            onBack = { panels = panels.closeJournalScreen() },
+                        ShellTabs(
+                            state = state,
                             onIntent = onIntent,
-                            onExportTrace = onExportTrace,
+                            onPickImage = onPickImage,
+                            onPickWindowsFile = onPickWindowsFile,
+                            onPickWindowsImage = onPickWindowsImage,
+                            onPickVentoySettingsFile = onPickVentoySettingsFile,
+                            onRequestDownload = onRequestDownload,
+                            onRequestBatchDownload = onRequestBatchDownload,
+                            onRequestBatchUpload = onRequestBatchUpload,
+                            onPickBackupFolder = onPickBackupFolder,
+                            onPickRescueFile = onPickRescueFile,
+                            onPickRescueMap = onPickRescueMap,
+                            onPickRescueFolder = onPickRescueFolder,
+                            onPickGptFile = onPickGptFile,
+                            onStartRescueBackup = onStartRescueBackup,
+                            onCreateGptCopy = onCreateGptCopy,
+                            backupFolderGrantValid = backupFolderGrantValid,
+                            onOpenBackupSettings = openBackupSettings,
+                            onBackFromSettings = backFromSettings,
+                            onRequestUsbPermission = onRequestUsbPermission,
+                            onOpenSmartDetails = {
+                                navBackStack.openRoute(AppRoute.SmartDetails)
+                            },
+                            onOpenVentoyPlugins = {
+                                navBackStack.openRoute(AppRoute.VentoyPlugins)
+                            },
+                            onOpenVentoyMokGuide = {
+                                navBackStack.openRoute(AppRoute.VentoyMokGuide)
+                            },
+                            onExportDiagnostics = onExportDiagnostics,
+                            versionName = installedVersion,
+                            journalOpen = journalOpen,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
                         )
                     }
                 }
-                }
             }
         }
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            containerColor = MaterialTheme.colorScheme.background,
+        ) { _ ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            val covered = currentRoute.overlaysShell() || pickOpen
+            val shellModifier =
+                if (covered) {
+                    Modifier
+                        .fillMaxSize()
+                        .semantics(mergeDescendants = true) { hideFromAccessibility() }
+                } else {
+                    Modifier.fillMaxSize()
+                }
+            if (suiteVisible) {
+                NavigationSuiteScaffold(
+                    layoutType = suiteType,
+                    navigationSuiteItems = {
+                        shellTabsModel.entries.forEach { entry ->
+                            item(
+                                selected = state.tab == entry.tab,
+                                onClick = { onSelectTab(entry.tab) },
+                                enabled = entry.enabled,
+                                icon = { TabIcon(entry.tab) },
+                                label = {
+                                    Text(
+                                        text = entry.tab.title(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                alwaysShowLabel = true,
+                            )
+                        }
+                    },
+                ) {
+                    Box(modifier = shellModifier) { shellBody() }
+                }
+            } else {
+                Box(modifier = shellModifier) { shellBody() }
+            }
+            // One Navigation 3 layer for every secondary destination. MainTabs renders
+            // nothing, so the tab shell underneath stays composed and stateful.
+            NavDisplay(
+                backStack = navBackStack,
+                onBack = { navBackStack.popRoute() },
+                entryProvider = entryProvider {
+                    entry<AppRoute.MainTabs> { }
+                    entry<AppRoute.Settings> {
+                        Surface(
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                                .pointerInput(Unit) { detectTapGestures { } },
+                        ) {
+                            Column(Modifier.fillMaxSize()) {
+                                ThemeModeChooser(
+                                    state = state,
+                                    onIntent = onIntent,
+                                    modifier = Modifier.padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        bottom = 4.dp,
+                                    ),
+                                )
+                                SettingsScreen(
+                                    state = state,
+                                    versionName = installedVersion,
+                                    onIntent = onIntent,
+                                    onBack = backFromSettings,
+                                    onPickBackupFolder = onPickBackupFolder,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                    entry<AppRoute.Logs> {
+                        Surface(
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                                .pointerInput(Unit) { detectTapGestures { } },
+                        ) {
+                            LogScreen(
+                                lines = state.logLines,
+                                focusRequester = logScreenFocus,
+                                onBack = { navBackStack.popRoute() },
+                                onIntent = onIntent,
+                                onExportTrace = onExportTrace,
+                            )
+                        }
+                    }
+                    entry<AppRoute.SmartDetails> {
+                        SmartDetailsRoute(
+                            state = state,
+                            onIntent = onIntent,
+                            onBack = { navBackStack.popRoute() },
+                            onExport = onExportDiagnostics,
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                        )
+                    }
+                    entry<AppRoute.VentoyPlugins> {
+                        VentoyPluginsRoute(
+                            state = state,
+                            onIntent = onIntent,
+                            onBack = { navBackStack.popRoute() },
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                        )
+                    }
+                    entry<AppRoute.VentoyMokGuide> {
+                        VentoyMokGuideRoute(
+                            onBack = { navBackStack.popRoute() },
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                        )
+                    }
+                },
+            )
         }
-        }
+
 
         state.linkOverwriteCandidate
             ?.let { candidate ->
@@ -784,21 +902,6 @@ fun AppShell(
     }
     }
 }
-
-/**
- * Saves the shell presentation flags across rotation and activity recreation. It is a
- * plain boolean, so a list saver is enough; nothing here belongs to the reducer or to
- * the running operation.
- */
-private val ShellPanelStateSaver = listSaver<ShellPanelState, Boolean>(
-    save = {
-        listOf(it.journalScreenOpen)
-    },
-    restore = {
-        ShellPanelState(journalScreenOpen = it[0])
-    },
-)
-
 
 /**
  * Installed `versionName`, read from [android.content.pm.PackageManager] instead of
@@ -1583,6 +1686,18 @@ private fun darkDesignColors() = darkColorScheme(
     errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
     inverseSurface = Color(0xFFE6E6EA), inverseOnSurface = Color.Black,
 )
+
+/** True-black palette for OLED panels; accents stay identical to the dark scheme. */
+private fun amoledDesignColors() =
+    darkDesignColors().copy(
+        background = androidx.compose.ui.graphics.Color.Black,
+        surface = androidx.compose.ui.graphics.Color.Black,
+        surfaceContainerLowest = androidx.compose.ui.graphics.Color.Black,
+        surfaceContainerLow = androidx.compose.ui.graphics.Color(0xFF050505),
+        surfaceContainer = androidx.compose.ui.graphics.Color(0xFF0A0A0A),
+        surfaceContainerHigh = androidx.compose.ui.graphics.Color(0xFF111111),
+        surfaceContainerHighest = androidx.compose.ui.graphics.Color(0xFF161616),
+    )
 
 private fun lightDesignColors() = lightColorScheme(
     primary = Color(0xFF2D55C8), onPrimary = Color(0xFFFFFFFF),

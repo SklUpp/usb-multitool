@@ -26,6 +26,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.SwipeToDismissBox
@@ -1146,7 +1147,10 @@ private fun GlobalSettingsEditorDialog(
     }
     val officialDrafts = drafts.filter { it.key in officialKeySet }
     val customDrafts = drafts.filter { it.key !in officialKeySet }
-    Dialog(onDismissRequest = { requestClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    BasicAlertDialog(
+        onDismissRequest = { requestClose() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface,
@@ -1512,7 +1516,7 @@ private fun AutounattendRawEditorDialog(
             onCancel()
         }
     }
-    Dialog(
+    BasicAlertDialog(
         onDismissRequest = { requestClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
