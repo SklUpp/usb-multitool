@@ -194,8 +194,25 @@ class RescueMapTest {
         assertTrue(operation.mutationAttempted)
         assertEquals(4 * 512L, report.bytesWritten)
         assertEquals(2048UL, report.startLba)
-        assertEquals(listOf(2048UL, 2049UL, 2050UL, 2051UL), disk.writes)
-        assertFalse(disk.writes.any { it < PARTITION_METADATA_SECTORS })
+        // One SCSI command per tuning chunk: 4 sectors fit in any allowed chunk size.
+        assertEquals(listOf(2048UL), disk.writes)
+        assertEquals(listOf(2048L to 4), disk.writtenRanges)
+        assertTrue(disk.writtenRanges.all { it.first >= PARTITION_METADATA_SECTORS.toLong() })
+
+        // A range one sector past the tuning chunk must split into exactly two writes.
+        val chunkSectors = (usb.device.TransferTuning.scsiChunkBytes / 512).toLong()
+        require(chunkSectors >= 1)
+        val splitDisk = RecordingDisk(sectorCount = 4096UL)
+        val splitReport = Diagnostics.writeBenchmark(
+            splitDisk,
+            identity = identity,
+            confirmation = DestructiveConfirmation(identity, splitDisk.geometry.capacityBytes),
+            startLba = 2048UL,
+            sectors = (chunkSectors + 1L).toULong(),
+            operation = DiskOperation("bench-split"),
+        )
+        assertEquals(listOf(2048UL, 2048UL + chunkSectors.toULong()), splitDisk.writes)
+        assertEquals((chunkSectors + 1L) * 512L, splitReport.bytesWritten)
     }
 
     @Test fun readScanNeverWrites() {
