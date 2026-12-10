@@ -682,6 +682,16 @@ private fun BackupCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        // Both writers run from this card; keep their progress/cancel slot here, as the
+        // pre-split shared card did.
+        OperationAction(
+            state = state,
+            onIntent = onIntent,
+            ownerTab = ShellTab.Diagnostics,
+            matchesTitle = { title ->
+                title == OperationTitle.RescueBackup || title == OperationTitle.GptCriticalBackup
+            },
+        )
     }
 }
 
