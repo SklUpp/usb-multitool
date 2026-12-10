@@ -112,6 +112,11 @@ internal fun RawPlanMap(
 
 
     val derivedEnd = count?.let { startLba + it - 1UL }
+    val segments = remember(geometry, disk) { rawMapSegments(geometry.objects, disk) }
+    val hasPartition = geometry.objects.any { it.kind == RawObjectKind.Partition }
+    val hasBoot = geometry.objects.any { it.kind == RawObjectKind.BootArea }
+    val hasTable = geometry.objects.any { it.kind == RawObjectKind.TableArea }
+    val hasFree = segments.any { it.rawObjects.isEmpty() }
     val spoken = if (derivedEnd != null) {
         stringResource(
             R.string.raw_map_summary,
@@ -143,7 +148,7 @@ internal fun RawPlanMap(
     Column(modifier = modifier.fillMaxWidth()) {
         RawUnifiedMap(
             geometry = geometry,
-            segments = remember(geometry) { rawMapSegments(geometry.objects, disk) },
+            segments = segments,
             startLba = startLba,
             sectorCount = count,
             spoken = spokenWithSnap,
@@ -164,11 +169,21 @@ internal fun RawPlanMap(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            LegendItem(rangeColor, stringResource(R.string.raw_map_legend_range))
-            LegendItem(partitionColor, stringResource(R.string.raw_map_legend_partition))
-            LegendItem(bootColor, stringResource(R.string.raw_map_legend_boot))
-            LegendItem(tableColor, stringResource(R.string.raw_map_legend_table))
-            LegendItem(freeColor, stringResource(R.string.partitions_strip_free))
+            if (count != null) {
+                LegendItem(rangeColor, stringResource(R.string.raw_map_legend_range))
+            }
+            if (hasPartition) {
+                LegendItem(partitionColor, stringResource(R.string.raw_map_legend_partition))
+            }
+            if (hasBoot) {
+                LegendItem(bootColor, stringResource(R.string.raw_map_legend_boot))
+            }
+            if (hasTable) {
+                LegendItem(tableColor, stringResource(R.string.raw_map_legend_table))
+            }
+            if (hasFree) {
+                LegendItem(freeColor, stringResource(R.string.partitions_strip_free))
+            }
         }
 
         if (overlaps.isNotEmpty()) {

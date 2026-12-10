@@ -39,6 +39,12 @@ enum class PartitionRole {
 }
 
 
+/** Concrete volume behind [FilesystemId.ISO]; null when the probe did not distinguish it. */
+enum class VolumeKind {
+    Iso9660,
+    Udf,
+}
+
 /** Exact target captured when a file mutation is requested. */
 data class PartitionBinding(
     val device: DeviceIdentity,
@@ -59,6 +65,8 @@ data class PartitionTab(
     /** Real ESP type on disk (GPT ESP GUID or MBR 0xEF), not a name-based guess. */
     val isEfiType: Boolean = false,
     val filesystemId: FilesystemId? = null,
+    /** ISO9660 vs UDF when known; null keeps the honest combined "ISO/UDF" label. */
+    val volumeKind: VolumeKind? = null,
     /** Current filesystem volume label, when the engine can read it. */
     val volumeLabel: String? = null,
     val startLba: ULong? = null,
@@ -98,7 +106,11 @@ data class PartitionTab(
             FilesystemId.EXFAT -> "exFAT"
             FilesystemId.NTFS -> "NTFS"
             FilesystemId.EXT -> "EXT"
-            FilesystemId.ISO -> "ISO9660"
+            FilesystemId.ISO -> when (volumeKind) {
+                VolumeKind.Iso9660 -> "ISO9660"
+                VolumeKind.Udf -> "UDF"
+                null -> "ISO/UDF"
+            }
             null -> ""
         }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="partitions_create_exact_range">Exact range</string>
+    <string name="partitions_create_reason_disabled">Partition actions are disabled on this screen.</string>
+    <string name="partitions_create_reason_range">The range does not fit the free region.</string>
+    <string name="partitions_create_reason_name">Fix the partition name to continue.</string>
+    <string name="partitions_create_reason_label">Fix the volume label to continue.</string>
+    <string name="partitions_create_reason_disagreement">Size, start and end must describe the same range.</string>
+    <string name="partitions_raw_target_label">Write target</string>
+    <string name="partitions_raw_target_whole_disk">Whole disk</string>
+    <string name="partitions_raw_target_selected">Selected partition</string>
+    <string name="partitions_raw_target_free">Free region</string>
+    <string name="partitions_raw_unit_lba">LBA</string>
+    <string name="partitions_raw_unit_mib">MiB</string>
+    <string name="partitions_raw_advanced_title">Advanced verification</string>
+</resources>

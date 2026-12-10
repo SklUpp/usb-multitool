@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="partitions_create_exact_range">Точный диапазон</string>
+    <string name="partitions_create_reason_disabled">Действия с разделами отключены на этом экране.</string>
+    <string name="partitions_create_reason_range">Диапазон не помещается в свободную область.</string>
+    <string name="partitions_create_reason_name">Исправьте имя раздела, чтобы продолжить.</string>
+    <string name="partitions_create_reason_label">Исправьте метку тома, чтобы продолжить.</string>
+    <string name="partitions_create_reason_disagreement">Размер, начало и конец должны описывать один и тот же диапазон.</string>
+    <string name="partitions_raw_target_label">Цель записи</string>
+    <string name="partitions_raw_target_whole_disk">Весь диск</string>
+    <string name="partitions_raw_target_selected">Выбранный раздел</string>
+    <string name="partitions_raw_target_free">Свободная область</string>
+    <string name="partitions_raw_unit_lba">LBA</string>
+    <string name="partitions_raw_unit_mib">МиБ</string>
+    <string name="partitions_raw_advanced_title">Дополнительная проверка</string>
+</resources>

@@ -136,6 +136,7 @@ fun PartitionsScreen(
     var createName by remember { mutableStateOf("") }
     var createLabel by remember { mutableStateOf("") }
     var createFormatId by remember { mutableStateOf<FilesystemId?>(state.selectedFormatId) }
+    var createExactRangeOpen by remember { mutableStateOf(false) }
     var renameTargetId by remember { mutableStateOf<String?>(null) }
     var renameBinding by remember { mutableStateOf<PartitionBinding?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -177,6 +178,7 @@ fun PartitionsScreen(
         createName = ""
         createLabel = ""
         createFormatId = state.selectedFormatId
+        createExactRangeOpen = false
         val firstAligned = region.startLba + if (region.startLba % align == 0UL) 0UL else align - region.startLba % align
         val startMib = if (start >= firstAligned) (start - firstAligned) / align else 0UL
         val sizeMib = alignedCount / align
@@ -291,6 +293,21 @@ fun PartitionsScreen(
             parsedStartMib == sliderStart && parsedEndMib == sliderEnd &&
             sliderEnd > sliderStart
         val valid = regionFits && isAligned && fits && extraValid && mibInputsValid
+        // The confirm button alone would leave the user guessing; field errors cover only
+        // single inputs, so the dialog states the blocking condition that spans them.
+        val blockedReason = when {
+            !state.actionsEnabled -> stringResource(R.string.partitions_create_reason_disabled)
+            !regionFits || !isAligned || firstAligned == null || alignSectors == null ->
+                stringResource(R.string.partitions_create_reason_range)
+            !fits -> stringResource(R.string.partitions_create_reason_range)
+            !sliderVisible || !mibInputsValid ->
+                stringResource(R.string.partitions_create_reason_disagreement)
+            !extraValid -> stringResource(
+                if (nameProblem != null) R.string.partitions_create_reason_name
+                else R.string.partitions_create_reason_label,
+            )
+            else -> null
+        }
 
         AppAlertDialog(
             onDismissRequest = { createRegion = null },
@@ -535,67 +552,6 @@ fun PartitionsScreen(
                                         stateDescription = rangeState
                                     },
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                OutlinedTextField(
-                                    value = startMibInput,
-                                    onValueChange = { input ->
-                                        startMibInput = input
-                                        val s = input.toULongOrNull()
-                                        val e = parsedEndMib
-                                        if (s != null && e != null && s < e && e <= availableMib) {
-                                            val selection = PartitionRangeMath.sectorsFor(
-                                                firstAligned = regionBase,
-                                                regionEnd = regionEnd,
-                                                startMib = s,
-                                                endMib = e,
-                                                sectorsPerMib = mibSectors,
-                                            )
-                                            if (selection != null) {
-                                                startLbaInput = selection.first.toString()
-                                                sectorCount = selection.second.toString()
-                                                sizeMibInput = (e - s).toString()
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    label = { Text(stringResource(R.string.partitions_create_start_mib)) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    isError = startMibProblem != null,
-                                    supportingText = startMibProblem?.let { msg -> { Text(msg) } },
-                                )
-                                OutlinedTextField(
-                                    value = endMibInput,
-                                    onValueChange = { input ->
-                                        endMibInput = input
-                                        val e = input.toULongOrNull()
-                                        val s = parsedStartMib
-                                        if (e != null && s != null && e > s && e <= availableMib) {
-                                            val selection = PartitionRangeMath.sectorsFor(
-                                                firstAligned = regionBase,
-                                                regionEnd = regionEnd,
-                                                startMib = s,
-                                                endMib = e,
-                                                sectorsPerMib = mibSectors,
-                                            )
-                                            if (selection != null) {
-                                                startLbaInput = selection.first.toString()
-                                                sectorCount = selection.second.toString()
-                                                sizeMibInput = (e - s).toString()
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    label = { Text(stringResource(R.string.partitions_create_end_mib)) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    isError = endMibProblem != null,
-                                    supportingText = endMibProblem?.let { msg -> { Text(msg) } },
-                                )
-                            }
                             OutlinedTextField(
                                 value = sizeMibInput,
                                 onValueChange = { input ->
@@ -609,6 +565,85 @@ fun PartitionsScreen(
                                 isError = sizeProblem != null,
                                 supportingText = sizeProblem?.let { msg -> { Text(msg) } },
                             )
+                            TextButton(
+                                onClick = { createExactRangeOpen = !createExactRangeOpen },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.partitions_create_exact_range),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                GlyphIcon(
+                                    glyph = if (createExactRangeOpen) {
+                                        Glyph.ChevronUp
+                                    } else {
+                                        Glyph.ChevronDown
+                                    },
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            if (createExactRangeOpen) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedTextField(
+                                        value = startMibInput,
+                                        onValueChange = { input ->
+                                            startMibInput = input
+                                            val s = input.toULongOrNull()
+                                            val e = parsedEndMib
+                                            if (s != null && e != null && s < e && e <= availableMib) {
+                                                val selection = PartitionRangeMath.sectorsFor(
+                                                    firstAligned = regionBase,
+                                                    regionEnd = regionEnd,
+                                                    startMib = s,
+                                                    endMib = e,
+                                                    sectorsPerMib = mibSectors,
+                                                )
+                                                if (selection != null) {
+                                                    startLbaInput = selection.first.toString()
+                                                    sectorCount = selection.second.toString()
+                                                    sizeMibInput = (e - s).toString()
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        label = { Text(stringResource(R.string.partitions_create_start_mib)) },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        isError = startMibProblem != null,
+                                        supportingText = startMibProblem?.let { msg -> { Text(msg) } },
+                                    )
+                                    OutlinedTextField(
+                                        value = endMibInput,
+                                        onValueChange = { input ->
+                                            endMibInput = input
+                                            val e = input.toULongOrNull()
+                                            val s = parsedStartMib
+                                            if (e != null && s != null && e > s && e <= availableMib) {
+                                                val selection = PartitionRangeMath.sectorsFor(
+                                                    firstAligned = regionBase,
+                                                    regionEnd = regionEnd,
+                                                    startMib = s,
+                                                    endMib = e,
+                                                    sectorsPerMib = mibSectors,
+                                                )
+                                                if (selection != null) {
+                                                    startLbaInput = selection.first.toString()
+                                                    sectorCount = selection.second.toString()
+                                                    sizeMibInput = (e - s).toString()
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        label = { Text(stringResource(R.string.partitions_create_end_mib)) },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        isError = endMibProblem != null,
+                                        supportingText = endMibProblem?.let { msg -> { Text(msg) } },
+                                    )
+                            }
                             if (presets.isNotEmpty()) {
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
@@ -628,6 +663,7 @@ fun PartitionsScreen(
                                         )
                                     }
                                 }
+                            }
                             }
                         }
                     }
@@ -677,6 +713,13 @@ fun PartitionsScreen(
                                 },
                             )
                         }
+                    }
+                    blockedReason?.let { reason ->
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             },
@@ -1097,33 +1140,6 @@ fun PartitionsScreen(
                             !state.partitionTableDamaged &&
                             state.tableValid
                     ),
-                    namesSupported = namesSupported,
-                    onIntent = onIntent,
-                    onRename = { part ->
-                        state.device?.let { device ->
-                            renameTargetId = part.id
-                            renameBinding = PartitionBinding(
-                                device = device,
-                                partitionId = part.id,
-                                startLba = part.startLba,
-                                sectorCount = part.sectorCount,
-                            )
-                            renameText = part.name
-                        }
-                    },
-                    onLabel = { part ->
-                        state.device?.let { device ->
-                            labelTargetId = part.id
-                            labelBinding = PartitionBinding(
-                                device = device,
-                                partitionId = part.id,
-                                startLba = part.startLba,
-                                sectorCount = part.sectorCount,
-                            )
-                            labelText = part.volumeLabel.orEmpty()
-                        }
-                    },
-                    onFilesystemMenu = { filesystemMenuTarget = it },
                     onActions = { actionsSheetOpen = true },
                 )
                 }
@@ -1344,18 +1360,7 @@ private fun PartitionFormatSheet(
                         enabled = state.actionsEnabled,
                         role = Role.RadioButton,
                         onClick = {
-                            onDismiss()
-                            if (target.matches(latestState)) {
-                                formatChoice = formatId
-                                onIntent(
-                                    UiIntent.SelectFormatFilesystem(formatId),
-                                )
-                                onIntent(
-                                    UiIntent.RequestDestructive(
-                                        DestructiveAction.FORMAT_PARTITION,
-                                    ),
-                                )
-                            }
+                            formatChoice = formatId
                         },
                     ) {
                         ListItem(
@@ -1377,6 +1382,27 @@ private fun PartitionFormatSheet(
                         )
                     }
                 }
+            }
+            Button(
+                onClick = {
+                    val chosen = formatChoice ?: return@Button
+                    if (target.matches(latestState)) {
+                        onDismiss()
+                        onIntent(UiIntent.SelectFormatFilesystem(chosen))
+                        onIntent(UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION))
+                    }
+                },
+                enabled = state.actionsEnabled && formatChoice != null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
+                    .heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+            ) {
+                Text(stringResource(R.string.partitions_actions_format))
             }
         }
     }
@@ -1455,11 +1481,6 @@ private fun SelectedPartitionCard(
     selected: PartitionTab,
     blockedHint: String?,
     showBlockedHint: Boolean = true,
-    namesSupported: Boolean,
-    onIntent: (UiIntent) -> Unit,
-    onRename: (PartitionTab) -> Unit,
-    onLabel: (PartitionTab) -> Unit,
-    onFilesystemMenu: (PartitionBinding?) -> Unit,
     onActions: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -1493,29 +1514,15 @@ private fun SelectedPartitionCard(
                 )
             }
         }
-        val geometryKnown = selected.startLba != null && selected.sectorCount != null
-        val renameEnabled = state.actionsEnabled && state.tableValid &&
-            !state.partitionTableDamaged && geometryKnown &&
-            !selected.readOnly && !state.partitionTableAmbiguous && namesSupported
         FactRow(
             label = stringResource(R.string.partitions_info_name_label),
             value = selected.name.ifBlank { "—" },
-            enabled = renameEnabled,
-            interactive = namesSupported,
-            onClick = if (namesSupported) { { onRename(selected) } } else null,
         )
-        val labelFs = selected.filesystemId
-        val labelSupported = labelFs != null && FormatCatalog.supportsVolumeLabelRename(labelFs)
-        val labelEnabled = labelSupported && state.actionsEnabled && state.tableValid &&
-            !state.partitionTableDamaged && !state.partitionTableAmbiguous && blockedHint == null
         FactRow(
             label = stringResource(R.string.partitions_volume_label_label),
             value = selected.volumeLabel?.ifBlank { "—" } ?: "—",
-            enabled = labelEnabled,
-            interactive = labelSupported,
-            onClick = if (labelSupported) { { onLabel(selected) } } else null,
         )
-        if (labelFs == FilesystemId.EXT) {
+        if (selected.filesystemId == FilesystemId.EXT) {
             Text(
                 text = stringResource(R.string.partitions_volume_label_ext_format_only),
                 style = MaterialTheme.typography.labelSmall,
@@ -1525,120 +1532,29 @@ private fun SelectedPartitionCard(
         FactRow(
             label = stringResource(R.string.partitions_filesystem_label),
             value = selected.filesystemLabel.ifEmpty { "—" },
-            enabled = state.actionsEnabled && blockedHint == null,
-            interactive = true,
-            onClick = {
-                state.device?.let { device ->
-                    onFilesystemMenu(
-                        PartitionBinding(
-                            device = device,
-                            partitionId = selected.id,
-                            startLba = selected.startLba,
-                            sectorCount = selected.sectorCount,
-                        ),
-                    )
-                }
-            },
-        )
-        val editRoleEnabled = state.actionsEnabled && state.tableValid &&
-            !state.partitionTableDamaged && geometryKnown &&
-            state.isEfiWriteAllowed(selected)
-        val vtoyRoleDerived = selected.isVtoyEfiRole
-        val typeLabel = stringResource(
-            if (selected.displayEfi) R.string.partitions_info_type_efi
-            else R.string.partitions_info_type_data,
         )
         FactRow(
             label = stringResource(R.string.partitions_info_type_label),
-            value = typeLabel,
-            enabled = editRoleEnabled && !vtoyRoleDerived,
-            interactive = !vtoyRoleDerived,
-            onClick = if (!vtoyRoleDerived) {
-                {
-                    state.device?.let { device ->
-                        onIntent(
-                            UiIntent.RequestSetPartitionRole(
-                                role = if (selected.isEfiType) {
-                                    PartitionRole.Data
-                                } else {
-                                    PartitionRole.Efi
-                                },
-                                target = PartitionBinding(
-                                    device,
-                                    selected.id,
-                                    selected.startLba,
-                                    selected.sectorCount,
-                                ),
-                            ),
-                        )
-                    }
-                }
-            } else null,
+            value = stringResource(
+                if (selected.displayEfi) R.string.partitions_info_type_efi
+                else R.string.partitions_info_type_data,
+            ),
         )
         if (selected.displayEfi && selected.readOnly) {
-            val efiPolicyEnabled = state.isEfiWriteAllowed(selected)
-            val efiBinding = state.device?.let { device ->
-                PartitionBinding(device, selected.id, selected.startLba, selected.sectorCount)
-            }
-            val efiGeometryKnown = selected.startLba != null && selected.sectorCount != null
-            SwitchRow(
+            FactRow(
                 label = stringResource(R.string.efi_allow_writes),
-                checked = efiPolicyEnabled,
-                onCheckedChange = { enabled ->
-                    if (enabled && efiBinding != null) {
-                        onIntent(UiIntent.RequestSetVtoyEfiWritable(efiBinding))
-                    } else if (!enabled) {
-                        onIntent(UiIntent.SetVtoyEfiWritable(selected.id, false))
-                    }
-                },
-                enabled = state.actionsEnabled && !state.partitionTableAmbiguous &&
-                    !state.partitionTableDamaged && state.tableValid && efiBinding != null &&
-                    efiGeometryKnown,
-                hint = null,
+                value = stringResource(
+                    if (state.isEfiWriteAllowed(selected)) R.string.answer_yes
+                    else R.string.answer_no,
+                ),
             )
         }
-        val bootableToggleEnabled = editRoleEnabled && !vtoyRoleDerived
-        val bootableToggleState =
-            stringResource(if (selected.displayBootable) R.string.answer_yes else R.string.answer_no)
         FactRow(
             label = stringResource(R.string.bootable_label),
-            value = bootableToggleState,
-            enabled = bootableToggleEnabled,
-            interactive = !vtoyRoleDerived,
-            onClick = if (!vtoyRoleDerived) {
-                {
-                    state.device?.let { device ->
-                        onIntent(
-                            UiIntent.RequestSetPartitionBootable(
-                                bootable = !selected.bootable,
-                                target = PartitionBinding(
-                                    device,
-                                    selected.id,
-                                    selected.startLba,
-                                    selected.sectorCount,
-                                ),
-                            ),
-                        )
-                    }
-                }
-            } else null,
-        )
-        Button(
-            onClick = {
-                onIntent(UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION))
-            },
-            enabled = state.actionsEnabled && blockedHint == null &&
-                !state.partitionTableDamaged,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            value = stringResource(
+                if (selected.displayBootable) R.string.answer_yes else R.string.answer_no,
             ),
-        ) {
-            Text(stringResource(R.string.partitions_delete_action))
-        }
+        )
     }
 }
 
@@ -1808,10 +1724,6 @@ private fun SelectedPartitionActionsSheet(
 private fun FactRow(
     label: String,
     value: String,
-    enabled: Boolean = true,
-    interactive: Boolean = false,
-    mono: Boolean = false,
-    onClick: (() -> Unit)? = null,
 ) {
     ListItem(
         headlineContent = {
@@ -1826,55 +1738,17 @@ private fun FactRow(
         supportingContent = {
             Text(
                 text = value,
-                style = if (mono) {
-                    MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                    )
-                } else {
-                    MaterialTheme.typography.bodyMedium
-                },
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                },
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        trailingContent = if (interactive && onClick != null) {
-            {
-                GlyphIcon(
-                    glyph = Glyph.Edit,
-                    modifier = Modifier.size(18.dp),
-                    tint = if (!enabled) {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                )
-            }
-        } else {
-            null
-        },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .heightIn(min = 48.dp)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        enabled = enabled,
-                        role = Role.Button,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                },
-            ),
+            .heightIn(min = 48.dp),
     )
 }
 
@@ -2006,117 +1880,221 @@ private fun RawWriteSection(
                 val selected = state.selectedPartition()
 
                 val geometry = state.rawGeometry
+                val rawAlignSectors = mibAlignSectors(state.diskSectorSize) ?: 1UL
+                val rawSectorSize = (state.rawGeometry?.sectorSize ?: state.diskSectorSize)
+                    .takeIf { it > 0 }
+                val defaultTarget = when {
+                    selected?.startLba != null -> RawTarget.Selected
+                    state.freeRegions.any { it.sectorCount > 0UL } -> RawTarget.Free
+                    else -> RawTarget.Custom
+                }
+                val defaultStartLba = when (defaultTarget) {
+                    RawTarget.WholeDisk -> 0UL
+                    RawTarget.Selected -> selected?.startLba ?: 0UL
+                    RawTarget.Free ->
+                        state.freeRegions.firstOrNull { it.sectorCount > 0UL }?.startLba ?: 0UL
+                    RawTarget.Custom -> 0UL
+                }
+                val defaultAlignedStart =
+                    PartitionRangeMath.alignUp(defaultStartLba, rawAlignSectors)
                 var customStart by rememberSaveable(
                     state.device?.identity,
                     state.device?.attachGeneration,
                     state.selectedPartitionId,
                     state.imageUri,
                     state.stagedRawImagePath,
-                ) { mutableStateOf("0") }
+                ) { mutableStateOf(defaultAlignedStart.toString()) }
                 var customStartMib by rememberSaveable(
                     state.device?.identity,
                     state.device?.attachGeneration,
                     state.selectedPartitionId,
                     state.imageUri,
                     state.stagedRawImagePath,
-                ) { mutableStateOf("0") }
-                val rawAlignSectors = mibAlignSectors(state.diskSectorSize) ?: 1UL
+                ) {
+                    mutableStateOf(
+                        rawSectorSize?.let { formatMibInput(defaultAlignedStart, it) }.orEmpty(),
+                    )
+                }
+                var rawTargetName by rememberSaveable(
+                    state.device?.identity,
+                    state.device?.attachGeneration,
+                    state.selectedPartitionId,
+                    state.imageUri,
+                    state.stagedRawImagePath,
+                ) { mutableStateOf(defaultTarget.name) }
+                var rawUnitName by rememberSaveable(
+                    state.device?.identity,
+                    state.device?.attachGeneration,
+                    state.selectedPartitionId,
+                    state.imageUri,
+                    state.stagedRawImagePath,
+                ) { mutableStateOf(RawStartUnit.Lba.name) }
+                val rawTarget = RawTarget.valueOf(rawTargetName)
+                val rawUnit = RawStartUnit.valueOf(rawUnitName)
+                fun setRawStart(lba: ULong) {
+                    val aligned = PartitionRangeMath.alignUp(lba, rawAlignSectors)
+                    customStart = aligned.toString()
+                    customStartMib = rawSectorSize?.let { formatMibInput(aligned, it) }.orEmpty()
+                }
+                fun chooseRawTarget(target: RawTarget) {
+                    rawTargetName = target.name
+                    when (target) {
+                        RawTarget.WholeDisk -> setRawStart(0UL)
+                        RawTarget.Selected -> setRawStart(selected?.startLba ?: 0UL)
+                        RawTarget.Free -> setRawStart(
+                            state.freeRegions.firstOrNull { it.sectorCount > 0UL }?.startLba ?: 0UL,
+                        )
+                        RawTarget.Custom -> Unit
+                    }
+                }
                 val typedCustomStart = customStart.trim().toULongOrNull()
                 val alignedCustomStart = typedCustomStart?.let { value ->
                     PartitionRangeMath.alignUp(value, rawAlignSectors)
                 }
-                val rawSectorSize = (state.rawGeometry?.sectorSize ?: state.diskSectorSize)
-                    .takeIf { it > 0 }
-                val lbaValue = customStart
                 val mibValue = customStartMib
-                if (alignedCustomStart == 0UL) {
-                    Text(
-                        text = stringResource(R.string.raw_write_whole_disk_warning),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
                 val typedMib = mibValue.replace(',', '.').toBigDecimalOrNull()
                 val mibError = mibValue.isNotBlank() &&
                     (typedMib == null ||
                         rawSectorSize == null ||
                         typedMib < java.math.BigDecimal.ZERO ||
                         rawStartLbaFromMib(mibValue, rawSectorSize) == null)
+                Text(
+                    text = stringResource(R.string.partitions_raw_target_label),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FilterChip(
+                        selected = rawTarget == RawTarget.WholeDisk,
+                        onClick = { chooseRawTarget(RawTarget.WholeDisk) },
+                        enabled = state.actionsEnabled,
+                        label = { Text(stringResource(R.string.partitions_raw_target_whole_disk)) },
+                    )
+                    FilterChip(
+                        selected = rawTarget == RawTarget.Selected,
+                        onClick = { chooseRawTarget(RawTarget.Selected) },
+                        enabled = state.actionsEnabled && selected?.startLba != null,
+                        label = { Text(stringResource(R.string.partitions_raw_target_selected)) },
+                    )
+                    FilterChip(
+                        selected = rawTarget == RawTarget.Free,
+                        onClick = { chooseRawTarget(RawTarget.Free) },
+                        enabled = state.actionsEnabled &&
+                            state.freeRegions.any { it.sectorCount > 0UL },
+                        label = { Text(stringResource(R.string.partitions_raw_target_free)) },
+                    )
+                }
+                if (rawTarget == RawTarget.WholeDisk) {
+                    Text(
+                        text = stringResource(R.string.raw_write_whole_disk_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedTextField(
-                        value = lbaValue,
+                        value = if (rawUnit == RawStartUnit.Lba) customStart else customStartMib,
                         onValueChange = { text ->
-                            val digits = text.filter { ch -> ch.isDigit() }
-                            customStart = digits
-                            customStartMib = digits.toULongOrNull()?.let { typed ->
-                                val aligned = PartitionRangeMath.alignUp(
-                                    typed,
-                                    rawAlignSectors,
-                                )
-                                rawSectorSize?.let { formatMibInput(aligned, it) }.orEmpty()
-                            }.orEmpty()
+                            rawTargetName = RawTarget.Custom.name
+                            if (rawUnit == RawStartUnit.Lba) {
+                                val digits = text.filter { ch -> ch.isDigit() }
+                                customStart = digits
+                                customStartMib = digits.toULongOrNull()?.let { typed ->
+                                    PartitionRangeMath.alignUp(typed, rawAlignSectors)
+                                }?.let { aligned ->
+                                    rawSectorSize?.let { size -> formatMibInput(aligned, size) }
+                                }.orEmpty()
+                            } else {
+                                val normalized = text
+                                    .filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
+                                    .replace(',', '.')
+                                customStartMib = normalized
+                                rawSectorSize
+                                    ?.let { rawStartLbaFromMib(normalized, it) }
+                                    ?.let { customStart = it.toString() }
+                            }
                         },
-                        label = { Text(stringResource(R.string.raw_write_start_label)) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (rawUnit == RawStartUnit.Lba) {
+                                        R.string.raw_write_start_label
+                                    } else {
+                                        R.string.raw_write_start_mib_label
+                                    },
+                                ),
+                            )
+                        },
                         singleLine = true,
-                        isError = lbaValue.isNotBlank() && lbaValue.toULongOrNull() == null,
+                        isError = if (rawUnit == RawStartUnit.Lba) {
+                            customStart.isNotBlank() && customStart.toULongOrNull() == null
+                        } else {
+                            mibError
+                        },
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
+                            keyboardType = if (rawUnit == RawStartUnit.Lba) {
+                                KeyboardType.Number
+                            } else {
+                                KeyboardType.Decimal
+                            },
                             imeAction = ImeAction.Done,
                         ),
                         keyboardActions = KeyboardActions(
                             onDone = {
-                                alignedCustomStart?.let {
-                                    customStart = it.toString()
-                                    rawSectorSize?.let { size ->
-                                        customStartMib = formatMibInput(it, size)
-                                    }
-                                }
+                                alignedCustomStart?.let { setRawStart(it) }
                             },
                         ),
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
-                        value = mibValue,
-                        onValueChange = { text ->
-                            val normalized = text
-                                .filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
-                                .replace(',', '.')
-                            customStartMib = normalized
-                            rawSectorSize
-                                ?.let { rawStartLbaFromMib(normalized, it) }
-                                ?.let { customStart = it.toString() }
+                    FilterChip(
+                        selected = rawUnit == RawStartUnit.Lba,
+                        onClick = {
+                            if (rawUnit != RawStartUnit.Lba) {
+                                (alignedCustomStart ?: typedCustomStart)?.let { lba -> setRawStart(lba) }
+                                rawUnitName = RawStartUnit.Lba.name
+                            }
                         },
-                        label = { Text(stringResource(R.string.raw_write_start_mib_label)) },
-                        singleLine = true,
-                        isError = mibError,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Decimal,
-                            imeAction = ImeAction.Done,
-                        ),
-                        modifier = Modifier.weight(1f),
+                        enabled = state.actionsEnabled,
+                        label = { Text(stringResource(R.string.partitions_raw_unit_lba)) },
+                    )
+                    FilterChip(
+                        selected = rawUnit == RawStartUnit.Mib,
+                        onClick = {
+                            if (rawUnit != RawStartUnit.Mib) {
+                                (alignedCustomStart ?: typedCustomStart)?.let { lba -> setRawStart(lba) }
+                                rawUnitName = RawStartUnit.Mib.name
+                            }
+                        },
+                        enabled = state.actionsEnabled && rawSectorSize != null,
+                        label = { Text(stringResource(R.string.partitions_raw_unit_mib)) },
                     )
                 }
-                    alignedCustomStart
-                        ?.takeIf { it != typedCustomStart }
-                        ?.let { aligned ->
-                            Text(
-                                text = stringResource(
-                                    R.string.raw_write_start_aligned,
-                                    aligned.toLong(),
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                alignedCustomStart
+                    ?.takeIf { it != typedCustomStart }
+                    ?.let { aligned ->
+                        Text(
+                            text = stringResource(
+                                R.string.raw_write_start_aligned,
+                                aligned.toLong(),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 geometry?.let { liveGeometry ->
                     RawPlanMap(
                         geometry = liveGeometry,
                         startLba = alignedCustomStart ?: 0UL,
                         sectorCount = sourceSectors?.toULong(),
                         onStartChange = { started ->
+                            rawTargetName = RawTarget.Custom.name
                             customStart = started.toString()
                             rawSectorSize?.let { size ->
                                 customStartMib = formatMibInput(started, size)
@@ -2124,6 +2102,33 @@ private fun RawWriteSection(
                         },
                     )
                 }
+                val draftStart: ULong? = alignedCustomStart
+                val plan = geometry?.let { live ->
+                    draftStart?.let { RawRangePlan.planFromSourceSize(it, sourceBytes, live) }
+                }
+                val planRange = (plan as? RawWritePlan.Ready)?.range
+                val planProblems =
+                    ((plan as? RawWritePlan.Rejected)?.problems ?: emptySet())
+                        .filterNot { sourceBytes == null && it == RawRangeProblem.SourceSizeUnknown }
+                        .toSet()
+                var rawAdvancedOpen by rememberSaveable(
+                    state.imageUri,
+                    state.stagedRawImagePath,
+                ) { mutableStateOf(false) }
+                TextButton(
+                    onClick = { rawAdvancedOpen = !rawAdvancedOpen },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.partitions_raw_advanced_title),
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlyphIcon(
+                        glyph = if (rawAdvancedOpen) Glyph.ChevronUp else Glyph.ChevronDown,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                if (rawAdvancedOpen) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = stringResource(R.string.raw_verify_mode_label),
@@ -2174,19 +2179,7 @@ private fun RawWriteSection(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (geometry == null) {
-                    EmptyHint(stringResource(R.string.raw_write_geometry_unavailable))
-                } else {
-                    val draftStart: ULong? = alignedCustomStart
-                    val plan = draftStart?.let {
-                        RawRangePlan.planFromSourceSize(it, sourceBytes, geometry)
-                    }
-                    val planRange = (plan as? RawWritePlan.Ready)?.range
-                    val planProblems =
-                        ((plan as? RawWritePlan.Rejected)?.problems ?: emptySet())
-                            .filterNot { sourceBytes == null && it == RawRangeProblem.SourceSizeUnknown }
-                            .toSet()
-
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (state.rawSizeMeasuring) {
                         Text(
                             text = stringResource(R.string.raw_write_size_measuring),
@@ -2243,6 +2236,58 @@ private fun RawWriteSection(
                             Text(stringResource(R.string.settings_retry))
                         }
                     }
+                    if (geometry != null && planRange != null) {
+                        val attachment = state.device?.let {
+                            RangeProbeAttachment(
+                                identity = it.identity,
+                                attachGeneration = it.attachGeneration,
+                            )
+                        }
+                        val probe = state.rangeProbe
+                        val probeFresh = attachment != null && probe != null && probe.matches(
+                            planRange,
+                            geometry.diskSectorCount,
+                            geometry.sectorSize,
+                            attachment,
+                        )
+                        TextButton(
+                            onClick = {
+                                onIntent(
+                                    UiIntent.RequestRangeProbe(
+                                        planRange.startLba,
+                                        planRange.sectorCount,
+                                    ),
+                                )
+                            },
+                            enabled = state.actionsEnabled,
+                        ) {
+                            Text(stringResource(R.string.raw_probe_action))
+                        }
+                        if (probeFresh && probe != null) {
+                            Text(
+                                text = when (probe.finding) {
+                                    RangeProbeFinding.DataPresent -> stringResource(
+                                        R.string.raw_probe_data_present,
+                                        probe.dataSectors,
+                                        probe.sampledSectors.size,
+                                    )
+                                    RangeProbeFinding.NoDataInSamples -> stringResource(
+                                        R.string.raw_probe_no_data_sampled,
+                                        probe.sampledSectors.size,
+                                    )
+                                    RangeProbeFinding.Unknown ->
+                                        stringResource(R.string.raw_probe_unknown)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                }
+                if (geometry == null) {
+                    EmptyHint(stringResource(R.string.raw_write_geometry_unavailable))
+                } else {
 
                     val rangeAssessment = planRange?.let { range ->
                         assessRawRange(
@@ -2344,56 +2389,6 @@ private fun RawWriteSection(
                         }
                     }
 
-                    val attachment = state.device?.let {
-                        RangeProbeAttachment(
-                            identity = it.identity,
-                            attachGeneration = it.attachGeneration,
-                        )
-                    }
-                    val probe = state.rangeProbe
-                    val probeFresh = planRange?.let { range ->
-                        attachment != null && probe != null && probe.matches(
-                            range,
-                            geometry.diskSectorCount,
-                            geometry.sectorSize,
-                            attachment,
-                        )
-                    } == true
-                    if (planRange != null) {
-                        TextButton(
-                            onClick = {
-                                onIntent(
-                                    UiIntent.RequestRangeProbe(
-                                        planRange.startLba,
-                                        planRange.sectorCount,
-                                    ),
-                                )
-                            },
-                            enabled = state.actionsEnabled,
-                        ) {
-                            Text(stringResource(R.string.raw_probe_action))
-                        }
-                    }
-                    if (probeFresh && probe != null) {
-                        Text(
-                            text = when (probe.finding) {
-                                RangeProbeFinding.DataPresent -> stringResource(
-                                    R.string.raw_probe_data_present,
-                                    probe.dataSectors,
-                                    probe.sampledSectors.size,
-                                )
-                                RangeProbeFinding.NoDataInSamples -> stringResource(
-                                    R.string.raw_probe_no_data_sampled,
-                                    probe.sampledSectors.size,
-                                )
-                                RangeProbeFinding.Unknown ->
-                                    stringResource(R.string.raw_probe_unknown)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
                     OperationAction(
                         state = state,
                         onIntent = onIntent,
@@ -2420,6 +2415,10 @@ private fun RawWriteSection(
         }
     }
 }
+
+private enum class RawTarget { WholeDisk, Selected, Free, Custom }
+
+private enum class RawStartUnit { Lba, Mib }
 
 private data class RawRangeAssessment(
     val ok: Boolean,
@@ -2501,7 +2500,9 @@ private fun assessRawRange(
 
     val message = when {
         wholeDisk -> stringResource(R.string.partitions_raw_range_whole_disk)
-        !refinedOk -> stringResource(R.string.partitions_raw_range_touches_protected)
+        // RawPlanMap already lists every covered object once, so a second generic
+        // "touches protected" line would repeat the same facts.
+        !refinedOk -> null
         roEfiBlocked -> stringResource(R.string.partitions_raw_range_ro_efi)
         else -> stringResource(R.string.partitions_raw_range_ok)
     }
