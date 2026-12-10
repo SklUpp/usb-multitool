@@ -48,7 +48,11 @@ internal fun mapWholeDiskTab(disk: UsbDisk): PartitionTab? {
     val volume = VirtualPartition(0UL, disk.sectorCount, disk)
     val filesystem = runCatching { usb.fs.Filesystem.probe(volume) }.getOrNull() ?: return null
     val label = runCatching { usb.fs.Filesystem.readLabel(volume, filesystem) }.getOrNull()
-    val kind = runCatching { probeVolumeKind(volume) }.getOrNull()
+    val kind = if (filesystem == usb.fs.FilesystemId.ISO) {
+        runCatching { probeVolumeKind(volume) }.getOrNull()
+    } else {
+        null
+    }
     return PartitionTab(
         id = WHOLE_DISK_VOLUME_ID,
         name = label.orEmpty().ifBlank { "ISO/IMG" },

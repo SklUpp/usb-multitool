@@ -42,6 +42,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -274,13 +275,12 @@ fun FilesScreen(
     val writeAccess = selected?.let(state::partitionWriteAccess) ?: PartitionWriteAccess.Unknown
     val volumeWritable = writeAccess != PartitionWriteAccess.ReadOnly &&
         writeAccess != PartitionWriteAccess.DriverReadOnly
-    // Upload is offered only after the driver measured a read-write handle. Unknown or a
-    // read-only handle never paints an enabled copy action.
-    val writeVerified = writeAccess == PartitionWriteAccess.ReadWrite
     // An unconfirmed close/sync stays read-only until the volume is reconnected.
     val syncWarning = volumeSyncUnconfirmedWarning(state)
     val canWrite = canAct && volumeWritable && syncWarning == null
-    val canUpload = canAct && writeVerified && syncWarning == null
+    // Upload uses the same volume-level fact as rename/delete: the usage probe mounts
+    // read-only by design, so a measured ReadWrite handle never exists in production.
+    val canUpload = canWrite
     val uploading = state.operation?.takeIf {
         it.title is OperationTitle.UploadBatch && !it.state.isTerminal()
     }
@@ -1567,7 +1567,8 @@ internal fun PartitionDropdown(
     val label = stringResource(R.string.files_partition_radio_group)
     // One volume cannot be switched; a disabled dropdown would hide the access badge
     // behind a dead 56 dp control. Show the same facts as a compact read-only row.
-    if (partitions.size <= 1) {
+    if (partitions.isEmpty()) return
+    if (partitions.size == 1) {
         PartitionSummaryRow(
             partition = selected,
             access = selected?.let(writeAccessOf) ?: PartitionWriteAccess.Unknown,
