@@ -544,7 +544,7 @@ class MainActivityPickerRecoveryTest {
             assertEquals(uriNew.toString(), vm.state.backupUri)
             assertNotNull(vm.state.backupInspection)
             assertEquals(uriNew.toString(), vm.state.backupInspection?.uri)
-            assertEquals(1, vm.journal.value.count { it.contains("GPT backup picked:") })
+            assertEquals(1, vm.journalLines.count { it.contains("GPT backup picked:") })
         } finally {
             releaseOld.countDown()
             Dispatchers.resetMain()

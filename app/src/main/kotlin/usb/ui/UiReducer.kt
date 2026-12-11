@@ -1303,56 +1303,61 @@ internal fun scheduleFilesystemUsageRequest(
 }
 
 /**
+ * One journal row plus the operation that produced it. The tag is not displayed; the
+ * status dialog filters the single journal with it instead of keeping a second list.
+ */
+data class JournalEntry(val line: String, val operationToken: OperationToken? = null)
+
+/**
  * Journal transitions for the shell log that lives outside [AppUiState].
  *
  * Keeping this list in `MainViewModel.journal` (a `StateFlow`) means a 1 Hz
  * [UiIntent.AppendLog] no longer republishes the root UI state and rebuilds the active
  * screen. The bounded append/clear rules are still pure, so host tests can cover them.
+ * [operationToken] tags a line with the operation running when it was appended.
  */
 object JournalReducer {
-    fun reduce(lines: List<String>, intent: UiIntent): List<String>? = when (intent) {
-        is UiIntent.AppendLog -> appendBoundedLine(lines, intent.line)
+    fun reduce(
+        entries: List<JournalEntry>,
+        intent: UiIntent,
+        operationToken: OperationToken? = null,
+    ): List<JournalEntry>? = when (intent) {
+        is UiIntent.AppendLog ->
+            appendBoundedEntry(entries, JournalEntry(intent.line, operationToken))
         UiIntent.ClearLog -> emptyList()
         else -> null
     }
 }
 
 /**
- * Operation-scoped log transitions for the flow outside [AppUiState]. The status dialog
- * shows only the lines for the current operation (and the idle gap after a clear); a new
- * operation or an explicit clear starts a fresh list.
+ * Current-operation tail of the single journal: lines tagged with [token], in order.
+ * Empty when no operation is live; the tail stays bounded by the journal cap.
  */
-object OperationLogReducer {
-    fun reduce(
-        lines: List<String>,
-        state: AppUiState,
-        intent: UiIntent,
-        /** A detached attachment may still be the operation's own stick (carried token). */
-        preserveOnDetach: Boolean = false,
-    ): List<String> = when (intent) {
-        is UiIntent.AppendLog -> appendBoundedLine(lines, intent.line)
-        is UiIntent.OperationBegan -> emptyList()
-        is UiIntent.OperationCleared ->
-            if (state.operation?.token == intent.token) emptyList() else lines
-        is UiIntent.DeviceChanged ->
-            if (preserveOnDetach || sameStick(state.device, intent.device)) lines else emptyList()
-        else -> lines
-    }
-
-    private fun sameStick(previous: DeviceIdentity?, incoming: DeviceIdentity?): Boolean =
-        incoming != null &&
-            previous != null &&
-            incoming.identity == previous.identity &&
-            incoming.attachGeneration == previous.attachGeneration
+internal fun operationJournalLines(
+    entries: List<JournalEntry>,
+    token: OperationToken?,
+): List<String> = if (token == null) {
+    emptyList()
+} else {
+    entries.asSequence()
+        .filter { it.operationToken == token }
+        .map { it.line }
+        .toList()
 }
 
-/** Appends one line, trimming runaway text and dropping the oldest at [AppUiState.LOG_MAX_LINES]. */
-internal fun appendBoundedLine(lines: List<String>, line: String): List<String> {
-    val trimmed = line.take(500) // guard runaway lines
-    return if (lines.size >= AppUiState.LOG_MAX_LINES) {
-        lines.drop(lines.size - AppUiState.LOG_MAX_LINES + 1) + trimmed
+/**
+ * Appends one row, trimming runaway text and dropping the oldest at
+ * [AppUiState.LOG_MAX_LINES].
+ */
+internal fun appendBoundedEntry(
+    entries: List<JournalEntry>,
+    entry: JournalEntry,
+): List<JournalEntry> {
+    val trimmed = entry.copy(line = entry.line.take(500)) // guard runaway lines
+    return if (entries.size >= AppUiState.LOG_MAX_LINES) {
+        entries.drop(entries.size - AppUiState.LOG_MAX_LINES + 1) + trimmed
     } else {
-        lines + trimmed
+        entries + trimmed
     }
 }
 
@@ -2759,12 +2764,11 @@ object UiReducer {
 
         is UiIntent.Status -> ReduceResult(state.withStatus(intent.message))
 
-        // The journal and the operation-scoped log both live in MainViewModel flows;
-        // appending must not copy AppUiState or republish the root shell state.
+        // The journal lives in a MainViewModel flow; appending must not copy AppUiState
+        // or republish the root shell state.
         is UiIntent.AppendLog -> ReduceResult(state)
 
         // No confirmation, no operation gate: the user asked for an empty journal now.
-        // ClearLog retires the full journal only; the operation-scoped log is untouched.
         UiIntent.ClearLog -> ReduceResult(state)
 
         else -> ReduceResult(state)

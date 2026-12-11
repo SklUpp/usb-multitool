@@ -77,9 +77,9 @@ import usb.ui.UiIntent
 import usb.ui.UiMessage
 import usb.ui.UiMessageKey
 import usb.ui.UiReducer
+import usb.ui.JournalEntry
 import usb.ui.JournalReducer
-import usb.ui.OperationLogReducer
-import usb.ui.appendBoundedLine
+import usb.ui.appendBoundedEntry
 import usb.ui.AppLanguage
 import usb.ui.AppThemeMode
 import usb.ui.VentoyPluginSettings
@@ -182,16 +182,14 @@ class MainViewModel(
      * Full shell journal. Lives outside [AppUiState] so appending a line (Files and
      * destructive operations log once per second) does not publish a new root state and
      * recompose the active screen. Bounded by [JournalReducer]; cleared only on request.
+     * Rows are tagged with the operation running when they were appended, so the status
+     * dialog can show the current operation without a second list.
      */
-    private val _journal = MutableStateFlow<List<String>>(emptyList())
-    val journal: StateFlow<List<String>> = _journal.asStateFlow()
+    private val _journal = MutableStateFlow<List<JournalEntry>>(emptyList())
+    val journal: StateFlow<List<JournalEntry>> = _journal.asStateFlow()
 
-    /**
-     * Operation-scoped log for the status dialog. Also outside [AppUiState], so appends
-     * never copy the root state; cleared on operation begin/clear and on a stick change.
-     */
-    private val _operationLog = MutableStateFlow<List<String>>(emptyList())
-    val operationLog: StateFlow<List<String>> = _operationLog.asStateFlow()
+    /** Untagged display/export text of [journal]. */
+    val journalLines: List<String> get() = _journal.value.map { it.line }
 
     /** Latched when a Ventoy volume/disk close could not be confirmed; never auto-cleared. */
     @Volatile private var unconfirmedVentoyClose: Throwable? = null
@@ -772,7 +770,9 @@ class MainViewModel(
         }
         // Keep the out-of-state journal current before any reducer work: append/clear
         // never touch AppUiState, so a log line cannot republish the root shell state.
-        JournalReducer.reduce(_journal.value, intent)?.let { _journal.value = it }
+        // Lines appended while an operation is live carry its token for the status dialog.
+        JournalReducer.reduce(_journal.value, intent, state.operation?.token)
+            ?.let { _journal.value = it }
         // A reset must beat every inspection already in flight, not just the UI fields.
         when (intent) {
             UiIntent.ResetRescueSelection -> safBackup.invalidateRescueSelection()
@@ -858,18 +858,6 @@ class MainViewModel(
                 intent.device == null &&
                 isUsbDetached(intent.presence) &&
                 state.operation?.let { operationGenerations[it.token] == attachGeneration } == true
-        // Non-lifecycle intents still feed the status dialog: AppendLog appends, a stick
-        // change clears unless the carried operation belongs to the detached stick, and
-        // ClearLog intentionally leaves the scoped log alone. OperationBegan/Updated are
-        // applied below only when the generation fence accepts them.
-        if (intent !is UiIntent.OperationBegan && intent !is UiIntent.OperationUpdated) {
-            _operationLog.value = OperationLogReducer.reduce(
-                _operationLog.value,
-                state,
-                intent,
-                preserveOnDetach = preserveNoDeviceOperation,
-            )
-        }
         val result = UiReducer.reduce(state, intent)
         var adjustedResult =
             if (preserveNoDeviceOperation && result.state.operation == null) {
@@ -917,11 +905,6 @@ class MainViewModel(
             acceptedOperationIntent = operationGenerationMatches &&
                 adjustedResult.state !== state && adjustedResult.state.operation == current
             if (acceptedOperationIntent) {
-                _operationLog.value = OperationLogReducer.reduce(
-                    _operationLog.value,
-                    state,
-                    intent,
-                )
                 val previous = state.operation
                 if (previous?.state != current.state ||
                     previous?.title != current.title ||
@@ -944,12 +927,14 @@ class MainViewModel(
                         "gen" to liveAttachmentGeneration,
                         "detail" to detail,
                     )
-                    // A new operation clears the scoped flow before this line is appended;
-                    // it then receives this first status line. The full journal gets the
-                    // same line and survives operation boundaries.
+                    // The single journal survives operation boundaries; this line is
+                    // tagged with the running operation so the status dialog can show
+                    // exactly that operation's tail.
                     val operationLine = logLine(message)
-                    _journal.value = appendBoundedLine(_journal.value, operationLine)
-                    _operationLog.value = appendBoundedLine(_operationLog.value, operationLine)
+                    _journal.value = appendBoundedEntry(
+                        _journal.value,
+                        JournalEntry(operationLine, current.token),
+                    )
                 }
             }
         }

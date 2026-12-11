@@ -1384,7 +1384,7 @@ data class AppUiState(
             diskLayoutConfirmation != null
 
     val actionsEnabled: Boolean
-        get() = deviceReady && !deviceBusy && !hasPendingConsent
+        get() = deviceReady && !deviceBusy && pendingConfirmation == null
 
     val isRunning: Boolean
         get() = operation?.state == OperationState.Running

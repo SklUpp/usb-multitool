@@ -21,8 +21,8 @@ JNI-движки; UI не имеет доступа к устройствам н
 | SAF | `usb.saf` | документы телефона: папки, backup, checkpoint, экспорт |
 
 `AppUiState` — основной источник UI-истины; исключения — высокочастотный
-`progressFlow: StateFlow<OperationProgress?>` (тикер прогресса) и два журнала
-(`journal`, `operationLog`): добавление строки лога не публикует новый корневой state.
+`progressFlow: StateFlow<OperationProgress?>` (тикер прогресса) и единый журнал
+(`journal`): добавление строки лога не публикует новый корневой state.
 Файловый экран держит свои поля в `AppUiState.filesScreen: FilesUiState`. Экраны получают `state` и `onIntent`, не создают сервисы и не
 читают USB. Composition root — `viewModelFactory` в `MainActivity.kt:67-72`; `MainViewModel`
 исполняет `UiEffect` и держит `DiskWorkAccess`-порт; SAF-пикер и preview-чтение

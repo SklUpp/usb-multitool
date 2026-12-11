@@ -150,15 +150,13 @@ class OperationTransitionsTest {
         assertEquals(current.state, diagnostic.state)
         assertTrue(diagnostic.effects.isEmpty())
         val line = "Volume close/sync unconfirmed: old close failure"
-        // Both journals live outside AppUiState and keep the same append-only rule.
-        assertEquals(
-            listOf(line),
-            JournalReducer.reduce(emptyList(), UiIntent.AppendLog(line)),
-        )
-        assertEquals(
-            listOf(line),
-            OperationLogReducer.reduce(emptyList(), current.state, UiIntent.AppendLog(line)),
-        )
+        // The single journal tags the line with the operation live when it arrives; that
+        // tag is what the status dialog filters on.
+        val token = current.state.operation!!.token
+        val appended = JournalReducer.reduce(emptyList(), UiIntent.AppendLog(line), token)
+        assertEquals(listOf(JournalEntry(line, token)), appended)
+        assertEquals(listOf(line), operationJournalLines(appended.orEmpty(), token))
+        assertEquals(emptyList<String>(), operationJournalLines(appended.orEmpty(), null))
     }
 
     @Test
@@ -178,61 +176,49 @@ class OperationTransitionsTest {
     }
 
     @Test
-    fun operationLogClearsOnlyForTheCurrentOperationToken() {
+    fun journalHistorySurvivesOperationClearAndFiltersByToken() {
+        val oldToken = OperationTokenGenerator.next()
         val token = OperationTokenGenerator.next()
-        val running = UiReducer.reduce(
-            ready(),
-            UiIntent.OperationBegan(OperationProgress(OperationState.Running, OperationTitle.Upload, token)),
-        ).state
-        var lines = listOf("kept")
-        lines = OperationLogReducer.reduce(
-            lines,
-            running,
-            UiIntent.OperationCleared(OperationTokenGenerator.next()),
+        val entries = listOf(
+            JournalEntry("idle"),
+            JournalEntry("old operation line", oldToken),
+            JournalEntry("current operation line", token),
         )
-        assertEquals(listOf("kept"), lines)
-        lines = OperationLogReducer.reduce(lines, running, UiIntent.OperationCleared(token))
-        assertEquals(emptyList<String>(), lines)
+        // OperationCleared retires the status strip, not the journal.
+        assertEquals(
+            null,
+            JournalReducer.reduce(entries, UiIntent.OperationCleared(token), token),
+        )
+        assertEquals(listOf("current operation line"), operationJournalLines(entries, token))
+        assertEquals(listOf("old operation line"), operationJournalLines(entries, oldToken))
+        assertEquals(emptyList<String>(), operationJournalLines(entries, null))
     }
 
     @Test
-    fun operationScopedLogResetsOnNewOperationAndKeepsJournalHistory() {
-        var journal: List<String> = emptyList()
+    fun journalKeepsHistoryAcrossOperationsAndFiltersByToken() {
+        var journal: List<JournalEntry> = emptyList()
         journal = JournalReducer.reduce(journal, UiIntent.AppendLog("device ready")).orEmpty()
-        journal = JournalReducer.reduce(journal, UiIntent.AppendLog("old operation line")).orEmpty()
+        val oldToken = OperationTokenGenerator.next()
+        journal = JournalReducer.reduce(
+            journal,
+            UiIntent.AppendLog("old operation line"),
+            oldToken,
+        ).orEmpty()
         val token = OperationTokenGenerator.next()
-        val begin = UiIntent.OperationBegan(
-            OperationProgress(OperationState.Running, OperationTitle.Upload, token),
-        )
-        val begun = UiReducer.reduce(ready(), begin).state
-        var operationLog = listOf("old operation line")
-        operationLog = OperationLogReducer.reduce(operationLog, ready(), begin)
-        val running = UiReducer.reduce(begun, UiIntent.AppendLog("new operation line")).state
-        assertEquals(begun, running)
-        operationLog = OperationLogReducer.reduce(
-            operationLog,
-            begun,
+        journal = JournalReducer.reduce(
+            journal,
             UiIntent.AppendLog("new operation line"),
-        )
-        journal = JournalReducer.reduce(journal, UiIntent.AppendLog("new operation line")).orEmpty()
+            token,
+        ).orEmpty()
 
-        // The journal is out of state and keeps history across operation boundaries.
+        // One journal keeps every boundary; operation tags select each operation's tail.
         assertEquals(
             listOf("device ready", "old operation line", "new operation line"),
-            journal,
+            journal.map { it.line },
         )
-        // The status dialog's operation-scoped log still resets on each new operation,
-        // then receives the new operation's first line.
-        assertEquals(listOf("new operation line"), operationLog)
-        assertEquals(emptyList<String>(), OperationLogReducer.reduce(
-            listOf("old operation line"),
-            ready(),
-            begin,
-        ))
-        assertEquals(listOf("new operation line"), OperationLogReducer.reduce(
-            emptyList(),
-            begun,
-            UiIntent.AppendLog("new operation line"),
-        ))
+        assertEquals(listOf("new operation line"), operationJournalLines(journal, token))
+        assertEquals(listOf("old operation line"), operationJournalLines(journal, oldToken))
+        // Idle lines are not attributed to any operation.
+        assertEquals(emptyList<String>(), operationJournalLines(journal, null))
     }
 }

@@ -163,3 +163,14 @@ non-cancelable.
   превращается в live region.
 - Проверка TalkBack, IME, fontScale 2.0, RTL и переходов pin-селектора требует
   устройства.
+
+## Инварианты поверхностей (2026-12-11)
+
+- Журнал один: status dialog фильтрует текущую операцию по токену, отдельного
+  operation-log нет; экспорт и экран Logs читают тот же список.
+- Любой открытый consent (confirmation, EFI write, unlink, ISO overwrite, disk
+  layout) блокирует смену вкладки до ответа: диалог живёт в своей вкладке и не
+  должен размонтироваться вместе с payload.
+- Overwrite-решение link XML — одна подтверждалка `DestructiveConfirmation`
+  (candidate-dialog удалён); destructive-template opt-in переживает повтор.
+- exFAT-проверка выбирает том в своей карточке, не меняя глобальный Files-выбор.

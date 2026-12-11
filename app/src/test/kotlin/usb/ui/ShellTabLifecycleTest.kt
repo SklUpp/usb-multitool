@@ -195,7 +195,10 @@ class ShellTabLifecycleTest {
     @Test
     fun explicitSelectTabRemainsOnlyNavigationSourceAcrossLifecycle() {
         val selected =
-            UiReducer.reduce(ready(ShellTab.Files), UiIntent.SelectTab(ShellTab.Partitions)).state
+            UiReducer.reduce(
+                ready(ShellTab.Files).copy(pendingConfirmation = null),
+                UiIntent.SelectTab(ShellTab.Partitions),
+            ).state
         assertEquals(ShellTab.Partitions, selected.tab)
 
         val afterDetach =

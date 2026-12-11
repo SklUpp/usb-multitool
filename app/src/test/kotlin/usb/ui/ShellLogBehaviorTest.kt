@@ -8,8 +8,8 @@ import usb.service.OperationTokenGenerator
 
 /**
  * Behavioural contract of the shell log and the two-state theme, asserted without a
- * device or Compose: [JournalReducer] owns the out-of-state journal rules and the
- * reducer owns the operation-scoped log the status dialog reads.
+ * device or Compose: [JournalReducer] owns the out-of-state single journal, whose rows
+ * carry operation tags for the status dialog.
  */
 class ShellLogBehaviorTest {
 
@@ -28,13 +28,11 @@ class ShellLogBehaviorTest {
             tab = ShellTab.Partitions,
             operation = runningOperation(),
         ).withStatus(UiMessage.Key(UiMessageKey.RunningStatus))
-        val clearedJournal = JournalReducer.reduce(listOf("first", "second"), UiIntent.ClearLog)
-        assertEquals(emptyList<String>(), clearedJournal)
-        // ClearLog retires the full journal only; the status dialog keeps its scoped log.
-        assertEquals(
-            listOf("first", "second"),
-            OperationLogReducer.reduce(listOf("first", "second"), running, UiIntent.ClearLog),
+        val clearedJournal = JournalReducer.reduce(
+            listOf(JournalEntry("first"), JournalEntry("second")),
+            UiIntent.ClearLog,
         )
+        assertEquals(emptyList<JournalEntry>(), clearedJournal)
         val cleared = UiReducer.reduce(running, UiIntent.ClearLog)
         // Clearing is log-only: the running operation and every other field survive.
         assertEquals(running, cleared.state)
@@ -90,9 +88,12 @@ class ShellLogBehaviorTest {
 
     @Test
     fun newEntriesAppearImmediatelyAfterClear() {
-        val cleared = JournalReducer.reduce(listOf("old"), UiIntent.ClearLog).orEmpty()
+        val cleared = JournalReducer.reduce(
+            listOf(JournalEntry("old")),
+            UiIntent.ClearLog,
+        ).orEmpty()
         val appended = JournalReducer.reduce(cleared, UiIntent.AppendLog("after clear"))
-        assertEquals(listOf("after clear"), appended)
+        assertEquals(listOf(JournalEntry("after clear")), appended)
     }
 
     @Test
@@ -100,7 +101,10 @@ class ShellLogBehaviorTest {
         val empty = AppUiState()
         val cleared = UiReducer.reduce(empty, UiIntent.ClearLog).state
         assertEquals(empty, cleared)
-        assertEquals(emptyList<String>(), JournalReducer.reduce(emptyList(), UiIntent.ClearLog))
+        assertEquals(
+            emptyList<JournalEntry>(),
+            JournalReducer.reduce(emptyList(), UiIntent.ClearLog),
+        )
     }
 
     @Test

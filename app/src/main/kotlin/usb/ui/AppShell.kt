@@ -213,15 +213,11 @@ fun AppShell(
      */
     progressFlow: StateFlow<OperationProgress?>? = null,
     /**
-     * Full shell journal. The log screen collects this flow directly so a periodic
-     * append recomposes only the journal, not the shell or the active tab.
+     * Full shell journal (rows tagged with the operation that produced them). The log
+     * screen collects this flow directly so a periodic append recomposes only the
+     * journal, not the shell or the active tab.
      */
-    journalFlow: StateFlow<List<String>>? = null,
-    /**
-     * Operation-scoped log for the status dialog. Collected inside the dialog so an
-     * append recomposes only its list, never the shell or the active tab.
-     */
-    operationLogFlow: StateFlow<List<String>>? = null,
+    journalFlow: StateFlow<List<JournalEntry>>? = null,
     /** Android USB permission request; the Activity owns the real claim. */
     onRequestUsbPermission: () -> Unit = {},
     /** SAF CreateDocument for the SMART report; Activity owns the launcher. */
@@ -650,7 +646,7 @@ fun AppShell(
                     entry<AppRoute.Logs> {
                         // Collect only here: a journal append recomposes the log route,
                         // not the whole shell or the active tab underneath.
-                        val lines = journalFlow?.collectAsState()?.value ?: emptyList()
+                        val lines = journalFlow?.collectAsState()?.value?.map { it.line } ?: emptyList()
                         Surface(
                             color = MaterialTheme.colorScheme.background,
                             modifier = Modifier
@@ -722,7 +718,7 @@ fun AppShell(
                 state = state,
                 fallbackOperation = state.operation,
                 progressFlow = progressFlow,
-                operationLogFlow = operationLogFlow,
+                journalFlow = journalFlow,
                 onIntent = onIntent,
                 onDismiss = { statusDialogOpen = false },
             )
@@ -1096,8 +1092,8 @@ private fun RunningExitAlertDialog(
 
 /**
  * Centred status details. Title and one compact operation line stay fixed; only the
- * operation journal scrolls, so a long journal never pushes Close out of reach.
- * Cancel keeps its confirmation; Close only dismisses.
+ * current operation's tail of the shell journal scrolls, so a long journal never pushes
+ * Close out of reach. Cancel keeps its confirmation; Close only dismisses.
  */
 @Composable
 private fun StatusDialog(
@@ -1105,13 +1101,16 @@ private fun StatusDialog(
     fallbackOperation: OperationProgress?,
     /** High-frequency ticker value; status must not wait for a root-state rebuild. */
     progressFlow: StateFlow<OperationProgress?>?,
-    /** Operation-scoped journal; collected here so appends skip the root state. */
-    operationLogFlow: StateFlow<List<String>>?,
+    /** The single shell journal; the dialog filters it by the current operation token. */
+    journalFlow: StateFlow<List<JournalEntry>>?,
     onIntent: (UiIntent) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val op = rememberLiveOperation(fallbackOperation, progressFlow)
-    val operationLog = operationLogFlow?.collectAsState()?.value ?: emptyList()
+    val entries = journalFlow?.collectAsState()?.value ?: emptyList()
+    val operationLines = remember(entries, op?.token) {
+        operationJournalLines(entries, op?.token)
+    }
     val cancelable = OperationPresentation.isCancelable(op)
     var cancelTarget by remember(op?.token) { mutableStateOf<OperationProgress?>(null) }
     val closeLabel = stringResource(R.string.shell_status_close)
@@ -1171,12 +1170,12 @@ private fun StatusDialog(
                         },
                     )
                 }
-                if (operationLog.isNotEmpty()) {
+                if (operationLines.isNotEmpty()) {
                     val journalState = rememberLazyListState()
-                    LaunchedEffect(operationLog.size) {
+                    LaunchedEffect(operationLines.size) {
                         // Reading back through history must survive new lines; only follow
                         // the tail when the user is already there (or on first layout).
-                        val lastIndex = operationLog.lastIndex
+                        val lastIndex = operationLines.lastIndex
                         val lastVisible = journalState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
                         if (lastVisible == null || lastVisible >= lastIndex - 2) {
                             journalState.animateScrollToItem(lastIndex)
@@ -1199,12 +1198,12 @@ private fun StatusDialog(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             items(
-                                count = operationLog.size,
+                                count = operationLines.size,
                                 // Ring buffer: index is unique and stable for one snapshot.
                                 key = { index -> index },
                                 contentType = { "log-line" },
                             ) { index ->
-                                JournalLine(line = operationLog[index])
+                                JournalLine(line = operationLines[index])
                             }
                         }
                     }
