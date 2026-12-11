@@ -38,13 +38,9 @@ internal fun SettingsScreen(
     onIntent: (UiIntent) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    /**
-     * Optional four-state appearance mode. When both this and [onSelectThemeMode] are supplied
-     * the screen renders a segmented picker; otherwise it keeps the legacy dark/light toggle
-     * driven by [UiIntent.SetThemeMode].
-     */
+    /** Four-state appearance mode; [onSelectThemeMode] persists the explicit choice. */
     themeMode: AppThemeMode,
-    onSelectThemeMode: ((AppThemeMode) -> Unit)? = null,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         val backLabel = stringResource(R.string.settings_back)
@@ -185,4 +181,3 @@ private fun themeModeLabel(mode: AppThemeMode): String = when (mode) {
     AppThemeMode.Amoled -> "AMOLED"
 }
 
-@Composable
