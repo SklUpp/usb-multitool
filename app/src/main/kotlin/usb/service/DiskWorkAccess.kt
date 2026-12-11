@@ -1,5 +1,6 @@
 package usb.service
 
+import usb.device.UsbExclusiveClaim
 import usb.operation.DiskOperation
 
 /**
