@@ -1,6 +1,5 @@
 package usb.ui
 
-import usb.operation.DestructiveConfirmation
 
 import usb.ventoy.AutounattendBinding
 import usb.ventoy.AutounattendParams

@@ -110,7 +110,7 @@ object TableInitializer {
     ) {
         val current = metadataFingerprint(disk, metadataLbas(table))
         require(current == expectedCurrent) {
-            throw usb.diagnostics.ConfirmationMismatchException(
+            throw usb.operation.ConfirmationMismatchException(
                 "partition metadata changed since the confirmation",
             )
         }
@@ -119,7 +119,7 @@ object TableInitializer {
             initializationMetadataLbas(table, target),
         )
         require(targetFingerprint == expectedTarget) {
-            throw usb.diagnostics.ConfirmationMismatchException(
+            throw usb.operation.ConfirmationMismatchException(
                 "target metadata range changed since the confirmation",
             )
         }

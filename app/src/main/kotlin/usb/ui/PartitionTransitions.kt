@@ -1,6 +1,5 @@
 package usb.ui
 
-import usb.operation.DestructiveConfirmation
 
 import usb.fs.FormatCatalog
 import usb.fs.VolumeLabel

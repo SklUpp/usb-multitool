@@ -126,7 +126,7 @@ internal class DestructiveOperationCoordinator(
                             val identity = confirmed.identity.identity
                             require(confirmed.identity.attachGeneration == attachGeneration()) { "USB attach generation changed" }
                             require(confirmed.identity.capacityBytes == disk.geometry.capacityBytes) { "confirmed capacity does not match live device" }
-                            val confirmation = usb.diagnostics.DestructiveConfirmation(
+                            val confirmation = usb.operation.DestructiveConfirmation(
                                 identity = identity,
                                 capacityBytes = confirmed.identity.capacityBytes,
                             )
@@ -179,7 +179,7 @@ internal class DestructiveOperationCoordinator(
                                     val current = table
                                         ?: throw IllegalStateException("no partition table")
                                     if (current.scheme != expected.toTableScheme()) {
-                                        throw usb.diagnostics.ConfirmationMismatchException(
+                                        throw usb.operation.ConfirmationMismatchException(
                                             "partition scheme changed since the confirmation " +
                                                 "(${current.scheme} != ${expected.toTableScheme()})",
                                         )
@@ -188,7 +188,7 @@ internal class DestructiveOperationCoordinator(
                                         PartitionRef(it.startLba, it.sectorCount)
                                     }
                                     if (liveSnapshot != confirmed.initialPartitions) {
-                                        throw usb.diagnostics.ConfirmationMismatchException(
+                                        throw usb.operation.ConfirmationMismatchException(
                                             "partition layout changed since the confirmation",
                                         )
                                     }
@@ -375,28 +375,28 @@ internal class DestructiveOperationCoordinator(
                                         "GPT primary is damaged; restore a matching GPT backup first"
                                     }
                                     require(current.recognized == confirmed.initialTableRecognized) {
-                                        throw usb.diagnostics.ConfirmationMismatchException(
+                                        throw usb.operation.ConfirmationMismatchException(
                                             "partition-table recognition changed since confirmation",
                                         )
                                     }
                                     require(disk.geometry.sectorSize == confirmed.initialDiskSectorSize) {
-                                        throw usb.diagnostics.ConfirmationMismatchException(
+                                        throw usb.operation.ConfirmationMismatchException(
                                             "sector size changed since confirmation",
                                         )
                                     }
                                     require(disk.geometry.sectorCount == confirmed.initialDiskSectorCount) {
-                                        throw usb.diagnostics.ConfirmationMismatchException(
+                                        throw usb.operation.ConfirmationMismatchException(
                                             "disk geometry changed since confirmation",
                                         )
                                     }
                                     if (!confirmed.initialTableRecognized) {
                                         if (current.recognized) {
-                                            throw usb.diagnostics.ConfirmationMismatchException(
+                                            throw usb.operation.ConfirmationMismatchException(
                                                 "unrecognized table changed before initialization",
                                             )
                                         }
                                     } else if (current.scheme != expected.toTableScheme()) {
-                                        throw usb.diagnostics.ConfirmationMismatchException(
+                                        throw usb.operation.ConfirmationMismatchException(
                                             "partition scheme changed since the confirmation " +
                                                 "(${current.scheme} != ${expected.toTableScheme()})",
                                         )
@@ -404,7 +404,7 @@ internal class DestructiveOperationCoordinator(
                                     val liveSnapshot =
                                         current.partitions.map { PartitionRef(it.startLba, it.sectorCount) }
                                     if (liveSnapshot != confirmed.initialPartitions) {
-                                        throw usb.diagnostics.ConfirmationMismatchException(
+                                        throw usb.operation.ConfirmationMismatchException(
                                             "partition layout changed since the confirmation",
                                         )
                                     }
@@ -413,18 +413,18 @@ internal class DestructiveOperationCoordinator(
                                         table = current,
                                         target = target.toTableScheme(),
                                         expectedCurrent = confirmed.initialMetadataFingerprint
-                                            ?: throw usb.diagnostics.ConfirmationMismatchException(
+                                            ?: throw usb.operation.ConfirmationMismatchException(
                                                 "current metadata fingerprint missing",
                                             ),
                                         expectedTarget = confirmed.initialInitializationMetadataFingerprint
-                                            ?: throw usb.diagnostics.ConfirmationMismatchException(
+                                            ?: throw usb.operation.ConfirmationMismatchException(
                                                 "target metadata fingerprint missing",
                                             ),
                                     )
                                     report(disk.geometry.capacityBytes.toLong())
                                 }
                                 DestructiveAction.FORMAT_PARTITION -> {
-                                    val current = table ?: throw usb.diagnostics.ConfirmationMismatchException("confirmed partition geometry missing")
+                                    val current = table ?: throw usb.operation.ConfirmationMismatchException("confirmed partition geometry missing")
                                     current.requireUnambiguousLayout()
                                     mutateConfirmedPartition(
                                         current.partitions,
@@ -745,7 +745,7 @@ internal class DestructiveOperationCoordinator(
                                 }
                                 DestructiveAction.EXFAT_REPAIR -> {
                                     val current = table
-                                        ?: throw usb.diagnostics.ConfirmationMismatchException(
+                                        ?: throw usb.operation.ConfirmationMismatchException(
                                             "confirmed partition geometry missing",
                                         )
                                     current.requireUnambiguousLayout()

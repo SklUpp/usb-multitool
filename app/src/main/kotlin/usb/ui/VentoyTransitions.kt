@@ -548,7 +548,7 @@ internal object VentoyTransitions {
                 // document to the stick's standard config; pending rows remain optional edits.
                 emitApplyVentoyControls(state)
             state.pendingVentoyControls.isEmpty() ->
-                ReduceResult(state.withStatus(UiMessage.Raw("No Ventoy setting changes to apply")))
+                ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.NoVentoyControlChange)))
             else ->
                 emitApplyVentoyControls(state)
         }

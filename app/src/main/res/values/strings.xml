@@ -1118,6 +1118,11 @@
     <string name="msg_import_folder_missing">The import folder is gone; pick it again.</string>
     <string name="msg_overwrite_not_confirmed">Overwrite was not confirmed; nothing was imported.</string>
     <string name="msg_confirm_target_layout">Confirm the target PC disk layout before generating XML.</string>
+    <string name="msg_generating_unattend_xml_layout">Generating unattend XML with disk layout…</string>
+    <string name="msg_writing_unattend_xml">Writing unattend XML…</string>
+    <string name="msg_select_iso_file">Select an ISO file first.</string>
+    <string name="msg_select_xml_template">Select an existing XML template from the stick or import one first.</string>
+    <string name="msg_directory_conflict_skip_only">Directory \"%1$s\" already exists and is not empty; only Skip or Cancel are allowed.</string>
     <string name="msg_generating_unattend_xml">Generating the unattend XML…</string>
     <string name="msg_importing_into">Importing %1$s into %2$s…</string>
     <string name="log_clear_title">Clear the journal?</string>

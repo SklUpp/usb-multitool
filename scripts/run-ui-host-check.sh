@@ -32,6 +32,7 @@ set -- \
   "$ROOT/app/src/main/kotlin/usb/ventoy/XmlText.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/DevicePresencePolicy.kt" \
   "$ROOT/app/src/main/kotlin/usb/diagnostics/DestructiveConfirmation.kt" \
+  "$ROOT/app/src/main/kotlin/usb/operation/DestructiveConfirmation.kt" \
   "$ROOT/app/src/main/kotlin/usb/partition/GptBackup.kt" \
   "$ROOT/app/src/main/kotlin/usb/device/ScsiCommand.kt" \
   "$ROOT/app/src/main/kotlin/usb/diagnostics/ScanReport.kt" \

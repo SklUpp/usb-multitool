@@ -16,7 +16,7 @@ class PartitionMutationWorkerTest {
         val error = runCatching {
             mutateConfirmedPartition(live, 2048UL, 4097UL) { writes++ }
         }.exceptionOrNull()
-        assertTrue(error is usb.diagnostics.ConfirmationMismatchException)
+        assertTrue(error is usb.operation.ConfirmationMismatchException)
         assertEquals(0, writes)
     }
 
@@ -26,7 +26,7 @@ class PartitionMutationWorkerTest {
         val error = runCatching {
             mutateConfirmedPartition(live, 2049UL, 4096UL) { formats++ }
         }.exceptionOrNull()
-        assertTrue(error is usb.diagnostics.ConfirmationMismatchException)
+        assertTrue(error is usb.operation.ConfirmationMismatchException)
         assertEquals(0, formats)
     }
 }

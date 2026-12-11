@@ -31,6 +31,6 @@ internal inline fun <T> mutateConfirmedPartition(
     mutation: (Partition) -> T,
 ): T {
     val target = findConfirmedPartition(partitions, startLba, sectorCount)
-        ?: throw usb.diagnostics.ConfirmationMismatchException("confirmed partition geometry missing")
+        ?: throw usb.operation.ConfirmationMismatchException("confirmed partition geometry missing")
     return mutation(target)
 }

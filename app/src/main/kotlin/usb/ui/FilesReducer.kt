@@ -369,11 +369,12 @@ internal object FilesReducer {
                     ReduceResult(state)
                 intent.decision == FilesConflictDecision.ReplaceFile && pending.isDirectory ->
                     ReduceResult(
-                        state.withStatus(UiMessage.Raw(
-                                    usb.files.FilesOperationPolicy.directoryConflictSkipOnlyMessage(
-                                        pending.pathLabel,
-                                    ),
-                                )),
+                        state.withStatus(
+                            UiMessage.Key(
+                                UiMessageKey.DirectoryConflictSkipOnly,
+                                listOf(pending.pathLabel),
+                            ),
+                        ),
                     )
                 else ->
                     ReduceResult(

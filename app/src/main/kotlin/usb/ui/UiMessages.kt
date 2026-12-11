@@ -1,6 +1,5 @@
 package usb.ui
 
-import usb.operation.DestructiveConfirmation
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
@@ -126,6 +125,18 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.msg_confirm_target_layout)
             UiMessageKey.GeneratingUnattendXml ->
                 stringResource(R.string.msg_generating_unattend_xml)
+            UiMessageKey.GeneratingUnattendXmlLayout ->
+                stringResource(R.string.msg_generating_unattend_xml_layout)
+            UiMessageKey.WritingUnattendXml ->
+                stringResource(R.string.msg_writing_unattend_xml)
+            UiMessageKey.SelectIsoFile ->
+                stringResource(R.string.msg_select_iso_file)
+            UiMessageKey.SelectXmlTemplate ->
+                stringResource(R.string.msg_select_xml_template)
+            UiMessageKey.DirectoryConflictSkipOnly ->
+                stringResource(R.string.msg_directory_conflict_skip_only, *safeArgs.toTypedArray())
+            UiMessageKey.DuplicateVentoyKeys ->
+                stringResource(R.string.settings_problem_duplicate_keys, *safeArgs.toTypedArray())
             UiMessageKey.ImportingInto ->
                 stringResource(R.string.msg_importing_into, *safeArgs.toTypedArray())
             UiMessageKey.BackupCleared -> stringResource(R.string.msg_backup_cleared)

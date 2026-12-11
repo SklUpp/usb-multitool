@@ -1,6 +1,5 @@
 package usb.ui
 
-import usb.operation.DestructiveConfirmation
 
 /**
  * Pure transitions of the Raw tab: staging a source image, discovering whole-partition

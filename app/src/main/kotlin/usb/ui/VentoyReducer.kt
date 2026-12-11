@@ -1,6 +1,5 @@
 package usb.ui
 
-import usb.operation.DestructiveConfirmation
 
 import usb.ventoy.Autounattend
 import usb.ventoy.AutounattendParams
@@ -314,7 +313,7 @@ internal object VentoyReducer {
                 state.device == null ->
                     ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
                 uri.isEmpty() ->
-                    ReduceResult(state.withStatus(UiMessage.Raw("No file selected for ISO import")))
+                    ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.SelectIsoFile)))
                 else -> {
                     val generation = state.isoImportGeneration + 1
                     ReduceResult(
@@ -543,7 +542,7 @@ internal object VentoyReducer {
                     ReduceResult(
                         state.copy(
                             pendingIsoImport = null,
-                        ).withStatus(UiMessage.Raw("USB attachment changed; re-select the ISO")),
+                        ).withStatus(UiMessage.Key(UiMessageKey.AttachmentChangedReselectIso)),
                     )
                 proposal.exists && !intent.overwrite ->
                     ReduceResult(
@@ -892,12 +891,10 @@ internal object VentoyReducer {
                 device == null ->
                     ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.NoDeviceForLink)))
                 selected.isEmpty() ->
-                    ReduceResult(state.withStatus(UiMessage.Raw("Select at least one image")))
+                    ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.SelectImageFirst)))
                 (intent.templatePath ?: state.windowsTemplatePath) == null ->
                     ReduceResult(
-                        state.withStatus(UiMessage.Raw(
-                                "Select an existing XML template from the stick or import one first",
-                            )),
+                        state.withStatus(UiMessage.Key(UiMessageKey.SelectXmlTemplate)),
                     )
                 !known ->
                     ReduceResult(
@@ -1237,15 +1234,13 @@ internal object VentoyReducer {
                                 ),
                             diskLayoutConfirmation =
                                 layoutConfirmation(layout, planSha256),
-                        ).withStatus(UiMessage.Raw(
-                                "Confirm the target PC disk layout before generating XML",
-                            )),
+                        ).withStatus(UiMessage.Key(UiMessageKey.ConfirmTargetLayout)),
                     )
                 else ->
                     ReduceResult(
                         state.copy(
                             pendingAutounattendRawWrite = null,
-                        ).withStatus(UiMessage.Raw("Generating unattend XML")),
+                        ).withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXml)),
                         effects = listOf(
                             UiEffect.GenerateAutounattend(
                                 xmlName = intent.xmlName,
@@ -1321,7 +1316,7 @@ internal object VentoyReducer {
                         state.copy(
                             pendingAutounattendGeneration = null,
                             pendingAutounattendRawWrite = null,
-                        ).withStatus(UiMessage.Raw("Writing unattend XML")),
+                        ).withStatus(UiMessage.Key(UiMessageKey.WritingUnattendXml)),
                         effects = listOf(
                             UiEffect.WriteAutounattendRaw(
                                 xmlName = intent.xmlName,
@@ -1398,9 +1393,7 @@ internal object VentoyReducer {
                             state.copy(
                                 diskLayoutConfirmation = null,
                                 pendingAutounattendGeneration = null,
-                            ).withStatus(UiMessage.Raw(
-                                    "Generating unattend XML with disk layout",
-                                )),
+                            ).withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXmlLayout)),
                             effects = listOf(
                                 UiEffect.GenerateAutounattend(
                                     xmlName = pending.xmlName,
@@ -1448,7 +1441,10 @@ internal object VentoyReducer {
             VentoyTransitions.discardStagedVentoyControl(state, intent)
         is UiIntent.CommitAndApplyVentoyControls -> {
             if (intent.duplicateKeys.isNotEmpty()) {
-                ReduceResult(state.withStatus(UiMessage.Raw("Cannot edit duplicate Ventoy keys safely: ${intent.duplicateKeys.joinToString()}")))
+                ReduceResult(state.withStatus(UiMessage.Key(
+                    UiMessageKey.DuplicateVentoyKeys,
+                    listOf(intent.duplicateKeys.joinToString()),
+                )))
             } else {
                 mergeCommittedVentoyControls(
                     state,
@@ -1471,7 +1467,10 @@ internal object VentoyReducer {
         }
         is UiIntent.CommitVentoyControls -> {
             if (intent.duplicateKeys.isNotEmpty()) {
-                ReduceResult(state.withStatus(UiMessage.Raw("Cannot edit duplicate Ventoy keys safely: ${intent.duplicateKeys.joinToString()}")))
+                ReduceResult(state.withStatus(UiMessage.Key(
+                    UiMessageKey.DuplicateVentoyKeys,
+                    listOf(intent.duplicateKeys.joinToString()),
+                )))
             } else {
                 mergeCommittedVentoyControls(
                     state,

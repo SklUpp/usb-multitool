@@ -1,6 +1,5 @@
 package usb.ui
 
-import usb.operation.DestructiveConfirmation
 import usb.service.OperationTokenGenerator
 import usb.fs.FilesystemId
 import usb.fs.FormatCatalog

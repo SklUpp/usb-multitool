@@ -324,7 +324,7 @@ class PartitionTableTest {
         mutatedBytes[0] = (mutatedBytes[0].toInt() xor 1).toByte()
         val mutated = ImageBlockDevice(mutatedBytes, 512, 1024UL)
         val before = mutated.snapshot()
-        assertThrows(usb.diagnostics.ConfirmationMismatchException::class.java) {
+        assertThrows(usb.operation.ConfirmationMismatchException::class.java) {
             TableInitializer.initializeConfirmed(
                 mutated,
                 table,
@@ -350,7 +350,7 @@ class PartitionTableTest {
         mutatedBytes[(targetOnly * 512UL).toInt()] = 1
         val mutated = ImageBlockDevice(mutatedBytes, 512, 1024UL)
         val before = mutated.snapshot()
-        assertThrows(usb.diagnostics.ConfirmationMismatchException::class.java) {
+        assertThrows(usb.operation.ConfirmationMismatchException::class.java) {
             TableInitializer.initializeConfirmed(mutated, table, TableScheme.GPT, expectedCurrent, expectedTarget)
         }
         assertTrue(before.contentEquals(mutated.snapshot()))

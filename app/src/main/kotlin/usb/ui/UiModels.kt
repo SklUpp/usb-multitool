@@ -1,6 +1,5 @@
 package usb.ui
 
-import usb.operation.DestructiveConfirmation
 
 import java.util.Locale
 import usb.device.SmartAttributeCatalog
@@ -219,6 +218,12 @@ enum class UiMessageKey {
     ConfirmTargetLayout,
     /** Generation is running; the write follows as its own step. */
     GeneratingUnattendXml,
+    GeneratingUnattendXmlLayout,
+    WritingUnattendXml,
+    SelectIsoFile,
+    SelectXmlTemplate,
+    DirectoryConflictSkipOnly,
+    DuplicateVentoyKeys,
     /** Args = file name, destination directory. */
     ImportingInto,
     BackupCleared,

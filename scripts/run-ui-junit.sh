@@ -87,7 +87,7 @@ set -- \
   "$ROOT/app/src/main/kotlin/usb/diagnostics/RescueMap.kt" \
   "$ROOT/app/src/main/kotlin/usb/diagnostics/BackupArchive.kt" \
   "$ROOT/app/src/main/kotlin/usb/operation/DiskOperation.kt" \
-  "$ROOT/app/src/main/kotlin/usb/multitool/GptCriticalBackup.kt" \
+  "$ROOT/app/src/main/kotlin/usb/partition/GptCriticalBackup.kt" \
   "$ROOT/app/src/main/kotlin/usb/fs/FilesystemId.kt" \
   "$ROOT/app/src/main/kotlin/usb/fs/FormatCatalog.kt" \
   "$ROOT/app/src/main/kotlin/usb/partition/PartitionModels.kt" \
@@ -130,6 +130,7 @@ set -- \
   "$ROOT/app/src/main/kotlin/usb/ventoy/XmlText.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/DevicePresencePolicy.kt" \
   "$ROOT/app/src/main/kotlin/usb/diagnostics/DestructiveConfirmation.kt" \
+  "$ROOT/app/src/main/kotlin/usb/operation/DestructiveConfirmation.kt" \
   "$ROOT/app/src/main/kotlin/usb/service/OperationSubmitter.kt" \
   "$ROOT/scripts/host-stubs/FilesExceptions.kt" \
   "$ROOT/scripts/host-stubs/ImageExceptions.kt" \
