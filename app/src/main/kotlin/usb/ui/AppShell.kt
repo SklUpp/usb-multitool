@@ -387,21 +387,6 @@ fun AppShell(
         }
         val logButtonFocus = remember { FocusRequester() }
         val logScreenFocus = remember { FocusRequester() }
-        val snackbarHostState = remember { SnackbarHostState() }
-        val transientText = when (val message = state.statusMessage) {
-            is UiMessage.Key -> when (message.key) {
-                UiMessageKey.UasDeviceUnsupported,
-                UiMessageKey.FilesPickTargetInvalid,
-                -> message.localized()
-                else -> null
-            }
-            else -> null
-        }
-        LaunchedEffect(state.statusSequence) {
-            transientText?.let { text ->
-                snackbarHostState.showSnackbar(text, withDismissAction = true)
-            }
-        }
         val focusManager = LocalFocusManager.current
         val haptic = LocalHapticFeedback.current
         var terminalHapticToken by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -592,7 +577,6 @@ fun AppShell(
         Scaffold(
             modifier = modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
         ) { contentPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
