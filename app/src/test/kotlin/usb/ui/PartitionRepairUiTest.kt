@@ -56,14 +56,14 @@ class PartitionRepairUiTest {
     @Test
     fun repairIsRefusedWithoutAReadableGpt() {
         val mbr = requestRepair(ready(TableScheme.MBR))
-        assertNull(mbr.state.pendingConfirmation)
+        assertNull(mbr.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.GptRepairRequiresGpt),
             mbr.state.statusMessage,
         )
 
         val unknown = requestRepair(ready(null))
-        assertNull(unknown.state.pendingConfirmation)
+        assertNull(unknown.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.GptRepairRequiresGpt),
             unknown.state.statusMessage,
@@ -73,7 +73,7 @@ class PartitionRepairUiTest {
     @Test
     fun repairPinsSchemeGeometryAndNames() {
         val result = requestRepair(ready())
-        val confirmation = requireNotNull(result.state.pendingConfirmation)
+        val confirmation = requireNotNull(result.state.confirmation())
         assertEquals(DestructiveAction.GPT_REPAIR, confirmation.action)
         assertEquals(PartitionScheme.Gpt, confirmation.initialScheme)
         assertEquals(
@@ -86,13 +86,13 @@ class PartitionRepairUiTest {
     @Test
     fun repairConfirmationIsDroppedWhenGeometryChanges() {
         val requested = requestRepair(ready())
-        val pending = requireNotNull(requested.state.pendingConfirmation)
+        val pending = requireNotNull(requested.state.confirmation())
         val changed = requested.state.copy(
-            pendingConfirmation = pending,
+            pendingDecision = PendingDecision.Destructive(pending),
             partitions = listOf(data.copy(sectorCount = 8192uL), esp),
         )
-        val confirmed = UiReducer.reduce(changed, UiIntent.ConfirmDestructive)
-        assertNull(confirmed.state.pendingConfirmation)
+        val confirmed = UiReducer.reduce(changed, UiIntent.ConfirmDecision(changed.decisionGeneration))
+        assertNull(confirmed.state.confirmation())
         assertTrue(confirmed.effects.isEmpty())
     }
 
@@ -176,7 +176,7 @@ class PartitionRepairUiTest {
             ready().copy(rawGeometry = rawUnknown),
             UiIntent.RequestInitializePartitionTable(PartitionScheme.Mbr),
         )
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.SchemeBackupMetadataUnknown),
             result.state.statusMessage,
@@ -189,7 +189,7 @@ class PartitionRepairUiTest {
             ready().copy(rawGeometry = null),
             UiIntent.RequestInitializePartitionTable(PartitionScheme.Mbr),
         )
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.SchemeBackupUnverified),
             result.state.statusMessage,
@@ -214,7 +214,7 @@ class PartitionRepairUiTest {
             ),
             UiIntent.RequestInitializePartitionTable(PartitionScheme.Mbr),
         )
-        assertNotNull(allowed.state.pendingConfirmation)
+        assertNotNull(allowed.state.confirmation())
 
         val oneSectorOver = limit * sectorSize + sectorSize
         val blocked = UiReducer.reduce(
@@ -223,7 +223,7 @@ class PartitionRepairUiTest {
             ),
             UiIntent.RequestInitializePartitionTable(PartitionScheme.Mbr),
         )
-        assertNull(blocked.state.pendingConfirmation)
+        assertNull(blocked.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.SchemeMbrTooLarge),
             blocked.state.statusMessage,

@@ -43,16 +43,17 @@ class PartitionRenameUiTest {
     @Test
     fun renamePinsGptNameAndGeometry() {
         val pending = requireNotNull(
-            UiReducer.reduce(ready(), UiIntent.RequestRenamePartition("  Media  ")).state.pendingConfirmation,
+            UiReducer.reduce(ready(), UiIntent.RequestRenamePartition("  Media  ")).state.confirmation(),
         )
         assertEquals(DestructiveAction.RENAME_PARTITION, pending.action)
         assertEquals("Media", pending.partitionName)
         assertEquals(2048uL, pending.partitionStartLba)
         assertEquals(4096uL, pending.partitionSectorCount)
 
+        val pendingState = ready().copy(pendingDecision = PendingDecision.Destructive(pending))
         val confirmed = UiReducer.reduce(
-            ready().copy(pendingConfirmation = pending),
-            UiIntent.ConfirmDestructive,
+            pendingState,
+            UiIntent.ConfirmDecision(pendingState.decisionGeneration),
         )
         assertEquals(DestructiveAction.RENAME_PARTITION, (confirmed.effects.single() as UiEffect.SubmitDestructive).action)
         assertEquals("Media", (confirmed.effects.single() as UiEffect.SubmitDestructive).confirmation.partitionName)
@@ -64,18 +65,18 @@ class PartitionRenameUiTest {
             ready(TableScheme.MBR),
             UiIntent.RequestRenamePartition("Media"),
         )
-        assertNull(mbr.state.pendingConfirmation)
+        assertNull(mbr.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.PartitionNameUnsupported), mbr.state.statusMessage)
 
         val unknown = UiReducer.reduce(ready(null), UiIntent.RequestRenamePartition("Media"))
-        assertNull(unknown.state.pendingConfirmation)
+        assertNull(unknown.state.confirmation())
 
         val same = UiReducer.reduce(ready(), UiIntent.RequestRenamePartition(" DATA "))
-        assertNull(same.state.pendingConfirmation)
+        assertNull(same.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.RenameSameName), same.state.statusMessage)
 
         val tooLong = UiReducer.reduce(ready(), UiIntent.RequestRenamePartition("x".repeat(37)))
-        assertNull(tooLong.state.pendingConfirmation)
+        assertNull(tooLong.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.InvalidPartitionName), tooLong.state.statusMessage)
     }
 
@@ -88,21 +89,22 @@ class PartitionRenameUiTest {
             vtoyEfiWriteSectorCount = 2048uL,
         )
         val result = UiReducer.reduce(state, UiIntent.RequestRenamePartition("NEW"))
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
     }
 
     @Test
     fun volumeLabelRenamePinsLabelWhenTheEngineCanWriteIt() {
         val pending = requireNotNull(
-            UiReducer.reduce(ready(), UiIntent.RequestRenameVolumeLabel(" MEDIA ")).state.pendingConfirmation,
+            UiReducer.reduce(ready(), UiIntent.RequestRenameVolumeLabel(" MEDIA ")).state.confirmation(),
         )
         assertEquals(DestructiveAction.RENAME_VOLUME_LABEL, pending.action)
         assertEquals("MEDIA", pending.volumeLabel)
         assertEquals(2048uL, pending.partitionStartLba)
 
+        val pendingState = ready().copy(pendingDecision = PendingDecision.Destructive(pending))
         val confirmed = UiReducer.reduce(
-            ready().copy(pendingConfirmation = pending),
-            UiIntent.ConfirmDestructive,
+            pendingState,
+            UiIntent.ConfirmDecision(pendingState.decisionGeneration),
         )
         assertEquals(DestructiveAction.RENAME_VOLUME_LABEL, (confirmed.effects.single() as UiEffect.SubmitDestructive).action)
         assertEquals("MEDIA", (confirmed.effects.single() as UiEffect.SubmitDestructive).confirmation.volumeLabel)
@@ -116,7 +118,7 @@ class PartitionRenameUiTest {
             },
         )
         val extResult = UiReducer.reduce(ext, UiIntent.RequestRenameVolumeLabel("MEDIA"))
-        assertNull(extResult.state.pendingConfirmation)
+        assertNull(extResult.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.VolumeLabelUnsupported, listOf("EXT4")),
             extResult.state.statusMessage,
@@ -153,13 +155,13 @@ class PartitionRenameUiTest {
             ready(),
             UiIntent.RequestDestructive(DestructiveAction.RENAME_PARTITION),
         )
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.InvalidPartitionName), result.state.statusMessage)
         val label = UiReducer.reduce(
             ready(),
             UiIntent.RequestDestructive(DestructiveAction.RENAME_VOLUME_LABEL),
         )
-        assertNull(label.state.pendingConfirmation)
+        assertNull(label.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.InvalidVolumeLabel), label.state.statusMessage)
     }
 }

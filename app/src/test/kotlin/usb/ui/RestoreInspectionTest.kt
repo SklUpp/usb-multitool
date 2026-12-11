@@ -173,7 +173,7 @@ class RestoreInspectionTest {
                     GptBackupInspection(uri = uri, name = "gpt.bin", error = "bad CRC"),
             )
         val result = UiReducer.reduce(state, UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE))
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(
             UiMessage.Key(
                 UiMessageKey.SourceInspectionRejected,
@@ -203,7 +203,7 @@ class RestoreInspectionTest {
                 backupInspection = GptBackupInspection(uri, "gpt.bin", 34304L, summary),
             )
         val result = UiReducer.reduce(state, UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE))
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(
             UiMessage.Key(
                 UiMessageKey.GptBackupDiskMismatch,
@@ -230,7 +230,7 @@ class RestoreInspectionTest {
         val inspection = GptBackupInspection(uri, "gpt.bin", 34304L, summary)
         val state = ready().copy(backupUri = uri, backupInspection = inspection)
         val result = UiReducer.reduce(state, UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE))
-        assertEquals(inspection, result.state.pendingConfirmation?.gptBackupInspection)
+        assertEquals(inspection, result.state.confirmation()?.gptBackupInspection)
     }
 
     @Test
@@ -330,7 +330,7 @@ class RestoreInspectionTest {
                 rescueMapInspection = RescueMapInspection(mapUri, "stick.map", null, error = "bad map"),
             )
         val rejected = UiReducer.reduce(malformed, UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE))
-        assertNull(rejected.state.pendingConfirmation)
+        assertNull(rejected.state.confirmation())
         assertEquals(
             UiMessage.Key(
                 UiMessageKey.SourceInspectionRejected,
@@ -349,7 +349,7 @@ class RestoreInspectionTest {
                 rescueMapInspection = RescueMapInspection(mapUri, "stick.map", null, copy.summary()),
             )
         val partialResult = UiReducer.reduce(partial, UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE))
-        assertNull(partialResult.state.pendingConfirmation)
+        assertNull(partialResult.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.RescueMapPartialCopy, listOf("2038")),
             partialResult.state.statusMessage,
@@ -376,8 +376,8 @@ class RestoreInspectionTest {
                 rescueMapInspection = RescueMapInspection(mapUri, "stick.map", 80L, map.summary()),
             )
         val result = UiReducer.reduce(state, UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE))
-        assertNotNull(result.state.pendingConfirmation)
-        assertEquals(1000L, result.state.pendingConfirmation!!.rescueImageInspection?.sizeBytes)
+        assertNotNull(result.state.confirmation())
+        assertEquals(1000L, result.state.confirmation()!!.rescueImageInspection?.sizeBytes)
     }
 
     @Test
@@ -403,7 +403,7 @@ class RestoreInspectionTest {
                 rescueMapInspection = RescueMapInspection(mapUri, "stick.map", 80L, map.summary()),
             )
         val result = UiReducer.reduce(state, UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE))
-        assertNotNull(result.state.pendingConfirmation)
+        assertNotNull(result.state.confirmation())
     }
 
     @Test
@@ -428,7 +428,7 @@ class RestoreInspectionTest {
             state,
             UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE),
         )
-        assertNotNull(result.state.pendingConfirmation)
+        assertNotNull(result.state.confirmation())
     }
 
     @Test
@@ -453,7 +453,7 @@ class RestoreInspectionTest {
             state,
             UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE),
         )
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(
             UiMessage.Key(
                 UiMessageKey.RescueMapImageTooShort,
@@ -485,7 +485,7 @@ class RestoreInspectionTest {
             state,
             UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE),
         )
-        assertNotNull(result.state.pendingConfirmation)
+        assertNotNull(result.state.confirmation())
         // The engine's dense stream check turns an actually short unknown-size source
         // into Partial/Failed before Completed; the picker cannot prove it in advance.
         assertNull(
@@ -524,11 +524,11 @@ class RestoreInspectionTest {
             state,
             UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE),
         )
-        assertNotNull(result.state.pendingConfirmation)
-        assertEquals(mapInspection, result.state.pendingConfirmation?.rescueMapInspection)
+        assertNotNull(result.state.confirmation())
+        assertEquals(mapInspection, result.state.confirmation()?.rescueMapInspection)
         assertEquals(
             "dead-stick",
-            result.state.pendingConfirmation?.rescueMapInspection?.summary?.identity,
+            result.state.confirmation()?.rescueMapInspection?.summary?.identity,
         )
     }
 
@@ -559,8 +559,8 @@ class RestoreInspectionTest {
             state,
             UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE),
         )
-        assertNotNull(result.state.pendingConfirmation)
-        assertEquals(mapInspection, result.state.pendingConfirmation?.rescueMapInspection)
+        assertNotNull(result.state.confirmation())
+        assertEquals(mapInspection, result.state.confirmation()?.rescueMapInspection)
     }
 
     @Test
@@ -589,7 +589,7 @@ class RestoreInspectionTest {
             state,
             UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE),
         )
-        assertNotNull(result.state.pendingConfirmation)
+        assertNotNull(result.state.confirmation())
     }
 
     @Test
@@ -613,7 +613,7 @@ class RestoreInspectionTest {
                 rescueMapInspection = mapInspection,
             )
         val result = UiReducer.reduce(state, UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE))
-        val pending = result.state.pendingConfirmation
+        val pending = result.state.confirmation()
         assertEquals(image, pending?.rescueImageInspection)
         assertEquals(mapInspection, pending?.rescueMapInspection)
     }

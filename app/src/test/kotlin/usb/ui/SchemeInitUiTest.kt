@@ -32,14 +32,14 @@ class SchemeInitUiTest {
     @Test
     fun initializationPinsSchemeAndEmptySnapshot() {
         val result = pending(ready(TableScheme.MBR), PartitionScheme.Gpt)
-        val confirmation = requireNotNull(result.state.pendingConfirmation)
+        val confirmation = requireNotNull(result.state.confirmation())
         assertEquals(DestructiveAction.INITIALIZE_PARTITION_TABLE, confirmation.action)
         assertEquals(PartitionScheme.Mbr, confirmation.initialScheme)
         assertEquals(PartitionScheme.Gpt, confirmation.targetScheme)
         assertEquals(emptyList<PartitionRef>(), confirmation.initialPartitions)
 
-        val confirmed = UiReducer.reduce(result.state, UiIntent.ConfirmDestructive)
-        assertNull(confirmed.state.pendingConfirmation)
+        val confirmed = UiReducer.reduce(result.state, UiIntent.ConfirmDecision(mismatched.decisionGeneration))
+        assertNull(confirmed.state.confirmation())
         assertEquals(DestructiveAction.INITIALIZE_PARTITION_TABLE, (confirmed.effects.single() as UiEffect.SubmitDestructive).action)
         assertEquals(PartitionScheme.Gpt, (confirmed.effects.single() as UiEffect.SubmitDestructive).confirmation.targetScheme)
     }
@@ -53,7 +53,7 @@ class SchemeInitUiTest {
             ),
         )
         val result = pending(base, PartitionScheme.Gpt)
-        val confirmation = requireNotNull(result.state.pendingConfirmation)
+        val confirmation = requireNotNull(result.state.confirmation())
         assertEquals(
             listOf(PartitionRef(2048uL, 4096uL), PartitionRef(8192uL, 1024uL)),
             confirmation.initialPartitions,
@@ -64,11 +64,11 @@ class SchemeInitUiTest {
     @Test
     fun sameSchemeUnknownSchemeAndNoGeometryAreRefused() {
         val same = pending(ready(TableScheme.GPT), PartitionScheme.Gpt)
-        assertNull(same.state.pendingConfirmation)
+        assertNull(same.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.SchemeAlreadyCurrent), same.state.statusMessage)
 
         val unknown = pending(ready(null), PartitionScheme.Gpt)
-        assertNull(unknown.state.pendingConfirmation)
+        assertNull(unknown.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.SchemeUnknown), unknown.state.statusMessage)
 
         val noGeometry = pending(
@@ -77,7 +77,7 @@ class SchemeInitUiTest {
             ),
             PartitionScheme.Gpt,
         )
-        assertNull(noGeometry.state.pendingConfirmation)
+        assertNull(noGeometry.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.PartitionGeometryUnknown),
             noGeometry.state.statusMessage,
@@ -92,12 +92,12 @@ class SchemeInitUiTest {
             partitionTableRecognition = TableRecognition.UNRECOGNIZED,
         )
         val result = pending(blank, PartitionScheme.Gpt)
-        val confirmation = requireNotNull(result.state.pendingConfirmation)
+        val confirmation = requireNotNull(result.state.confirmation())
         assertEquals(DestructiveAction.INITIALIZE_PARTITION_TABLE, confirmation.action)
         assertEquals(false, confirmation.initialTableRecognized)
 
-        val confirmed = UiReducer.reduce(result.state, UiIntent.ConfirmDestructive)
-        assertNull(confirmed.state.pendingConfirmation)
+        val confirmed = UiReducer.reduce(result.state, UiIntent.ConfirmDecision(mismatched.decisionGeneration))
+        assertNull(confirmed.state.confirmation())
         assertEquals(
             DestructiveAction.INITIALIZE_PARTITION_TABLE,
             (confirmed.effects.single() as UiEffect.SubmitDestructive).action,
@@ -107,11 +107,11 @@ class SchemeInitUiTest {
     @Test
     fun damagedAndAmbiguousLayoutsAreRefusedFailClosed() {
         val damaged = pending(ready(TableScheme.GPT).copy(partitionTableDamaged = true), PartitionScheme.Mbr)
-        assertNull(damaged.state.pendingConfirmation)
+        assertNull(damaged.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.GptPrimaryDamaged), damaged.state.statusMessage)
 
         val ambiguous = pending(ready(TableScheme.MBR).copy(partitionTableAmbiguous = true), PartitionScheme.Gpt)
-        assertNull(ambiguous.state.pendingConfirmation)
+        assertNull(ambiguous.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.PartitionTableAmbiguous), ambiguous.state.statusMessage)
     }
 
@@ -121,7 +121,7 @@ class SchemeInitUiTest {
             device = DeviceIdentity(label = "Huge", capacityBytes = 3_000_000_000_000uL),
         )
         val result = pending(huge, PartitionScheme.Mbr)
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.SchemeMbrTooLarge), result.state.statusMessage)
     }
 
@@ -131,20 +131,20 @@ class SchemeInitUiTest {
             ready(TableScheme.MBR),
             UiIntent.RequestDestructive(DestructiveAction.INITIALIZE_PARTITION_TABLE),
         )
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.SchemeUnknown), result.state.statusMessage)
     }
 
     @Test
     fun confirmationOfAMismatchedSchemeIsDropped() {
         val result = pending(ready(TableScheme.MBR), PartitionScheme.Gpt)
-        val pendingConfirmation = result.state.pendingConfirmation!!
+        val pending = result.state.confirmation()!!
         val mismatched = result.state.copy(
             partitionScheme = TableScheme.GPT,
-            pendingConfirmation = pendingConfirmation,
+            pendingDecision = PendingDecision.Destructive(pending),
         )
-        val confirmed = UiReducer.reduce(mismatched, UiIntent.ConfirmDestructive)
-        assertNull(confirmed.state.pendingConfirmation)
+        val confirmed = UiReducer.reduce(mismatched, UiIntent.ConfirmDecision(mismatched.decisionGeneration))
+        assertNull(confirmed.state.confirmation())
         assertEquals(0, confirmed.effects.size)
     }
 }

@@ -82,7 +82,7 @@ class UiStateMachineTest {
                 AppUiState(presence = DevicePresence.Absent),
                 UiIntent.RequestDestructive(DestructiveAction.WIPE),
             )
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.NoDevice), result.state.statusMessage)
         assertTrue(result.effects.isEmpty())
     }
@@ -97,7 +97,7 @@ class UiStateMachineTest {
         assertFalse(state.actionsEnabled)
         val result =
             UiReducer.reduce(state, UiIntent.RequestDestructive(DestructiveAction.RAW_WRITE))
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.PermissionRequired), result.state.statusMessage)
     }
 
@@ -121,7 +121,7 @@ class UiStateMachineTest {
 
         val blocked =
             UiReducer.reduce(running, UiIntent.RequestDestructive(DestructiveAction.WIPE))
-        assertNull(blocked.state.pendingConfirmation)
+        assertNull(blocked.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.WaitForOperation), blocked.state.statusMessage)
     }
 
@@ -203,8 +203,10 @@ class UiStateMachineTest {
     fun disconnectClearsPendingConfirmation() {
         val pending =
             ready().copy(
-                pendingConfirmation =
-                    DestructiveConfirmation.request(device, DestructiveAction.WIPE),
+                pendingDecision =
+                    PendingDecision.Destructive(
+                        DestructiveConfirmation.request(device, DestructiveAction.WIPE),
+                    ),
             )
         val result =
             UiReducer.reduce(
@@ -212,7 +214,7 @@ class UiStateMachineTest {
                 UiIntent.DeviceChanged(presence = DevicePresence.Disconnected),
             )
         assertEquals(DevicePresence.Disconnected, result.state.presence)
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.DeviceDisconnected), result.state.statusMessage)
     }
 
@@ -220,11 +222,11 @@ class UiStateMachineTest {
     fun confirmEmitsSubmitEffectWithIdentityBoundAction() {
         val withConfirm =
             UiReducer.reduce(ready(), UiIntent.RequestDestructive(DestructiveAction.WIPE))
-        assertNotNull(withConfirm.state.pendingConfirmation)
-        assertEquals(device, withConfirm.state.pendingConfirmation!!.identity)
+        assertNotNull(withConfirm.state.confirmation())
+        assertEquals(device, withConfirm.state.confirmation()!!.identity)
 
-        val confirmed = UiReducer.reduce(withConfirm.state, UiIntent.ConfirmDestructive)
-        assertNull(confirmed.state.pendingConfirmation)
+        val confirmed = UiReducer.reduce(withConfirm.state, UiIntent.ConfirmDecision(withConfirm.state.decisionGeneration))
+        assertNull(confirmed.state.confirmation())
         assertEquals(1, confirmed.effects.size)
         val wipeEffect = confirmed.effects.single() as UiEffect.SubmitDestructive
         assertEquals(DestructiveAction.WIPE, wipeEffect.action)
@@ -234,8 +236,8 @@ class UiStateMachineTest {
     fun isoActionsExposeLinkXmlConfirmation() {
         val link = UiReducer.reduce(ready(), UiIntent.IsoActionRequested("ubuntu.iso", IsoAction.LinkXml))
         assertTrue(link.effects.isEmpty())
-        assertEquals("ubuntu.iso", link.state.pendingConfirmation?.isoName)
-        val confirmed = UiReducer.reduce(link.state, UiIntent.ConfirmDestructive)
+        assertEquals("ubuntu.iso", link.state.confirmation()?.isoName)
+        val confirmed = UiReducer.reduce(link.state, UiIntent.ConfirmDecision(link.state.decisionGeneration))
         val linkEffect = confirmed.effects.single() as UiEffect.LinkXml
         assertEquals("ubuntu.iso", linkEffect.imagePaths.first())
     }
@@ -763,7 +765,7 @@ class UiStateMachineTest {
     fun gptRestoreNeedsAChosenBackupFile() {
         val refused =
             UiReducer.reduce(ready(), UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE))
-        assertNull(refused.state.pendingConfirmation)
+        assertNull(refused.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.ChooseGptBackup), refused.state.statusMessage)
 
         val picked = UiReducer.reduce(ready(), UiIntent.SetBackupFile("content://b/gpt.bin"))
@@ -778,11 +780,11 @@ class UiStateMachineTest {
                 picked.state,
                 UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE),
             )
-        assertNotNull(confirmed.state.pendingConfirmation)
-        assertEquals("content://b/gpt.bin", confirmed.state.pendingConfirmation!!.gptBackupUri)
-        assertEquals("gpt.bin", confirmed.state.pendingConfirmation!!.gptBackupName)
+        assertNotNull(confirmed.state.confirmation())
+        assertEquals("content://b/gpt.bin", confirmed.state.confirmation()!!.gptBackupUri)
+        assertEquals("gpt.bin", confirmed.state.confirmation()!!.gptBackupName)
 
-        val submitted = UiReducer.reduce(confirmed.state, UiIntent.ConfirmDestructive)
+        val submitted = UiReducer.reduce(confirmed.state, UiIntent.ConfirmDecision(confirmed.state.decisionGeneration))
         assertEquals(DestructiveAction.GPT_RESTORE, (submitted.effects.single() as UiEffect.SubmitDestructive).action)
         assertEquals(
             "content://b/gpt.bin",
@@ -799,12 +801,12 @@ class UiStateMachineTest {
                 withA,
                 UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE),
             ).state
-        assertNotNull(pending.pendingConfirmation)
-        assertEquals("content://docs/A.bin", pending.pendingConfirmation!!.gptBackupUri)
+        assertNotNull(pending.confirmation())
+        assertEquals("content://docs/A.bin", pending.confirmation()!!.gptBackupUri)
 
         val afterB =
             UiReducer.reduce(pending, UiIntent.SetBackupFile("content://docs/B.bin")).state
-        assertNull("pending must clear when backup URI changes", afterB.pendingConfirmation)
+        assertNull("pending must clear when backup URI changes", afterB.confirmation())
         assertEquals("content://docs/B.bin", afterB.backupUri)
     }
 
@@ -818,10 +820,10 @@ class UiStateMachineTest {
                 picked,
                 UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE),
             )
-        val pending = confirmed.state.pendingConfirmation!!
+        val pending = confirmed.state.confirmation()!!
         assertEquals(uri, pending.gptBackupUri)
         assertNull(pending.gptBackupName)
-        val submitted = UiReducer.reduce(confirmed.state, UiIntent.ConfirmDestructive)
+        val submitted = UiReducer.reduce(confirmed.state, UiIntent.ConfirmDecision(confirmed.state.decisionGeneration))
         assertEquals(uri, (submitted.effects.single() as UiEffect.SubmitDestructive).confirmation.gptBackupUri)
     }
 
@@ -837,14 +839,14 @@ class UiStateMachineTest {
                 withFiles,
                 UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE),
             )
-        val pending = confirmed.state.pendingConfirmation!!
+        val pending = confirmed.state.confirmation()!!
         assertEquals(DestructiveAction.RESCUE_RESTORE, pending.action)
         assertEquals("content://docs/stick.img", pending.rescueImageUri)
         assertEquals("content://docs/stick.map", pending.rescueMapUri)
         assertEquals("stick.img", pending.rescueImageName)
         assertEquals("stick.map", pending.rescueMapName)
 
-        val submitted = UiReducer.reduce(confirmed.state, UiIntent.ConfirmDestructive)
+        val submitted = UiReducer.reduce(confirmed.state, UiIntent.ConfirmDecision(confirmed.state.decisionGeneration))
         assertEquals(
             "content://docs/stick.img",
             (submitted.effects.single() as UiEffect.SubmitDestructive).confirmation.rescueImageUri,
@@ -855,7 +857,7 @@ class UiStateMachineTest {
                 confirmed.state,
                 UiIntent.SetRescueImage("content://docs/other.img"),
             ).state
-        assertNull(swapped.pendingConfirmation)
+        assertNull(swapped.confirmation())
     }
 
     @Test
@@ -883,12 +885,12 @@ class UiStateMachineTest {
                 ),
             )
         assertTrue(asked.effects.isEmpty())
-        val pending = asked.state.pendingConfirmation!!
+        val pending = asked.state.confirmation()!!
         assertEquals(DestructiveAction.VENTOY_UNATTEND_XML_WRITE, pending.action)
         assertEquals("autounattend.xml", pending.xmlTargetName)
-        assertNotNull(asked.state.pendingAutounattendGeneration)
+        assertNotNull(asked.state.generationPayload())
 
-        val generated = UiReducer.reduce(asked.state, UiIntent.ConfirmDestructive)
+        val generated = UiReducer.reduce(asked.state, UiIntent.ConfirmDecision(asked.state.decisionGeneration))
         val genEffect = generated.effects.single() as UiEffect.GenerateAutounattend
         assertTrue(genEffect.overwriteXml)
     }
@@ -924,9 +926,9 @@ class UiStateMachineTest {
         assertTrue(asked.effects.isEmpty())
         assertEquals(
             DestructiveAction.VENTOY_UNATTEND_XML_WRITE,
-            asked.state.pendingConfirmation!!.action,
+            asked.state.confirmation()!!.action,
         )
-        assertEquals("/ventoy//autounattend.xml", asked.state.pendingConfirmation!!.xmlTargetName)
+        assertEquals("/ventoy//autounattend.xml", asked.state.confirmation()!!.xmlTargetName)
     }
 
     @Test
@@ -948,7 +950,7 @@ class UiStateMachineTest {
                     overwriteXml = false,
                 ),
             )
-        assertNull(refused.state.pendingConfirmation)
+        assertNull(refused.state.confirmation())
         assertTrue(refused.effects.isEmpty())
         assertEquals(UiMessage.Key(UiMessageKey.XmlOverwriteRequired), refused.state.statusMessage)
     }
@@ -1033,11 +1035,11 @@ class UiStateMachineTest {
     fun deleteAndFormatPartitionRefusedWithoutSelectedPartition() {
         val noPart = ready().copy(selectedPartitionId = null)
         val deleteResult = UiReducer.reduce(noPart, UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION))
-        assertNull(deleteResult.state.pendingConfirmation)
+        assertNull(deleteResult.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.SelectPartitionFirst), deleteResult.state.statusMessage)
 
         val formatResult = UiReducer.reduce(noPart, UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION))
-        assertNull(formatResult.state.pendingConfirmation)
+        assertNull(formatResult.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.SelectPartitionFirst), formatResult.state.statusMessage)
     }
 
@@ -1054,8 +1056,8 @@ class UiStateMachineTest {
     @Test
     fun confirmationIncludesPartitionNameForPartitionActions() {
         val deleteReq = UiReducer.reduce(ready(), UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION))
-        assertNotNull(deleteReq.state.pendingConfirmation)
-        assertEquals("VENTOY", deleteReq.state.pendingConfirmation!!.targetPartitionName)
+        assertNotNull(deleteReq.state.confirmation())
+        assertEquals("VENTOY", deleteReq.state.confirmation()!!.targetPartitionName)
     }
 
     private fun renameBinding(state: AppUiState): PartitionBinding {
@@ -1080,9 +1082,9 @@ class UiStateMachineTest {
         )
         assertEquals(
             DestructiveAction.VENTOY_LINK_XML,
-            accepted.state.pendingConfirmation?.action,
+            accepted.state.confirmation()?.action,
         )
-        assertEquals(true, accepted.state.pendingConfirmation?.linkOverwrite)
+        assertEquals(true, accepted.state.confirmation()?.linkOverwrite)
 
         val reattached = ready().copy(
             device = device.copy(attachGeneration = device.attachGeneration + 1L),
@@ -1095,7 +1097,7 @@ class UiStateMachineTest {
                 expectedAttachGeneration = device.attachGeneration,
             ),
         )
-        assertNull(refused.state.pendingConfirmation)
+        assertNull(refused.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.LinkMismatch), refused.state.statusMessage)
     }
 
@@ -1111,42 +1113,42 @@ class UiStateMachineTest {
             damagedWithFreeSpace,
             UiIntent.RequestCreatePartition(0uL, 2048uL),
         )
-        assertNull(create.state.pendingConfirmation)
+        assertNull(create.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.GptPrimaryDamaged), create.state.statusMessage)
 
         val delete = UiReducer.reduce(
             damaged,
             UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION),
         )
-        assertNull(delete.state.pendingConfirmation)
+        assertNull(delete.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.GptPrimaryDamaged), delete.state.statusMessage)
 
         val repair = UiReducer.reduce(
             damaged,
             UiIntent.RequestDestructive(DestructiveAction.GPT_REPAIR),
         )
-        assertNull(repair.state.pendingConfirmation)
+        assertNull(repair.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.GptPrimaryDamaged), repair.state.statusMessage)
 
         val role = UiReducer.reduce(
             damaged,
             UiIntent.RequestSetPartitionRole(PartitionRole.Efi),
         )
-        assertNull(role.state.pendingConfirmation)
+        assertNull(role.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.GptPrimaryDamaged), role.state.statusMessage)
 
         val boot = UiReducer.reduce(
             damaged,
             UiIntent.RequestSetPartitionBootable(true),
         )
-        assertNull(boot.state.pendingConfirmation)
+        assertNull(boot.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.GptPrimaryDamaged), boot.state.statusMessage)
 
         val format = UiReducer.reduce(
             damaged,
             UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION),
         )
-        assertEquals(DestructiveAction.FORMAT_PARTITION, format.state.pendingConfirmation?.action)
+        assertEquals(DestructiveAction.FORMAT_PARTITION, format.state.confirmation()?.action)
     }
 
     @Test
@@ -1203,7 +1205,7 @@ class UiStateMachineTest {
     fun partitionRoleChangeNeedsConfirmationWithPinnedGeometry() {
         val requested =
             UiReducer.reduce(ready(), UiIntent.RequestSetPartitionRole(PartitionRole.Efi))
-        val pending = requested.state.pendingConfirmation
+        val pending = requested.state.confirmation()
         assertNotNull(pending)
         assertEquals(DestructiveAction.SET_PARTITION_ROLE, pending!!.action)
         assertEquals(PartitionRole.Efi, pending.partitionRole)
@@ -1211,7 +1213,7 @@ class UiStateMachineTest {
         assertTrue(pending.partitionStartLba == 0uL)
         assertTrue(pending.partitionSectorCount == 2048uL)
 
-        val confirmed = UiReducer.reduce(requested.state, UiIntent.ConfirmDestructive)
+        val confirmed = UiReducer.reduce(requested.state, UiIntent.ConfirmDecision(requested.state.decisionGeneration))
         assertEquals(DestructiveAction.SET_PARTITION_ROLE, (confirmed.effects.single() as UiEffect.SubmitDestructive).action)
     }
 
@@ -1219,7 +1221,7 @@ class UiStateMachineTest {
     fun partitionRoleChangeOnProtectedEfiNeedsOverride() {
         val efi = ready().copy(selectedPartitionId = "2")
         val blocked = UiReducer.reduce(efi, UiIntent.RequestSetPartitionRole(PartitionRole.Data))
-        assertNull(blocked.state.pendingConfirmation)
+        assertNull(blocked.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.ReadOnlyPartition, listOf("VTOYEFI")),
             blocked.state.statusMessage,
@@ -1230,7 +1232,7 @@ class UiStateMachineTest {
     fun bootableChangeNeedsConfirmation() {
         val requested =
             UiReducer.reduce(ready(), UiIntent.RequestSetPartitionBootable(true))
-        val pending = requested.state.pendingConfirmation
+        val pending = requested.state.confirmation()
         assertNotNull(pending)
         assertEquals(DestructiveAction.SET_PARTITION_BOOTABLE, pending!!.action)
         assertEquals(true, pending.partitionBootable)
@@ -1241,7 +1243,7 @@ class UiStateMachineTest {
     fun createPartitionRefusedOnCorruptTable() {
         val corrupt = ready().copy(tableValid = false)
         val createResult = UiReducer.reduce(corrupt, UiIntent.RequestDestructive(DestructiveAction.CREATE_PARTITION))
-        assertNull(createResult.state.pendingConfirmation)
+        assertNull(createResult.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.CorruptTableCreate), createResult.state.statusMessage)
     }
 
@@ -1249,10 +1251,10 @@ class UiStateMachineTest {
     fun deviceChangedClearsPendingConfirmationAcrossAllStates() {
         for (presence in DevicePresence.entries) {
             val pending = ready().copy(
-                pendingConfirmation = DestructiveConfirmation.request(device, DestructiveAction.WIPE),
+                pendingDecision = PendingDecision.Destructive(DestructiveConfirmation.request(device, DestructiveAction.WIPE)),
             )
             val result = UiReducer.reduce(pending, UiIntent.DeviceChanged(presence = presence))
-            assertNull("pendingConfirmation must be cleared on DeviceChanged with presence $presence", result.state.pendingConfirmation)
+            assertNull("pendingConfirmation must be cleared on DeviceChanged with presence $presence", result.state.confirmation())
         }
     }
 
@@ -1260,18 +1262,18 @@ class UiStateMachineTest {
     fun confirmDestructiveRevalidatesTableAndSelection() {
         val corruptState = ready().copy(
             tableValid = false,
-            pendingConfirmation = DestructiveConfirmation.request(device, DestructiveAction.CREATE_PARTITION),
+            pendingDecision = PendingDecision.Destructive(DestructiveConfirmation.request(device, DestructiveAction.CREATE_PARTITION)),
         )
-        val confirmCorrupt = UiReducer.reduce(corruptState, UiIntent.ConfirmDestructive)
-        assertNull(confirmCorrupt.state.pendingConfirmation)
+        val confirmCorrupt = UiReducer.reduce(corruptState, UiIntent.ConfirmDecision(corruptState.decisionGeneration))
+        assertNull(confirmCorrupt.state.confirmation())
         assertTrue(confirmCorrupt.effects.isEmpty())
 
         val noSelection = ready().copy(
             selectedPartitionId = null,
-            pendingConfirmation = DestructiveConfirmation.request(device, DestructiveAction.DELETE_PARTITION, "1"),
+            pendingDecision = PendingDecision.Destructive(DestructiveConfirmation.request(device, DestructiveAction.DELETE_PARTITION, "1")),
         )
-        val confirmNoSel = UiReducer.reduce(noSelection, UiIntent.ConfirmDestructive)
-        assertNull(confirmNoSel.state.pendingConfirmation)
+        val confirmNoSel = UiReducer.reduce(noSelection, UiIntent.ConfirmDecision(noSelection.decisionGeneration))
+        assertNull(confirmNoSel.state.confirmation())
         assertTrue(confirmNoSel.effects.isEmpty())
     }
 
@@ -1385,27 +1387,19 @@ class UiStateMachineTest {
     @Test
     fun resolveFilesBatchConflictRejectsReplaceOnDirectory() {
         val conflict = FilesConflict(pathLabel = "/docs", name = "docs", isDirectory = true, destinationEmpty = false)
-        val state = ready().copy(
-            filesScreen = ready().filesScreen.copy(
-                selection = FilesSelection(conflict = conflict),
-            ),
-        )
-        val result = UiReducer.reduce(state, UiIntent.ResolveFilesBatchConflict(FilesConflictDecision.ReplaceFile))
+        val state = ready().copy(pendingDecision = PendingDecision.BatchConflict(conflict))
+        val result = UiReducer.reduce(state, UiIntent.ResolveDecision(FilesConflictDecision.ReplaceFile))
         assertTrue(result.effects.isEmpty())
         assertNotNull(result.state.statusMessage)
-        assertEquals(conflict, result.state.filesScreen.selection.conflict)
+        assertEquals(conflict, result.state.batchConflict())
     }
 
     @Test
     fun resolveFilesBatchConflictSkipClearsAndContinues() {
         val conflict = FilesConflict(pathLabel = "/a.bin", name = "a.bin", isDirectory = false)
-        val state = ready().copy(
-            filesScreen = ready().filesScreen.copy(
-                selection = FilesSelection(conflict = conflict),
-            ),
-        )
-        val result = UiReducer.reduce(state, UiIntent.ResolveFilesBatchConflict(FilesConflictDecision.Skip))
-        assertNull(result.state.filesScreen.selection.conflict)
+        val state = ready().copy(pendingDecision = PendingDecision.BatchConflict(conflict))
+        val result = UiReducer.reduce(state, UiIntent.ResolveDecision(FilesConflictDecision.Skip))
+        assertNull(result.state.batchConflict())
         assertTrue(result.effects.single() is UiEffect.ContinueFilesBatch)
         assertEquals(
             FilesConflictDecision.Skip,
@@ -1414,24 +1408,14 @@ class UiStateMachineTest {
     }
 
     @Test
-    fun selectPartitionClearsPendingBatchConflictAndCancelsPark() {
+    fun selectPartitionIsBlockedWhileBatchConflictOwnsTheScreen() {
         val conflict =
             FilesConflict(pathLabel = "/a.bin", name = "a.bin", isDirectory = false)
-        val state = ready().copy(
-            filesScreen = ready().filesScreen.copy(
-                selection = FilesSelection(conflict = conflict),
-            ),
-        )
+        val state = ready().copy(pendingDecision = PendingDecision.BatchConflict(conflict))
         val result = UiReducer.reduce(state, UiIntent.SelectPartition("2"))
-        assertEquals("2", result.state.selectedPartitionId)
-        assertNull(result.state.filesScreen.selection.conflict)
-        assertTrue(
-            result.effects.any {
-                it is UiEffect.ContinueFilesBatch &&
-                    it.decision == FilesConflictDecision.Cancel
-            },
-        )
-        assertTrue(result.effects.any { it is UiEffect.LoadFiles })
+        assertEquals(state.selectedPartitionId, result.state.selectedPartitionId)
+        assertEquals(conflict, result.state.batchConflict())
+        assertTrue(result.effects.isEmpty())
     }
 
 
@@ -1521,10 +1505,10 @@ class ProbeRepairConfirmationTest {
         val pending = UiReducer.reduce(exfatReady(), UiIntent.RequestF3Probe)
         assertEquals(
             DestructiveAction.F3_CAPACITY_PROBE,
-            pending.state.pendingConfirmation?.action,
+            pending.state.confirmation()?.action,
         )
         val effect =
-            UiReducer.reduce(pending.state, UiIntent.ConfirmDestructive).effects.single()
+            UiReducer.reduce(pending.state, UiIntent.ConfirmDecision(pending.state.decisionGeneration)).effects.single()
                 as UiEffect.SubmitDestructive
         assertEquals(DestructiveAction.F3_CAPACITY_PROBE, effect.action)
         assertEquals(device, effect.confirmation.identity)
@@ -1533,12 +1517,12 @@ class ProbeRepairConfirmationTest {
     @Test
     fun exfatRepairPinsTheSelectedPartition() {
         val pending = UiReducer.reduce(exfatReady(), UiIntent.RequestExfatRepair("1"))
-        val confirmation = pending.state.pendingConfirmation
+        val confirmation = pending.state.confirmation()
         assertNotNull(confirmation)
         assertEquals(DestructiveAction.EXFAT_REPAIR, confirmation!!.action)
         assertEquals("1", confirmation.partitionId)
         val effect =
-            UiReducer.reduce(pending.state, UiIntent.ConfirmDestructive).effects.single()
+            UiReducer.reduce(pending.state, UiIntent.ConfirmDecision(pending.state.decisionGeneration)).effects.single()
                 as UiEffect.SubmitDestructive
         assertEquals(DestructiveAction.EXFAT_REPAIR, effect.action)
         assertEquals("1", effect.confirmation.partitionId)
@@ -1560,7 +1544,7 @@ class ProbeRepairConfirmationTest {
                 ),
         )
         val result = UiReducer.reduce(fat, UiIntent.RequestExfatRepair("1"))
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.ExfatPartitionRequired), result.state.statusMessage)
     }
 }

@@ -11,10 +11,6 @@ internal object PartitionsReducer {
             VentoyTransitions.setVtoyEfiWritable(state, intent)
         is UiIntent.RequestSetVtoyEfiWritable ->
             VentoyTransitions.requestSetVtoyEfiWritable(state, intent)
-        is UiIntent.ConfirmSetVtoyEfiWritable ->
-            VentoyTransitions.confirmSetVtoyEfiWritable(state, intent)
-        UiIntent.DismissEfiWriteConfirmation ->
-            ReduceResult(state.copy(pendingEfiWriteBinding = null))
         is UiIntent.SelectFormatFilesystem -> {
             if (!state.actionsEnabled) {
                 ReduceResult(state)
@@ -55,7 +51,7 @@ internal object PartitionsReducer {
             val uri = intent.uri
             val sourceLocked = state.isRunning ||
                 state.operation?.state == OperationState.Queued ||
-                state.pendingConfirmation != null
+                state.pendingDecision != null
             if (sourceLocked) {
                 // Only a live destructive operation owns the source. A transient
                 // re-probe Busy after the SAF picker returns must not drop the pick.
@@ -175,7 +171,7 @@ internal object PartitionsReducer {
                 !next.rawSizeMeasuring &&
                 !next.rawMeasurementPending &&
                 !next.rawMeasurementWaitingForPrevious &&
-                next.pendingConfirmation == null &&
+                next.pendingDecision == null &&
                 !next.isRunning &&
                 next.operation?.state != OperationState.Queued
             if (!needsDigest) {

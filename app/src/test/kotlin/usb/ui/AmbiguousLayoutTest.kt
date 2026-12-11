@@ -58,7 +58,7 @@ class AmbiguousLayoutTest {
             )
         for (action in layoutActions) {
             val result = UiReducer.reduce(ambiguousState(), UiIntent.RequestDestructive(action))
-            assertNull("$action must not reach confirmation", result.state.pendingConfirmation)
+            assertNull("$action must not reach confirmation", result.state.confirmation())
             assertEquals(
                 UiMessage.Key(UiMessageKey.PartitionTableAmbiguous),
                 result.state.statusMessage,
@@ -70,17 +70,19 @@ class AmbiguousLayoutTest {
     fun confirmedLayoutMutationIsDropped() {
         val forced =
             ambiguousState().copy(
-                pendingConfirmation =
-                    DestructiveConfirmation.request(
-                        device,
-                        DestructiveAction.FORMAT_PARTITION,
-                        target = esp,
+                pendingDecision =
+                    PendingDecision.Destructive(
+                        DestructiveConfirmation.request(
+                            device,
+                            DestructiveAction.FORMAT_PARTITION,
+                            target = esp,
+                        ),
                     ),
             )
 
-        val result = UiReducer.reduce(forced, UiIntent.ConfirmDestructive)
+        val result = UiReducer.reduce(forced, UiIntent.ConfirmDecision(forced.decisionGeneration))
 
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
     }
 
     @Test
@@ -91,7 +93,7 @@ class AmbiguousLayoutTest {
                 UiIntent.RequestCreatePartition(8192uL, 2048uL),
             )
 
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.PartitionTableAmbiguous),
             result.state.statusMessage,

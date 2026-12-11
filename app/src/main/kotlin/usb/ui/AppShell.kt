@@ -734,141 +734,279 @@ fun AppShell(
             )
         }
 
-        state.pendingConfirmation
-            ?.let { confirmation ->
-            // Explicit acknowledgement remains mandatory. Wipe also waits three seconds;
-            // no hold gesture or text input can bypass this delay.
-            // Only data-erasing actions need the explicit tick; a rename or a boot flag
-            // confirmation stays a plain two-button dialog.
-            val ackRequired = requiresExplicitAcknowledgement(confirmation.action)
-            var acknowledged by remember(confirmation, ackRequired) {
-                mutableStateOf(!ackRequired)
-            }
-            var wipeSecondsLeft by remember(confirmation) {
-                mutableStateOf(if (confirmation.action == DestructiveAction.WIPE) 3 else 0)
-            }
-            LaunchedEffect(confirmation) {
-                while (wipeSecondsLeft > 0) {
-                    delay(1_000L)
-                    wipeSecondsLeft = (wipeSecondsLeft - 1).coerceAtLeast(0)
-                }
-            }
-            AppAlertDialog(
-                onDismissRequest = { onIntent(UiIntent.DismissConfirmation) },
-                title = {
-                    Text(
-                        text = confirmationTitle(confirmation),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Normal,
-                    )
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        // Long confirmations (a full rescue-restore warning at RU lengths) do
-                        // not fit the height-bounded dialog text slot. Scrolling the warning
-                        // keeps the acknowledgement row and both buttons permanently visible.
-                        Column(
-                            // When an acknowledgement is required, the warning is the
-                            // weighted child (fill = false): the row is measured first and
-                            // the warning scrolls inside the remaining height.
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .heightIn(max = 280.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            confirmationLines(confirmation).forEach { line ->
-                                Text(
-                                    text = line.text,
-                                    style = if (line.monospace) {
-                                        MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                        )
-                                    } else {
-                                        MaterialTheme.typography.bodyMedium
-                                    },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        if (ackRequired) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.extraSmall)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .toggleable(
-                                        value = acknowledged,
-                                        role = Role.Checkbox,
-                                        onValueChange = { acknowledged = it },
-                                    )
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Checkbox(checked = acknowledged, onCheckedChange = null)
-                                Text(
-                                    text = stringResource(
-                                        if (confirmation.action == DestructiveAction.GPT_REPAIR) {
-                                            R.string.confirm_ack_repair
-                                        } else {
-                                            R.string.confirm_ack
-                                        },
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    val confirmEnabled = acknowledged && wipeSecondsLeft == 0
-                    val risk = isDataLosingConfirmation(confirmation)
-                    val confirmColors = when {
-                        !confirmEnabled -> ButtonDefaults.textButtonColors(
-                            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                        )
-                        // Data loss reads as an error surface; GPT repair stays primary.
-                        risk -> ButtonDefaults.textButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        else -> ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    TextButton(
-                        onClick = { onIntent(UiIntent.ConfirmDestructive) },
-                        enabled = confirmEnabled,
-                        colors = confirmColors,
-                    ) {
-                        Text(
-                            text = if (wipeSecondsLeft > 0) {
-                                stringResource(R.string.action_confirm_wait, wipeSecondsLeft)
-                            } else {
-                                stringResource(R.string.action_confirm)
-                            },
-                            fontWeight = FontWeight.Bold,
-                            // The hold-off rewrites this label every second.
-                            modifier = Modifier.semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { onIntent(UiIntent.DismissConfirmation) }) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                },
-            )
-        }
+        DecisionHost(state = state, onIntent = onIntent)
     }
     }
 }
 
 }
+
+/** One host for every modal decision, independent of the active tab. */
+@Composable
+private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
+    val decision = state.pendingDecision ?: return
+    val generation = state.decisionGeneration
+    when (decision) {
+        is PendingDecision.Destructive ->
+            DestructiveDecisionDialog(decision, generation, onIntent)
+        is PendingDecision.EfiWrite ->
+            EfiWriteDecisionDialog(decision.binding, state, generation, onIntent)
+        is PendingDecision.WindowsUnlink -> {
+            AppAlertDialog(
+                onDismissRequest = { onIntent(UiIntent.DismissDecision) },
+                title = { Text(stringResource(R.string.unattend_unlink)) },
+                text = { Text(stringResource(R.string.unattend_unlink_confirm)) },
+                confirmButton = {
+                    TextButton(onClick = { onIntent(UiIntent.ConfirmDecision(generation)) }) {
+                        Text(stringResource(R.string.action_confirm))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { onIntent(UiIntent.DismissDecision) }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                },
+            )
+        }
+        is PendingDecision.IsoOverwrite ->
+            ImportOverwriteDialog(
+                proposal = decision.proposal,
+                actionsEnabled = state.actionsReady,
+                onReplace = { onIntent(UiIntent.ConfirmDecision(generation)) },
+                onCancel = { onIntent(UiIntent.DismissDecision) },
+            )
+        is PendingDecision.DiskLayout ->
+            LayoutConfirmDialog(
+                confirmation = decision.confirmation,
+                actionsEnabled = state.actionsReady,
+                onConfirm = { _ -> onIntent(UiIntent.ConfirmDecision(generation)) },
+                onDismiss = { onIntent(UiIntent.DismissDecision) },
+            )
+        is PendingDecision.BatchConflict ->
+            BatchConflictDecisionDialog(decision.conflict, onIntent)
+    }
+}
+
+/** Explicit acknowledgement and the unbypassable WIPE hold-off, keyed by generation. */
+@Composable
+private fun DestructiveDecisionDialog(
+    decision: PendingDecision.Destructive,
+    generation: Long,
+    onIntent: (UiIntent) -> Unit,
+) {
+        // Explicit acknowledgement remains mandatory. Wipe also waits three seconds;
+    // no hold gesture or text input can bypass this delay.
+    // Only data-erasing actions need the explicit tick; a rename or a boot flag
+    // confirmation stays a plain two-button dialog.
+    val confirmation = decision.confirmation
+    val ackRequired = requiresExplicitAcknowledgement(confirmation.action)
+    var acknowledged by remember(generation, ackRequired) {
+        mutableStateOf(!ackRequired)
+    }
+    var wipeSecondsLeft by remember(generation) {
+        mutableStateOf(if (confirmation.action == DestructiveAction.WIPE) 3 else 0)
+    }
+    LaunchedEffect(generation) {
+        while (wipeSecondsLeft > 0) {
+            delay(1_000L)
+            wipeSecondsLeft = (wipeSecondsLeft - 1).coerceAtLeast(0)
+        }
+    }
+    AppAlertDialog(
+        onDismissRequest = { onIntent(UiIntent.DismissDecision) },
+        title = {
+            Text(
+                text = confirmationTitle(confirmation),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Normal,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Long confirmations (a full rescue-restore warning at RU lengths) do
+                // not fit the height-bounded dialog text slot. Scrolling the warning
+                // keeps the acknowledgement row and both buttons permanently visible.
+                Column(
+                    // When an acknowledgement is required, the warning is the
+                    // weighted child (fill = false): the row is measured first and
+                    // the warning scrolls inside the remaining height.
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    confirmationLines(confirmation).forEach { line ->
+                        Text(
+                            text = line.text,
+                            style = if (line.monospace) {
+                                MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            } else {
+                                MaterialTheme.typography.bodyMedium
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (ackRequired) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .toggleable(
+                                value = acknowledged,
+                                role = Role.Checkbox,
+                                onValueChange = { acknowledged = it },
+                            )
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Checkbox(checked = acknowledged, onCheckedChange = null)
+                        Text(
+                            text = stringResource(
+                                if (confirmation.action == DestructiveAction.GPT_REPAIR) {
+                                    R.string.confirm_ack_repair
+                                } else {
+                                    R.string.confirm_ack
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val confirmEnabled = acknowledged && wipeSecondsLeft == 0
+            val risk = isDataLosingConfirmation(confirmation)
+            val confirmColors = when {
+                !confirmEnabled -> ButtonDefaults.textButtonColors(
+                    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                )
+                // Data loss reads as an error surface; GPT repair stays primary.
+                risk -> ButtonDefaults.textButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                else -> ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.primary,
+                )
+            }
+            TextButton(
+                onClick = { onIntent(UiIntent.ConfirmDecision(generation)) },
+                enabled = confirmEnabled,
+                colors = confirmColors,
+            ) {
+                Text(
+                    text = if (wipeSecondsLeft > 0) {
+                        stringResource(R.string.action_confirm_wait, wipeSecondsLeft)
+                    } else {
+                        stringResource(R.string.action_confirm)
+                    },
+                    fontWeight = FontWeight.Bold,
+                    // The hold-off rewrites this label every second.
+                    modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onIntent(UiIntent.DismissDecision) }) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun EfiWriteDecisionDialog(
+    binding: PartitionBinding,
+    state: AppUiState,
+    generation: Long,
+    onIntent: (UiIntent) -> Unit,
+) {
+    val target = state.partitions.firstOrNull { it.id == binding.partitionId }
+    val valid = target != null && binding.matches(state) && target.readOnly &&
+        state.actionsReady && state.tableValid && !state.partitionTableAmbiguous &&
+        !state.partitionTableDamaged
+    AppAlertDialog(
+        onDismissRequest = { onIntent(UiIntent.DismissDecision) },
+        tonalElevation = 6.dp,
+        title = { Text(stringResource(R.string.efi_confirm_title)) },
+        text = {
+            Text(
+                stringResource(
+                    R.string.efi_confirm_body,
+                    target?.name?.ifBlank { target.id } ?: binding.partitionId,
+                    binding.device.identity,
+                    binding.startLba?.toString() ?: "?",
+                    binding.sectorCount?.toString() ?: "?",
+                ),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (valid) onIntent(UiIntent.ConfirmDecision(generation))
+                },
+                enabled = valid,
+            ) { Text(stringResource(R.string.action_confirm)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { onIntent(UiIntent.DismissDecision) }) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun BatchConflictDecisionDialog(
+    conflict: FilesConflict,
+    onIntent: (UiIntent) -> Unit,
+) {
+    val replaceEnabled = !conflict.isDirectory
+    AppAlertDialog(
+        onDismissRequest = { onIntent(UiIntent.DismissDecision) },
+        iconContentColor = MaterialTheme.colorScheme.primary,
+        tonalElevation = 6.dp,
+        title = { Text(stringResource(R.string.import_overwrite_title)) },
+        text = {
+            Text(
+                buildString {
+                    append(stringResource(R.string.import_overwrite_body))
+                    append('\n')
+                    append(filesBatchConflictPathDisplay(conflict))
+                },
+                modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+            )
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = {
+                    onIntent(UiIntent.ResolveDecision(FilesConflictDecision.Skip))
+                }) { Text(stringResource(R.string.action_skip)) }
+                if (replaceEnabled) {
+                    TextButton(onClick = {
+                        onIntent(UiIntent.ResolveDecision(FilesConflictDecision.ReplaceFile))
+                    }) { Text(stringResource(R.string.import_overwrite_action)) }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onIntent(UiIntent.DismissDecision) }) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
 /**
  * Installed `versionName`, read from [android.content.pm.PackageManager] instead of
  * `BuildConfig`: a sideloaded or repackaged APK then reports the version actually on the

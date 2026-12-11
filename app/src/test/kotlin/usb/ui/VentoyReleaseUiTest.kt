@@ -234,7 +234,7 @@ class VentoyReleaseUiTest {
         val pending = UiReducer.reduce(
             state,
             UiIntent.RequestDestructive(DestructiveAction.VENTOY_UPDATE),
-        ).state.pendingConfirmation
+        ).state.confirmation()
         val source = pending?.ventoyRelease as? usb.ventoy.VentoyReleaseSource.Downloaded
         assertEquals(downloaded, source?.provenance)
 
@@ -251,7 +251,7 @@ class VentoyReleaseUiTest {
         val pending = UiReducer.reduce(
             ready().copy(bundledVentoyRelease = "1.1.18"),
             UiIntent.RequestDestructive(DestructiveAction.VENTOY_INSTALL),
-        ).state.pendingConfirmation
+        ).state.confirmation()
         val source = pending?.ventoyRelease as? usb.ventoy.VentoyReleaseSource.Bundled
         assertEquals("1.1.18", source?.release)
     }
@@ -450,7 +450,7 @@ class VentoyReleaseUiTest {
                 DestructiveAction.VENTOY_UPDATE,
             )) {
                 val result = UiReducer.reduce(state, UiIntent.RequestDestructive(action))
-                assertNull(result.state.pendingConfirmation)
+                assertNull(result.state.confirmation())
                 assertEquals(
                     UiMessage.Key(UiMessageKey.VentoyStoreUnavailable),
                     result.state.statusMessage,
@@ -469,7 +469,7 @@ class VentoyReleaseUiTest {
         val pending = UiReducer.reduce(
             state,
             UiIntent.RequestDestructive(DestructiveAction.VENTOY_INSTALL),
-        ).state.pendingConfirmation
+        ).state.confirmation()
         val source = pending?.ventoyRelease as? usb.ventoy.VentoyReleaseSource.Bundled
         assertEquals("1.1.18", source?.release)
     }

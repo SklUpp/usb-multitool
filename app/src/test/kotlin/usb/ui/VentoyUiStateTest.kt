@@ -527,11 +527,11 @@ class VentoyUiStateTest {
             requestGeneration = 9L,
         )
         val loaded = withVentoy().copy(
-            pendingIsoImport = proposal,
+            pendingDecision = PendingDecision.IsoOverwrite(proposal),
             isoImportGeneration = 9L,
         )
         val next = UiReducer.reduce(loaded, UiIntent.InvalidateVentoyStickCaches).state
-        assertNull(next.pendingIsoImport)
+        assertNull(next.isoProposal())
         assertNull(next.isoImportError)
         assertEquals(10L, next.isoImportGeneration)
     }
@@ -975,7 +975,7 @@ class VentoyUiStateTest {
                 withVentoy().copy(tab = ShellTab.Ventoy),
                 UiIntent.RequestDestructive(DestructiveAction.WIPE),
             ).state
-        assertNotNull(prompt.pendingConfirmation)
+        assertNotNull(prompt.confirmation())
         val device = requireNotNull(prompt.device)
 
         val deferred =
@@ -995,9 +995,9 @@ class VentoyUiStateTest {
         assertTrue(deferred.state.pendingImportFolderPickLoad)
         assertTrue(deferred.effects.isEmpty())
 
-        val dismissed = UiReducer.reduce(deferred.state, UiIntent.DismissConfirmation)
+        val dismissed = UiReducer.reduce(deferred.state, UiIntent.DismissDecision)
 
-        assertNull(dismissed.state.pendingConfirmation)
+        assertNull(dismissed.state.confirmation())
         assertFalse(dismissed.state.pendingImportFolderPickLoad)
         assertNull(dismissed.state.deferredImportFolderPick)
         assertEquals(WindowsImportKind.XmlTemplate, dismissed.state.pendingImportFolderPick)
@@ -1028,10 +1028,10 @@ class VentoyUiStateTest {
                 ),
             ).state
 
-        val confirmed = UiReducer.reduce(deferred, UiIntent.ConfirmDestructive)
+        val confirmed = UiReducer.reduce(deferred, UiIntent.ConfirmDecision(deferred.decisionGeneration))
 
         // Confirming starts the destructive operation: no folder mount and no picker yet.
-        assertNull(confirmed.state.pendingConfirmation)
+        assertNull(confirmed.state.confirmation())
         assertNull(confirmed.state.pendingImportFolderPick)
         assertEquals(WindowsImportKind.Image, confirmed.state.deferredImportFolderPick)
         assertTrue(confirmed.state.pendingImportFolderPickLoad)
@@ -1118,11 +1118,11 @@ class VentoyUiStateTest {
                 ventoyFolders = null,
             )
 
-        val refused = UiReducer.reduce(deferred, UiIntent.ConfirmDestructive)
+        val refused = UiReducer.reduce(deferred, UiIntent.ConfirmDecision(deferred.decisionGeneration))
 
         // No pending action, so no operation starts and no other USB effect exists: the
         // deferred read may be released right away.
-        assertNull(refused.state.pendingConfirmation)
+        assertNull(refused.state.confirmation())
         assertEquals(WindowsImportKind.Image, refused.state.pendingImportFolderPick)
         assertNull(refused.state.deferredImportFolderPick)
         assertFalse(refused.state.pendingImportFolderPickLoad)
@@ -1235,7 +1235,7 @@ class VentoyUiStateTest {
                 isoImportUsbInFlight = 7L,
             )
 
-        val cancelled = UiReducer.reduce(inspecting, UiIntent.CancelWindowsIsoImport)
+        val cancelled = UiReducer.reduce(inspecting, UiIntent.CancelIsoImportInspection)
 
         // UI cancel invalidates the pending dialog/result only; direct I/O may still be open.
         assertNull(cancelled.state.isoImportSafInFlight)
@@ -1301,7 +1301,7 @@ class VentoyUiStateTest {
                 isoImportSafInFlight = 7L,
             )
 
-        val cancelled = UiReducer.reduce(base, UiIntent.CancelWindowsIsoImport)
+        val cancelled = UiReducer.reduce(base, UiIntent.CancelIsoImportInspection)
         assertNull(cancelled.state.isoImportSafInFlight)
         assertEquals(8L, cancelled.state.isoImportGeneration)
 
@@ -1474,7 +1474,7 @@ class VentoyUiStateTest {
                 ),
             )
 
-        assertNotNull(inspected.state.pendingIsoImport)
+        assertNotNull(inspected.state.isoProposal())
         assertEquals(7L, inspected.state.isoImportUsbInFlight)
     }
 
@@ -1514,7 +1514,7 @@ class VentoyUiStateTest {
                     directory = "/ISO",
                 ),
             ).state
-        assertNotNull(inspected.pendingIsoImport)
+        assertNotNull(inspected.isoProposal())
 
         val ready =
             UiReducer.reduce(
@@ -1526,7 +1526,7 @@ class VentoyUiStateTest {
                     files = emptyList(),
                 ),
             ).state
-        assertNotNull(ready.pendingIsoImport)
+        assertNotNull(ready.isoProposal())
         assertEquals(7L, ready.isoImportGeneration)
     }
 
@@ -1564,7 +1564,7 @@ class VentoyUiStateTest {
                 ),
             )
         assertNotNull(inspected.state.deferredIsoImport)
-        assertNull(inspected.state.pendingIsoImport)
+        assertNull(inspected.state.isoProposal())
         assertTrue(inspected.effects.isEmpty())
 
         val ready =
@@ -1718,7 +1718,7 @@ class VentoyUiStateTest {
     @Test
     fun reopenWithPreCancelGenerationIsStale() {
         val base = withVentoy().copy(isoImportGeneration = 7L)
-        val cancelled = UiReducer.reduce(base, UiIntent.CancelWindowsIsoImport).state
+        val cancelled = UiReducer.reduce(base, UiIntent.CancelIsoImportInspection).state
         assertEquals(8L, cancelled.isoImportGeneration)
         val device = requireNotNull(cancelled.device)
 

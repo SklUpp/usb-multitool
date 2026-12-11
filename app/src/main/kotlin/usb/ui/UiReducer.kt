@@ -78,10 +78,6 @@ sealed class UiIntent {
     data class ClearFilesPickSelection(val purpose: FilesPickPurpose? = null) : UiIntent()
     /** Request application EFI write-protection override; reducer snapshots exact binding. */
     data class RequestSetVtoyEfiWritable(val target: PartitionBinding) : UiIntent()
-    /** Confirm exact EFI override target after explicit user approval. */
-    data class ConfirmSetVtoyEfiWritable(val target: PartitionBinding) : UiIntent()
-    /** Confirm previously requested EFI override against current exact attachment geometry. */
-    data object DismissEfiWriteConfirmation : UiIntent()
     /** Lift or restore write protection for exactly [partitionId] on the current attachment. */
     data class SetVtoyEfiWritable(val partitionId: String, val enabled: Boolean) : UiIntent()
     data class SetVtoyBypassChecks(val enabled: Boolean?) : UiIntent()
@@ -195,9 +191,17 @@ sealed class UiIntent {
     /** The reopen actually succeeded: the close failure is no longer unconfirmed. */
     data object VolumeSyncConfirmed : UiIntent()
 
-    data object ConfirmDestructive : UiIntent()
+    /**
+     * Confirm the one live decision. [decisionGeneration] is the value the host rendered;
+     * a stale echo is inert and never submits a write.
+     */
+    data class ConfirmDecision(val decisionGeneration: Long) : UiIntent()
 
-    data object DismissConfirmation : UiIntent()
+    /**
+     * Dismiss the one live decision without writing. The only effect a dismiss may emit is
+     * the batch-conflict continuation teardown.
+     */
+    data object DismissDecision : UiIntent()
 
     /**
      * The link attempt hit an existing XML link. Post the overwrite confirmation
@@ -313,8 +317,6 @@ sealed class UiIntent {
         val partitionStartLba: ULong? = null,
         val partitionSectorCount: ULong? = null,
     ) : UiIntent()
-    /** Only an explicit true may replace an existing file. */
-    data class ConfirmWindowsIsoImport(val overwrite: Boolean) : UiIntent()
     data class WindowsIsoImportRejected(
         val problem: UnreadableProblem,
         val reason: String? = null,
@@ -330,7 +332,11 @@ sealed class UiIntent {
     data class WindowsIsoImportSafFinished(val generation: Long) : UiIntent()
     /** The SAF phase of inspection [generation] handed over to the disk phase. */
     data class WindowsIsoImportUsbStarted(val generation: Long) : UiIntent()
-    data object CancelWindowsIsoImport : UiIntent()
+    /**
+     * Abandon an in-flight inspection and disown its SAF read. Not a dialog dismiss: the
+     * scanned-result decision is answered by [DismissDecision].
+     */
+    data object CancelIsoImportInspection : UiIntent()
 
     /**
      * A phone import failed because the chosen folder no longer exists. Pinned to the
@@ -386,8 +392,6 @@ sealed class UiIntent {
 
     /** Remove auto_install entries only; image and XML files stay on the stick. */
     data class RequestUnlinkWindowsImages(val imagePaths: List<String>) : UiIntent()
-    data object ConfirmWindowsUnlink : UiIntent()
-    data object CancelWindowsUnlink : UiIntent()
 
     data object LoadAutounattendCandidatesOnly : UiIntent()
     data class LoadAutounattend(val xmlName: String) : UiIntent()
@@ -453,8 +457,6 @@ sealed class UiIntent {
             return result
         }
     }
-    data class ConfirmDiskLayout(val acknowledged: Boolean) : UiIntent()
-    data object DismissDiskLayout : UiIntent()
 
     /** Global ventoy.json control entries, raw values included. */
     data object LoadVentoyGlobalSettings : UiIntent()
@@ -827,11 +829,12 @@ sealed class UiIntent {
     data class FilesBatchConflict(val conflict: FilesConflict) : UiIntent()
 
     /**
-     * Answer [FilesSelection.conflict]. ReplaceFile is rejected for directories.
-     * Releases dialog state then emits [UiEffect.ContinueFilesBatch] for the host to resume
-     * with a fresh pin — never holds the USB lock across the dialog.
+     * Answer a [PendingDecision.BatchConflict] with Skip or ReplaceFile. ReplaceFile is
+     * rejected for directories. Releases the decision then emits
+     * [UiEffect.ContinueFilesBatch] for the host to resume with a fresh pin — never holds
+     * the USB lock across the dialog.
      */
-    data class ResolveFilesBatchConflict(val decision: FilesConflictDecision) : UiIntent()
+    data class ResolveDecision(val decision: FilesConflictDecision) : UiIntent()
 
 
     /**
@@ -1389,7 +1392,7 @@ object UiReducer {
         // A consent dialog owns the screen until answered: switching tabs would unmount
         // the only host while the payload (unlink list, EFI binding, ISO or disk layout)
         // stayed live.
-        if (tab != state.tab && state.hasPendingConsent) {
+        if (tab != state.tab && state.hasPendingDecision) {
             return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.WaitForOperation)))
         }
         val readOnlyDestination = tab == ShellTab.Diagnostics
@@ -1427,12 +1430,12 @@ object UiReducer {
                     filesScreen = state.filesScreen.copy(
                         selection = state.filesScreen.selection.copy(names = emptySet()),
                     ),
-                    pendingIsoImport = null,
                     deferredIsoImport = null,
                     isoImportError = null,
                     isoImportSafInFlight = null,
                     isoImportGeneration = state.isoImportGeneration + 1,
-                ).withStatus(
+                ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }
+                    .withStatus(
                     if (cancelHost) UiMessage.Key(UiMessageKey.ImportInspectionCancelling) else null,
                 )
             } else {
@@ -1495,7 +1498,6 @@ object UiReducer {
                 // operation and orphan it from Cancel; report only why nothing changed.
                 ReduceResult(state.withStatus(presenceMessage(state.presence)))
             } else {
-                val clearConflict = state.filesScreen.selection.conflict != null
                 // Batch map survives selection; legacy selected slot still clears so
                 // existing refreshCycle / selected-only callers keep one request per select.
                 ReduceResult(
@@ -1505,12 +1507,7 @@ object UiReducer {
                         // Drop parked phases so an explicit reselect can resume missing keys.
                         partitionUsagePhases = emptyMap(),
                         filesystemUsageBatchGeneration = state.filesystemUsageBatchGeneration + 1L,
-                        pendingIsoImport = null,
-                        deferredIsoImport = null,
-                        isoImportError = null,
-                        isoImportGeneration = state.isoImportGeneration + 1,
                         // Ventoy/XML catalogs are stick-scoped, not partition-scoped.
-
                         filesScreen = state.filesScreen.copy(
                             currentPath = "/",
                             files = emptyList(),
@@ -1522,14 +1519,7 @@ object UiReducer {
                             selection = FilesSelection(),
                         )
                     ),
-                    effects =
-                        buildList {
-                            add(UiEffect.LoadFiles(path = "/"))
-                            // Discard parked USB work held for the old partition conflict.
-                            if (clearConflict) {
-                                add(UiEffect.ContinueFilesBatch(FilesConflictDecision.Cancel))
-                            }
-                        },
+                    effects = listOf(UiEffect.LoadFiles(path = "/")),
                 )
             }
 
@@ -1623,13 +1613,6 @@ object UiReducer {
                             it.sectorCount == state.vtoyEfiWriteSectorCount
                     }
                 }
-            val retainedPendingEfi = state.pendingEfiWriteBinding?.takeIf { pending ->
-                retainPrivileged && tableTrusted && pending.device == intent.device &&
-                    partitions.any {
-                        it.id == pending.partitionId && it.readOnly &&
-                            it.startLba == pending.startLba && it.sectorCount == pending.sectorCount
-                    }
-            }
             // partition is still known. Detach / other stick / missing id → root.
             val keepPath =
                 sameStick &&
@@ -1641,13 +1624,6 @@ object UiReducer {
                 intent.presence == DevicePresence.Ready && selected != null
             // Gate on the state this intent produces, not on the pre-probe one:
             // Busy/PermissionRequired -> Ready must load on the default Files tab.
-            val confirmationAfter =
-                if (probingRetain && trustedStick) state.pendingConfirmation else null
-            val actionsAfter =
-                intent.presence == DevicePresence.Ready &&
-                    state.operation?.state != OperationState.Running &&
-                    state.operation?.state != OperationState.Queued &&
-                    confirmationAfter == null
             // Successful eject survives only on the same attachment it was pinned
             // to. A new generation, detach or Absent clears it; Ready on the same
             // attachment never reopens automatically — only explicit rescan does.
@@ -1661,11 +1637,6 @@ object UiReducer {
                     (intent.presence == DevicePresence.Ready ||
                         intent.presence == DevicePresence.Busy ||
                         intent.presence == DevicePresence.PermissionRequired)
-            // Only an open Files tab mounts; elsewhere the next tab entry re-lists.
-            // A successful eject suppresses the automatic reload: the stick stays
-            // released until an explicit rescan or a new attachment generation.
-            val loadFilesNow =
-                reloadFiles && !ejectStillPinned && state.tab == ShellTab.Files && actionsAfter
             // Probe keeps the request id so a late list still binds; Ready/detach bump.
             val filesGeneration =
                 if (probingRetain) {
@@ -1703,6 +1674,37 @@ object UiReducer {
             // session token and disowns its host inspection. The USB guard itself is
             // released only by the host's Finished after the disk close.
             val pickLost = state.filesPickMode != null && retainedPickMode == null
+            // One decision survives only while its own pin still describes the live
+            // attachment. Windows unlink and target-PC layout are dropped on any probe;
+            // a trusted same-stick probe keeps a destructive or EFI confirmation.
+            val decisionAfter: PendingDecision? = when (val decision = state.pendingDecision) {
+                null -> null
+                is PendingDecision.Destructive -> decision.takeIf { probingRetain && trustedStick }
+                is PendingDecision.EfiWrite ->
+                    decision.takeIf { pending ->
+                        retainPrivileged && tableTrusted && pending.binding.device == intent.device &&
+                            partitions.any {
+                                it.id == pending.binding.partitionId && it.readOnly &&
+                                    it.startLba == pending.binding.startLba &&
+                                    it.sectorCount == pending.binding.sectorCount
+                            }
+                    }
+                is PendingDecision.WindowsUnlink -> null
+                is PendingDecision.IsoOverwrite -> decision.takeIf { keepVentoy && !pickLost }
+                is PendingDecision.DiskLayout -> null
+                is PendingDecision.BatchConflict ->
+                    decision.takeIf { keepVentoy && !pickLost && !ejectStillPinned }
+            }
+            val actionsAfter =
+                intent.presence == DevicePresence.Ready &&
+                    state.operation?.state != OperationState.Running &&
+                    state.operation?.state != OperationState.Queued &&
+                    decisionAfter == null
+            // Only an open Files tab mounts; elsewhere the next tab entry re-lists.
+            // A successful eject suppresses the automatic reload: the stick stays
+            // released until an explicit rescan or a new attachment generation.
+            val loadFilesNow =
+                reloadFiles && !ejectStillPinned && state.tab == ShellTab.Files && actionsAfter
             // Any real attach/inspection invalidation disowns the host ticket. XML has
             // no pick mode, so gating this on pickLost alone could leave a blocking read
             // owning the inspection slot forever.
@@ -1752,7 +1754,13 @@ object UiReducer {
                     volumeSyncUnconfirmed = state.volumeSyncUnconfirmed?.takeIf { sameStick },
                     presence = intent.presence,
                     device = device,
-                    pendingEfiWriteBinding = retainedPendingEfi,
+                    pendingDecision = decisionAfter,
+                    decisionGeneration =
+                        if (decisionAfter === state.pendingDecision) {
+                            state.decisionGeneration
+                        } else {
+                            state.decisionGeneration + 1
+                        },
                     vtoyEfiWritePartitionId = retainedEfi?.id,
                     vtoyEfiWriteStartLba = retainedEfi?.startLba,
                     vtoyEfiWriteSectorCount = retainedEfi?.sectorCount,
@@ -1858,7 +1866,6 @@ object UiReducer {
                     // Same-attachment re-probe must not drop a running eject verdict:
                     // the host completion (EjectResulted) clears the flight, not the probe.
                     ejectInFlight = state.ejectInFlight && (ejectStillPinned || sameStick),
-                    pendingConfirmation = confirmationAfter,
                     windowsIsoCandidates =
                         if (keepVentoy) state.windowsIsoCandidates else null,
                     windowsIsoCandidatesGeneration =
@@ -1871,8 +1878,6 @@ object UiReducer {
                         if (keepVentoy) state.windowsIsoCandidatesError else null,
                     // Same-stick probes (onStart re-read) must not orphan an inspected
                     // result the host is about to post; only a real attach change drops it.
-                    pendingIsoImport =
-                        if (keepVentoy && !pickLost) state.pendingIsoImport else null,
                     deferredIsoImport =
                         if (keepVentoy && !pickLost) state.deferredIsoImport else null,
                     isoImportError =
@@ -1926,7 +1931,6 @@ object UiReducer {
                         },
                     windowsImageLinksIdentity =
                         if (keepVentoy) state.windowsImageLinksIdentity else null,
-                    pendingWindowsUnlink = null,
                     // A dropped stick pin must not keep reading another geometry's bytes:
                     // disown the pending document/candidate reads via a generation bump.
                     // Real write errors still surface via OperationUpdated, never here.
@@ -1951,8 +1955,6 @@ object UiReducer {
                         },
                     autounattendLoadInFlight =
                         if (templatePinValid) state.autounattendLoadInFlight else false,
-                    diskLayoutConfirmation = null,
-                    pendingAutounattendGeneration = null,
                     ventoyGlobalSettings =
                         if (keepVentoy) state.ventoyGlobalSettings else null,
                     ventoyFolderPath =
@@ -2194,8 +2196,8 @@ object UiReducer {
                         null
                     }
                 ReduceResult(
-                    state.copy(
-                        pendingConfirmation =
+                    state.withDecision(
+                        PendingDecision.Destructive(
                             DestructiveConfirmation.request(
                                 device,
                                 intent.action,
@@ -2314,312 +2316,59 @@ object UiReducer {
                                     base
                                 }
                             },
+                        ),
                     ),
                 )
             }
         }
 
-        UiIntent.ConfirmDestructive -> {
-            val pending = state.pendingConfirmation
-            val device = state.device
-            val action = pending?.action
-            val invalidState = when {
-                pending == null || device == null -> true
-                state.presence != DevicePresence.Ready -> true
-                state.isRunning -> true
-                action == DestructiveAction.CREATE_PARTITION && !state.tableValid -> true
-                state.partitionTableAmbiguous &&
-                    action != null && action in layoutMutations -> true
-                state.partitionTableDamaged &&
-                    action in setOf(
-                        DestructiveAction.CREATE_PARTITION,
-                        DestructiveAction.DELETE_PARTITION,
-                        DestructiveAction.GPT_REPAIR,
-                        DestructiveAction.SET_PARTITION_ROLE,
-                        DestructiveAction.SET_PARTITION_BOOTABLE,
-                        DestructiveAction.RENAME_PARTITION,
-                        DestructiveAction.INITIALIZE_PARTITION_TABLE,
-                    ) -> true
-                // Partition-targeted actions need a live selection (and matching id when snapshotted).
-                action in setOf(
-                    DestructiveAction.DELETE_PARTITION,
-                    DestructiveAction.FORMAT_PARTITION,
-                    DestructiveAction.SET_PARTITION_ROLE,
-                    DestructiveAction.SET_PARTITION_BOOTABLE,
-                    DestructiveAction.RENAME_PARTITION,
-                    DestructiveAction.RENAME_VOLUME_LABEL,
-                    DestructiveAction.EXFAT_REPAIR,
-                ) && state.selectedPartitionId == null -> true
-                action == DestructiveAction.EXFAT_REPAIR &&
-                    state.selectedPartition()?.filesystemId != FilesystemId.EXFAT -> true
-                pending.partitionId != null &&
-                    (state.selectedPartitionId != pending.partitionId ||
-                        state.partitions.none { it.id == pending.partitionId }) -> true
-                action == DestructiveAction.INITIALIZE_PARTITION_TABLE &&
-                    (pending.targetScheme == null ||
-                        pending.initialScheme == null ||
-                        state.partitionTableRecognition == usb.partition.TableRecognition.SUPERFLOPPY ||
-                        pending.initialTableRecognition != state.partitionTableRecognition ||
-                        pending.initialMetadataFingerprint == null ||
-                        pending.initialMetadataFingerprint != state.metadataFingerprint ||
-                        pending.initialInitializationMetadataFingerprint == null ||
-                        pending.initialInitializationMetadataFingerprint !=
-                            (if (pending.targetScheme == PartitionScheme.Gpt) {
-                                state.initializationMetadataFingerprintGpt
-                            } else {
-                                state.initializationMetadataFingerprintMbr
-                            }) ||
-                        (pending.initialTableRecognized && pending.targetScheme == pending.initialScheme) ||
-                        pending.initialTableRecognized != state.partitionTableRecognized ||
-                        (pending.initialTableRecognized &&
-                            state.partitionScheme?.toPartitionScheme() != pending.initialScheme) ||
-                        pending.initialDiskSectorSize != state.diskSectorSize ||
-                        pending.initialDiskSectorCount !=
-                            state.device?.capacityBytes?.div(state.diskSectorSize.coerceAtLeast(1).toULong()) ||
-                        state.partitionTableAmbiguous ||
-                        state.partitionTableDamaged ||
-                        state.rawGeometry?.metadataProblem == RawSchemeProblem.GptBackupMetadataUnknown ||
-                        (state.partitionTableRecognized && state.partitionScheme?.toPartitionScheme() == PartitionScheme.Gpt &&
-                            state.rawGeometry == null) ||
-                        state.partitions.mapNotNull { tab ->
-                            val start = tab.startLba
-                            val count = tab.sectorCount
-                            if (start == null || count == null) null else PartitionRef(start, count)
-                        } != pending.initialPartitions) -> true
-                action == DestructiveAction.GPT_REPAIR &&
-                    (pending.initialScheme != PartitionScheme.Gpt ||
-                        state.partitionScheme?.toPartitionScheme() != PartitionScheme.Gpt ||
-                        !state.tableValid ||
-                        state.partitions.mapNotNull { tab ->
-                            val start = tab.startLba
-                            val count = tab.sectorCount
-                            if (start == null || count == null) {
-                                null
-                            } else {
-                                PartitionRef(start, count)
-                            }
-                        } != pending.initialPartitions) -> true
-                action == DestructiveAction.RENAME_PARTITION &&
-                    (pending.partitionName.isNullOrBlank() ||
-                        state.partitionScheme != TableScheme.GPT ||
-                        !state.tableValid) -> true
-                action == DestructiveAction.RENAME_VOLUME_LABEL &&
-                    (pending.volumeLabel.isNullOrBlank() ||
-                        state.selectedPartitionId == null) -> true
-                action == DestructiveAction.SET_PARTITION_ROLE &&
-                    (pending.partitionRole == null || !state.tableValid) -> true
-                action == DestructiveAction.SET_PARTITION_BOOTABLE &&
-                    (pending.partitionBootable == null || !state.tableValid) -> true
-                // RAW: range required; source name optional (opaque SAF still valid via state).
-                action == DestructiveAction.RAW_WRITE &&
-                    (pending.rawStartLba == null || pending.rawSectorCount == null) -> true
-                // GPT/rescue: full URI snapshot required and must still match live state.
-                action == DestructiveAction.GPT_RESTORE &&
-                    (pending.gptBackupUri.isNullOrBlank() ||
-                        pending.gptBackupUri != state.backupUri) -> true
-                action == DestructiveAction.RESCUE_RESTORE &&
-                    (pending.rescueImageUri.isNullOrBlank() ||
-                        pending.rescueMapUri.isNullOrBlank() ||
-                        pending.rescueImageUri != state.rescueImageUri ||
-                        pending.rescueMapUri != state.rescueMapUri) -> true
-                action == DestructiveAction.GPT_RESTORE &&
-                    pending.gptBackupInspection?.let {
-                        it.error != null || it.uri != pending.gptBackupUri
-                    } == true -> true
-                action == DestructiveAction.RESCUE_RESTORE &&
-                    // Rescue images are inspected through SAF metadata only: no error state.
-                    (pending.rescueImageInspection?.let {
-                        it.uri != pending.rescueImageUri
-                    } == true ||
-                        pending.rescueMapInspection?.let {
-                            it.error != null || it.uri != pending.rescueMapUri
-                        } == true) -> true
-                action == DestructiveAction.VENTOY_UNATTEND_XML_WRITE &&
-                    (pending.xmlTargetName.isNullOrBlank() ||
-                        (state.pendingAutounattendGeneration == null &&
-                            state.pendingAutounattendRawWrite == null)) -> true
-                // The confirmed control snapshot must still be writable.
-                (action == DestructiveAction.VENTOY_INSTALL ||
-                    action == DestructiveAction.VENTOY_UPDATE) &&
-                    pending?.ventoyControls?.let {
-                        VentoyControlCatalog.problem(it) != null
-                    } == true -> true
-                // A store that became unknown/corrupt must not be confirmed.
-                (action == DestructiveAction.VENTOY_INSTALL ||
-                    action == DestructiveAction.VENTOY_UPDATE) &&
-                    !state.ventoyInstallAvailable -> true
-                else -> false
-            }
-            // Fail-closed: null device/pending/action never reach effect branches.
-            if (invalidState || action == null || pending == null || device == null) {
-                val clearXmlWrite = action == DestructiveAction.VENTOY_UNATTEND_XML_WRITE
-                ReduceResult(
-                    state.copy(
-                        pendingConfirmation = null,
-                        pendingAutounattendRawWrite =
-                            if (clearXmlWrite) null else state.pendingAutounattendRawWrite,
-                        pendingAutounattendGeneration =
-                            if (clearXmlWrite) null else state.pendingAutounattendGeneration,
-                    ),
-                )
-            } else if (action == DestructiveAction.VENTOY_LINK_XML) {
-                val paths =
-                    pending.imagePaths.takeIf { it.isNotEmpty() }
-                        ?: pending.isoName?.takeIf { it.isNotBlank() }?.let { listOf(it) }
-                        ?: emptyList()
-                if (paths.isEmpty()) {
-                    ReduceResult(
-                        state.copy(
-                            pendingConfirmation = null,
-                        ).withStatus(UiMessage.Key(UiMessageKey.NoIsoForLink)),
-                    )
-                } else {
-                    ReduceResult(
-                        state.copy(
-                            pendingConfirmation = null,
-                        ).withStatus(message(
-                                UiMessageKey.WritingXml,
-                                paths.first().substringAfterLast('/') +
-                                    if (paths.size > 1) " +${paths.size - 1}" else "",
-                            )),
-                        effects = listOf(
-                            UiEffect.LinkXml(
-                                imagePaths = paths,
-                                templatePath = pending.templatePath,
-                                allowDestructiveTemplate = pending.allowDestructiveTemplate,
-                                linkOverwrite = pending.linkOverwrite,
-                                confirmation = pending,
-                            ),
-                        ),
-                    )
-                }
-            } else if (action == DestructiveAction.VENTOY_UNATTEND_XML_WRITE) {
-                val pendingRaw = state.pendingAutounattendRawWrite
-                val pendingGen = state.pendingAutounattendGeneration
-                val target = pending.xmlTargetName
-                if (pendingRaw != null) {
-                    if (target.isNullOrBlank() ||
-                        pendingRaw.xmlName != target ||
-                        pendingRaw.identity != device.identity ||
-                        pendingRaw.attachGeneration != device.attachGeneration
-                    ) {
-                        ReduceResult(
-                            state.copy(
-                                pendingConfirmation = null,
-                                pendingAutounattendRawWrite = null,
-                            ).withStatus(UiMessage.Key(UiMessageKey.TargetChanged)),
-                        )
-                    } else {
-                        ReduceResult(
-                            state.copy(
-                                pendingConfirmation = null,
-                                pendingAutounattendRawWrite = null,
-                            ).withStatus(UiMessage.Key(UiMessageKey.WritingXml, listOf(target))),
-                            effects = listOf(
-                                UiEffect.WriteAutounattendRaw(
-                                    xmlName = pendingRaw.xmlName,
-                                    rawBytes = pendingRaw.rawBytes,
-                                    overwriteXml = true,
-                                    allowDestructiveTemplate = pendingRaw.allowDestructiveTemplate,
-                                    expectedTemplateSha256 = pendingRaw.expectedTemplateSha256,
-                                    renameFromXmlName = pendingRaw.renameFromXmlName,
-                                ),
-                            ),
-                        )
-                    }
-                } else if (pendingGen == null ||
-                    target.isNullOrBlank() ||
-                    pendingGen.xmlName != target ||
-                    pendingGen.identity != device.identity ||
-                    pendingGen.attachGeneration != device.attachGeneration
-                ) {
-                    ReduceResult(
-                        state.copy(
-                            pendingConfirmation = null,
-                            pendingAutounattendGeneration = null,
-                        ).withStatus(UiMessage.Key(UiMessageKey.TargetChanged)),
-                    )
-                } else {
-                    val layout = pendingGen.params.diskLayout
-                    val layoutProblems =
-                        if (layout != null && layout.writeLayout && pendingGen.params.intents.diskLayout == XmlFieldIntent.Set) {
-                            VentoyReducer.targetLayoutProblems(layout)
-                        } else {
-                            emptyList()
-                        }
-                    if (layoutProblems.isNotEmpty()) {
-                        ReduceResult(
-                            state.copy(
-                                pendingConfirmation = null,
-                                pendingAutounattendGeneration = null,
-                            ).withStatus(VentoyReducer.layoutProblemMessage(layoutProblems)),
-                        )
-                    } else if (layout != null && layout.writeLayout && pendingGen.params.intents.diskLayout == XmlFieldIntent.Set) {
-                        // Overwrite acknowledged; still need separate target-PC layout ack.
-                        val plan =
-                            pendingGen.expectedPlanSha256
-                                ?: autounattendPlanSha256(
-                                    pendingGen.xmlName,
-                                    pendingGen.params,
-                                    pendingGen.imagePaths,
-                                )
-                        ReduceResult(
-                            state.copy(
-                                pendingConfirmation = null,
-                                diskLayoutConfirmation = VentoyReducer.layoutConfirmation(layout, plan),
-                            ).withStatus(UiMessage.Key(UiMessageKey.ConfirmTargetLayout)),
-                        )
-                    } else {
-                        ReduceResult(
-                            state.copy(
-                                pendingConfirmation = null,
-                                pendingAutounattendGeneration = null,
-                            ).withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXml)),
-                            effects = listOf(
-                                UiEffect.GenerateAutounattend(
-                                    xmlName = pendingGen.xmlName,
-                                    autounattendParams = pendingGen.params,
-                                    imagePaths = pendingGen.imagePaths,
-                                    overwriteXml = true,
-                                    allowDestructiveTemplate = pendingGen.allowDestructiveTemplate,
-                                    expectedTemplateSha256 = pendingGen.expectedTemplateSha256,
-                                    expectedPlanSha256 = pendingGen.expectedPlanSha256,
-                                    renameFromXmlName = pendingGen.renameFromXmlName,
-                                ),
-                            ),
-                        )
-                    }
-                }
+        is UiIntent.ConfirmDecision -> {
+            if (intent.decisionGeneration != state.decisionGeneration) {
+                // A dialog the user no longer sees can never submit a write.
+                ReduceResult(state)
             } else {
-                ReduceResult(
-                    state.copy(pendingConfirmation = null),
-                    effects = listOf(
-                        UiEffect.SubmitDestructive(
-                            action = action,
-                            confirmation = pending,
-                        ),
-                    ),
-                )
+                when (val decision = state.pendingDecision) {
+                    null -> ReduceResult(state)
+                    is PendingDecision.Destructive -> confirmDestructive(state, decision)
+                    is PendingDecision.EfiWrite ->
+                        VentoyTransitions.confirmEfiWrite(state, decision.binding)
+                    is PendingDecision.WindowsUnlink ->
+                        VentoyReducer.confirmWindowsUnlink(state, decision.imagePaths)
+                    is PendingDecision.IsoOverwrite ->
+                        VentoyReducer.confirmIsoOverwrite(state, decision.proposal)
+                    is PendingDecision.DiskLayout ->
+                        VentoyReducer.confirmDiskLayout(state, decision)
+                    // A conflict is answered with Skip/Replace/Cancel, never a write.
+                    is PendingDecision.BatchConflict -> ReduceResult(state)
+                }
             }
         }
 
-        UiIntent.DismissConfirmation -> {
-            val clearXmlWrite =
-                state.pendingConfirmation?.action ==
-                    DestructiveAction.VENTOY_UNATTEND_XML_WRITE
-            ReduceResult(
-                state.copy(
-                    pendingConfirmation = null,
-                    pendingAutounattendGeneration =
-                        if (clearXmlWrite) null else state.pendingAutounattendGeneration,
-                    pendingAutounattendRawWrite =
-                        if (clearXmlWrite) null else state.pendingAutounattendRawWrite,
-                    // Confirmation held the session; drop parked phases so refresh can resume.
-                    partitionUsagePhases = emptyMap(),
-                    filesystemUsageBatchGeneration = state.filesystemUsageBatchGeneration + 1L,
-                ),
-            )
+        UiIntent.DismissDecision -> {
+            val decision = state.pendingDecision
+            when {
+                decision == null -> ReduceResult(state)
+                decision is PendingDecision.BatchConflict ->
+                    ReduceResult(
+                        state.withoutDecision(),
+                        effects = listOf(
+                            UiEffect.ContinueFilesBatch(FilesConflictDecision.Cancel),
+                        ),
+                    )
+                // A confirmation held the session; drop parked phases so refresh resumes.
+                decision is PendingDecision.Destructive ->
+                    ReduceResult(
+                        state.copy(
+                            partitionUsagePhases = emptyMap(),
+                            filesystemUsageBatchGeneration =
+                                state.filesystemUsageBatchGeneration + 1L,
+                        ).withoutDecision(),
+                    )
+                // Cancel writes nothing and clears the payload with the variant.
+                else -> ReduceResult(state.withoutDecision())
+            }
         }
+
         is UiIntent.IsoActionRequested -> {
             if (!state.actionsEnabled) {
                 ReduceResult(
@@ -2646,14 +2395,15 @@ object UiReducer {
                         )
                     } else {
                         ReduceResult(
-                            state.copy(
-                                pendingConfirmation =
+                            state.withDecision(
+                                PendingDecision.Destructive(
                                     DestructiveConfirmation.request(
                                         device = device,
                                         action = DestructiveAction.VENTOY_LINK_XML,
                                         isoName = intent.fileName,
                                         linkOverwrite = false,
                                     ),
+                                ),
                             ).withStatus(null),
                         )
                     }
@@ -2889,6 +2639,271 @@ object UiReducer {
         )
     }
 
+    /**
+     * Confirm one destructive decision. All identity/geometry pin checks revalidate
+     * against live state; a mismatch clears the decision and never submits a write.
+     */
+    private fun confirmDestructive(
+        state: AppUiState,
+        decision: PendingDecision.Destructive,
+    ): ReduceResult {
+    val pending = decision.confirmation
+    val device = state.device
+    val action = pending.action
+    val invalidState = when {
+        device == null -> true
+        state.presence != DevicePresence.Ready -> true
+        state.isRunning -> true
+        action == DestructiveAction.CREATE_PARTITION && !state.tableValid -> true
+        state.partitionTableAmbiguous &&
+            action != null && action in layoutMutations -> true
+        state.partitionTableDamaged &&
+            action in setOf(
+                DestructiveAction.CREATE_PARTITION,
+                DestructiveAction.DELETE_PARTITION,
+                DestructiveAction.GPT_REPAIR,
+                DestructiveAction.SET_PARTITION_ROLE,
+                DestructiveAction.SET_PARTITION_BOOTABLE,
+                DestructiveAction.RENAME_PARTITION,
+                DestructiveAction.INITIALIZE_PARTITION_TABLE,
+            ) -> true
+        // Partition-targeted actions need a live selection (and matching id when snapshotted).
+        action in setOf(
+            DestructiveAction.DELETE_PARTITION,
+            DestructiveAction.FORMAT_PARTITION,
+            DestructiveAction.SET_PARTITION_ROLE,
+            DestructiveAction.SET_PARTITION_BOOTABLE,
+            DestructiveAction.RENAME_PARTITION,
+            DestructiveAction.RENAME_VOLUME_LABEL,
+            DestructiveAction.EXFAT_REPAIR,
+        ) && state.selectedPartitionId == null -> true
+        action == DestructiveAction.EXFAT_REPAIR &&
+            state.selectedPartition()?.filesystemId != FilesystemId.EXFAT -> true
+        pending.partitionId != null &&
+            (state.selectedPartitionId != pending.partitionId ||
+                state.partitions.none { it.id == pending.partitionId }) -> true
+        action == DestructiveAction.INITIALIZE_PARTITION_TABLE &&
+            (pending.targetScheme == null ||
+                pending.initialScheme == null ||
+                state.partitionTableRecognition == usb.partition.TableRecognition.SUPERFLOPPY ||
+                pending.initialTableRecognition != state.partitionTableRecognition ||
+                pending.initialMetadataFingerprint == null ||
+                pending.initialMetadataFingerprint != state.metadataFingerprint ||
+                pending.initialInitializationMetadataFingerprint == null ||
+                pending.initialInitializationMetadataFingerprint !=
+                    (if (pending.targetScheme == PartitionScheme.Gpt) {
+                        state.initializationMetadataFingerprintGpt
+                    } else {
+                        state.initializationMetadataFingerprintMbr
+                    }) ||
+                (pending.initialTableRecognized && pending.targetScheme == pending.initialScheme) ||
+                pending.initialTableRecognized != state.partitionTableRecognized ||
+                (pending.initialTableRecognized &&
+                    state.partitionScheme?.toPartitionScheme() != pending.initialScheme) ||
+                pending.initialDiskSectorSize != state.diskSectorSize ||
+                pending.initialDiskSectorCount !=
+                    state.device?.capacityBytes?.div(state.diskSectorSize.coerceAtLeast(1).toULong()) ||
+                state.partitionTableAmbiguous ||
+                state.partitionTableDamaged ||
+                state.rawGeometry?.metadataProblem == RawSchemeProblem.GptBackupMetadataUnknown ||
+                (state.partitionTableRecognized && state.partitionScheme?.toPartitionScheme() == PartitionScheme.Gpt &&
+                    state.rawGeometry == null) ||
+                state.partitions.mapNotNull { tab ->
+                    val start = tab.startLba
+                    val count = tab.sectorCount
+                    if (start == null || count == null) null else PartitionRef(start, count)
+                } != pending.initialPartitions) -> true
+        action == DestructiveAction.GPT_REPAIR &&
+            (pending.initialScheme != PartitionScheme.Gpt ||
+                state.partitionScheme?.toPartitionScheme() != PartitionScheme.Gpt ||
+                !state.tableValid ||
+                state.partitions.mapNotNull { tab ->
+                    val start = tab.startLba
+                    val count = tab.sectorCount
+                    if (start == null || count == null) {
+                        null
+                    } else {
+                        PartitionRef(start, count)
+                    }
+                } != pending.initialPartitions) -> true
+        action == DestructiveAction.RENAME_PARTITION &&
+            (pending.partitionName.isNullOrBlank() ||
+                state.partitionScheme != TableScheme.GPT ||
+                !state.tableValid) -> true
+        action == DestructiveAction.RENAME_VOLUME_LABEL &&
+            (pending.volumeLabel.isNullOrBlank() ||
+                state.selectedPartitionId == null) -> true
+        action == DestructiveAction.SET_PARTITION_ROLE &&
+            (pending.partitionRole == null || !state.tableValid) -> true
+        action == DestructiveAction.SET_PARTITION_BOOTABLE &&
+            (pending.partitionBootable == null || !state.tableValid) -> true
+        // RAW: range required; source name optional (opaque SAF still valid via state).
+        action == DestructiveAction.RAW_WRITE &&
+            (pending.rawStartLba == null || pending.rawSectorCount == null) -> true
+        // GPT/rescue: full URI snapshot required and must still match live state.
+        action == DestructiveAction.GPT_RESTORE &&
+            (pending.gptBackupUri.isNullOrBlank() ||
+                pending.gptBackupUri != state.backupUri) -> true
+        action == DestructiveAction.RESCUE_RESTORE &&
+            (pending.rescueImageUri.isNullOrBlank() ||
+                pending.rescueMapUri.isNullOrBlank() ||
+                pending.rescueImageUri != state.rescueImageUri ||
+                pending.rescueMapUri != state.rescueMapUri) -> true
+        action == DestructiveAction.GPT_RESTORE &&
+            pending.gptBackupInspection?.let {
+                it.error != null || it.uri != pending.gptBackupUri
+            } == true -> true
+        action == DestructiveAction.RESCUE_RESTORE &&
+            // Rescue images are inspected through SAF metadata only: no error state.
+            (pending.rescueImageInspection?.let {
+                it.uri != pending.rescueImageUri
+            } == true ||
+                pending.rescueMapInspection?.let {
+                    it.error != null || it.uri != pending.rescueMapUri
+                } == true) -> true
+        action == DestructiveAction.VENTOY_UNATTEND_XML_WRITE &&
+            (pending.xmlTargetName.isNullOrBlank() ||
+                (decision.payload == null &&
+                    false)) -> true
+        // The confirmed control snapshot must still be writable.
+        (action == DestructiveAction.VENTOY_INSTALL ||
+            action == DestructiveAction.VENTOY_UPDATE) &&
+            pending.ventoyControls.let {
+                VentoyControlCatalog.problem(it) != null
+            } == true -> true
+        // A store that became unknown/corrupt must not be confirmed.
+        (action == DestructiveAction.VENTOY_INSTALL ||
+            action == DestructiveAction.VENTOY_UPDATE) &&
+            !state.ventoyInstallAvailable -> true
+        else -> false
+    }
+    // Fail-closed: a missing device never reaches an effect branch.
+    return if (invalidState || device == null) {
+        ReduceResult(state.withoutDecision())
+    } else if (action == DestructiveAction.VENTOY_LINK_XML) {
+        val paths =
+            pending.imagePaths.takeIf { it.isNotEmpty() }
+                ?: pending.isoName?.takeIf { it.isNotBlank() }?.let { listOf(it) }
+                ?: emptyList()
+        if (paths.isEmpty()) {
+            ReduceResult(
+                state.withStatus(UiMessage.Key(UiMessageKey.NoIsoForLink)),
+            )
+        } else {
+            ReduceResult(
+                state.withStatus(message(
+                        UiMessageKey.WritingXml,
+                        paths.first().substringAfterLast('/') +
+                            if (paths.size > 1) " +${paths.size - 1}" else "",
+                    )),
+                effects = listOf(
+                    UiEffect.LinkXml(
+                        imagePaths = paths,
+                        templatePath = pending.templatePath,
+                        allowDestructiveTemplate = pending.allowDestructiveTemplate,
+                        linkOverwrite = pending.linkOverwrite,
+                        confirmation = pending,
+                    ),
+                ),
+            )
+        }
+    } else if (action == DestructiveAction.VENTOY_UNATTEND_XML_WRITE) {
+        val pendingRaw = (decision.payload as? DestructivePayload.RawWrite)?.write
+        val pendingGen = (decision.payload as? DestructivePayload.Generation)?.generation
+        val target = pending.xmlTargetName
+        if (pendingRaw != null) {
+            if (target.isNullOrBlank() ||
+                pendingRaw.xmlName != target ||
+                pendingRaw.identity != device.identity ||
+                pendingRaw.attachGeneration != device.attachGeneration
+            ) {
+                ReduceResult(
+                    state.withStatus(UiMessage.Key(UiMessageKey.TargetChanged)),
+                )
+            } else {
+                ReduceResult(
+                    state.withStatus(UiMessage.Key(UiMessageKey.WritingXml, listOf(target))),
+                    effects = listOf(
+                        UiEffect.WriteAutounattendRaw(
+                            xmlName = pendingRaw.xmlName,
+                            rawBytes = pendingRaw.rawBytes,
+                            overwriteXml = true,
+                            allowDestructiveTemplate = pendingRaw.allowDestructiveTemplate,
+                            expectedTemplateSha256 = pendingRaw.expectedTemplateSha256,
+                            renameFromXmlName = pendingRaw.renameFromXmlName,
+                        ),
+                    ),
+                )
+            }
+        } else if (pendingGen == null ||
+            target.isNullOrBlank() ||
+            pendingGen.xmlName != target ||
+            pendingGen.identity != device.identity ||
+            pendingGen.attachGeneration != device.attachGeneration
+        ) {
+            ReduceResult(
+                state.withStatus(UiMessage.Key(UiMessageKey.TargetChanged)),
+            )
+        } else {
+            val layout = pendingGen.params.diskLayout
+            val layoutProblems =
+                if (layout != null && layout.writeLayout && pendingGen.params.intents.diskLayout == XmlFieldIntent.Set) {
+                    VentoyReducer.targetLayoutProblems(layout)
+                } else {
+                    emptyList()
+                }
+            if (layoutProblems.isNotEmpty()) {
+                ReduceResult(
+                    state.withStatus(VentoyReducer.layoutProblemMessage(layoutProblems)),
+                )
+            } else if (layout != null && layout.writeLayout && pendingGen.params.intents.diskLayout == XmlFieldIntent.Set) {
+                // Overwrite acknowledged; still need separate target-PC layout ack.
+                val plan =
+                    pendingGen.expectedPlanSha256
+                        ?: autounattendPlanSha256(
+                            pendingGen.xmlName,
+                            pendingGen.params,
+                            pendingGen.imagePaths,
+                        )
+                ReduceResult(
+                    state.withDecision(
+                            PendingDecision.DiskLayout(
+                                confirmation = VentoyReducer.layoutConfirmation(layout, plan),
+                                generation = pendingGen,
+                            ),
+                        ).withStatus(UiMessage.Key(UiMessageKey.ConfirmTargetLayout)),
+                )
+            } else {
+                ReduceResult(
+                    state.withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXml)),
+                    effects = listOf(
+                        UiEffect.GenerateAutounattend(
+                            xmlName = pendingGen.xmlName,
+                            autounattendParams = pendingGen.params,
+                            imagePaths = pendingGen.imagePaths,
+                            overwriteXml = true,
+                            allowDestructiveTemplate = pendingGen.allowDestructiveTemplate,
+                            expectedTemplateSha256 = pendingGen.expectedTemplateSha256,
+                            expectedPlanSha256 = pendingGen.expectedPlanSha256,
+                            renameFromXmlName = pendingGen.renameFromXmlName,
+                        ),
+                    ),
+                )
+            }
+        }
+    } else {
+        ReduceResult(
+            state.withoutDecision(),
+            effects = listOf(
+                UiEffect.SubmitDestructive(
+                    action = action,
+                    confirmation = pending,
+                ),
+            ),
+        )
+    }
+    }
+
     private fun deferredReleaseAllowed(intent: UiIntent, callbackAccepted: Boolean): Boolean = when (intent) {
         is UiIntent.VentoyFoldersLoaded,
         is UiIntent.VentoyGlobalSettingsLoaded,
@@ -2898,9 +2913,8 @@ object UiReducer {
         is UiIntent.WindowsIsoImportSafFinished,
         is UiIntent.OperationCompletionEffects,
         -> callbackAccepted
-        is UiIntent.ConfirmDestructive,
-        UiIntent.DismissConfirmation,
-        UiIntent.DismissDiskLayout,
+        is UiIntent.ConfirmDecision,
+        UiIntent.DismissDecision,
         is UiIntent.SelectTab,
         is UiIntent.DeviceChanged,
         UiIntent.ImportFolderPickOpened,
@@ -2914,7 +2928,7 @@ object UiReducer {
                 is UiIntent.OperationCompletionEffects,
                 is UiIntent.DeviceChanged,
                 is UiIntent.SelectTab,
-                UiIntent.DismissConfirmation,
+                UiIntent.DismissDecision,
                 UiIntent.ImportFolderPickOpened,
                 is UiIntent.Status,
                 is UiIntent.WindowsIsoImportFinished,
@@ -2968,7 +2982,7 @@ object UiReducer {
             state.presence != DevicePresence.Ready || device == null ->
                 return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.NoDevice)))
             state.isRunning || state.operation?.state == OperationState.Queued ||
-                state.pendingConfirmation != null || state.isoImportUsbInFlight != null ->
+                state.pendingDecision != null || state.isoImportUsbInFlight != null ->
                 return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.WaitForOperation)))
             else -> {
                 val generation = state.ejectGeneration + 1L

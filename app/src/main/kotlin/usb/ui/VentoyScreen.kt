@@ -253,7 +253,7 @@ fun VentoyScreen(
                     state.deviceBusy -> EmptyHint(
                         UiMessage.Key(UiMessageKey.WaitForOperation).localized(),
                     )
-                    !state.actionsEnabled && !usbUnavailable && state.pendingConfirmation == null ->
+                    !state.actionsEnabled && !usbUnavailable && state.pendingDecision == null ->
                         EmptyHint(UiReducer.presenceMessage(state.presence).localized())
                 }
                 if (!state.ventoyInstallAvailable) {

@@ -10,6 +10,11 @@ import usb.partition.TableScheme
  * Compile with kotlinc against UiModels + feature reducers + UiReducer.
  */
 object UiStateHostCheck {
+
+    /** Test-side read of the destructive variant. */
+    private fun AppUiState.confirmation(): DestructiveConfirmation? =
+        pendingDestructive?.confirmation
+
     @JvmStatic
     fun main(args: Array<String>) {
         val device =
@@ -36,7 +41,7 @@ object UiStateHostCheck {
                 AppUiState(presence = DevicePresence.Absent),
                 UiIntent.RequestDestructive(DestructiveAction.WIPE),
             )
-        require(absent.state.pendingConfirmation == null)
+        require(absent.state.confirmation() == null)
         require(absent.state.statusMessage == UiMessage.Key(UiMessageKey.NoDevice))
 
         val token = OperationTokenGenerator.next()
@@ -150,10 +155,10 @@ object UiStateHostCheck {
         )
 
         val withFree = ready.copy(freeRegions = listOf(FreeRegionUi(2048UL, 4096UL), FreeRegionUi(16384UL, 4096UL)))
-        val create = UiReducer.reduce(withFree, UiIntent.RequestCreatePartition(16384UL, 1024UL)).state.pendingConfirmation
+        val create = UiReducer.reduce(withFree, UiIntent.RequestCreatePartition(16384UL, 1024UL)).state.confirmation()
         require(create?.createStartLba == 16384UL && create.createSectorCount == 1024UL)
-        require(UiReducer.reduce(withFree, UiIntent.RequestCreatePartition(16385UL, 1024UL)).state.pendingConfirmation == null)
-        require(UiReducer.reduce(withFree, UiIntent.RequestCreatePartition(16384UL, 4097UL)).state.pendingConfirmation == null)
+        require(UiReducer.reduce(withFree, UiIntent.RequestCreatePartition(16385UL, 1024UL)).state.confirmation() == null)
+        require(UiReducer.reduce(withFree, UiIntent.RequestCreatePartition(16384UL, 4097UL)).state.confirmation() == null)
         require(create != null) { "create confirmation missing" }
         require(create.createName == null && create.createFormatId == null && create.volumeLabel == "")
 
@@ -169,7 +174,7 @@ object UiStateHostCheck {
                         formatId = FilesystemId.EXT,
                         volumeLabel = "MEDIA",
                     ),
-                ).state.pendingConfirmation,
+                ).state.confirmation(),
             ) { "trimmed GPT name must be pinned in the confirmation" }
         require(named.createName == "Data")
         require(named.createFormatId == FilesystemId.EXT)
@@ -178,19 +183,19 @@ object UiStateHostCheck {
             UiReducer.reduce(
                 withFree,
                 UiIntent.RequestCreatePartition(16384UL, 1024UL, name = "Data"),
-            ).state.pendingConfirmation == null,
+            ).state.confirmation() == null,
         ) { "a name without a GPT scheme must be refused, not dropped" }
         require(
             UiReducer.reduce(
                 gptFree,
                 UiIntent.RequestCreatePartition(16384UL, 1024UL, name = "x".repeat(37)),
-            ).state.pendingConfirmation == null,
+            ).state.confirmation() == null,
         )
         require(
             UiReducer.reduce(
                 gptFree,
                 UiIntent.RequestCreatePartition(16384UL, 1024UL, formatId = FilesystemId.EXT, volumeLabel = "x".repeat(16)),
-            ).state.pendingConfirmation == null,
+            ).state.confirmation() == null,
         ) { "EXT labels are limited to 15 UTF-8 bytes" }
 
         val gptFormatted =
@@ -207,24 +212,24 @@ object UiStateHostCheck {
             )
         val rename = requireNotNull(
             UiReducer.reduce(gptFormatted, UiIntent.RequestRenamePartition(" Media "))
-                .state.pendingConfirmation,
+                .state.confirmation(),
         )
         require(rename.action == DestructiveAction.RENAME_PARTITION && rename.partitionName == "Media")
         require(rename.partitionStartLba == 0UL && rename.partitionSectorCount == 2048UL)
-        require(UiReducer.reduce(gptFormatted, UiIntent.RequestRenamePartition("VENTOY")).state.pendingConfirmation == null)
+        require(UiReducer.reduce(gptFormatted, UiIntent.RequestRenamePartition("VENTOY")).state.confirmation() == null)
         require(
             UiReducer.reduce(
                 gptFormatted.copy(selectedPartitionId = "2"),
                 UiIntent.RequestRenamePartition("NEW"),
-            ).state.pendingConfirmation == null,
+            ).state.confirmation() == null,
         ) { "protected VTOYEFI name must not be renamed" }
-        require(UiReducer.reduce(ready, UiIntent.RequestRenamePartition("Media")).state.pendingConfirmation == null) {
+        require(UiReducer.reduce(ready, UiIntent.RequestRenamePartition("Media")).state.confirmation() == null) {
             "unknown scheme must not accept a GPT name"
         }
         val label =
             requireNotNull(
                 UiReducer.reduce(gptFormatted, UiIntent.RequestRenameVolumeLabel(" MEDIA "))
-                    .state.pendingConfirmation,
+                    .state.confirmation(),
             )
         require(label.action == DestructiveAction.RENAME_VOLUME_LABEL && label.volumeLabel == "MEDIA")
         require(
@@ -235,7 +240,7 @@ object UiStateHostCheck {
                     },
                 ),
                 UiIntent.RequestRenameVolumeLabel("MEDIA"),
-            ).state.pendingConfirmation == null,
+            ).state.confirmation() == null,
         ) { "EXT label rename has no native setter" }
         require(
             UiReducer.reduce(
@@ -245,14 +250,14 @@ object UiStateHostCheck {
                     },
                 ),
                 UiIntent.RequestRenameVolumeLabel("bad/name"),
-            ).state.pendingConfirmation == null,
+            ).state.confirmation() == null,
         ) { "FAT-invalid characters must be refused before writing" }
 
         val initGpt = requireNotNull(
             UiReducer.reduce(
                 gptFormatted,
                 UiIntent.RequestInitializePartitionTable(PartitionScheme.Mbr),
-            ).state.pendingConfirmation,
+            ).state.confirmation(),
         )
         require(initGpt.initialScheme == PartitionScheme.Gpt && initGpt.targetScheme == PartitionScheme.Mbr)
         require(initGpt.initialPartitions.size == gptFormatted.partitions.size)
@@ -260,13 +265,13 @@ object UiStateHostCheck {
             UiReducer.reduce(
                 gptFormatted,
                 UiIntent.RequestInitializePartitionTable(PartitionScheme.Gpt),
-            ).state.pendingConfirmation == null,
+            ).state.confirmation() == null,
         ) { "same scheme must be refused" }
         require(
             UiReducer.reduce(
                 gptFormatted.copy(partitionTableAmbiguous = true),
                 UiIntent.RequestInitializePartitionTable(PartitionScheme.Mbr),
-            ).state.pendingConfirmation == null,
+            ).state.confirmation() == null,
         ) { "ambiguous layout must be refused fail-closed" }
 
         val permission =
@@ -290,7 +295,7 @@ object UiStateHostCheck {
 
         val runningBlocked =
             UiReducer.reduce(busy, UiIntent.RequestDestructive(DestructiveAction.WIPE))
-        require(runningBlocked.state.pendingConfirmation == null)
+        require(runningBlocked.state.confirmation() == null)
 
         fun statusOf(state: OperationState, failure: OperationFailure? = null): UiMessage? =
             UiReducer.reduce(
@@ -340,7 +345,7 @@ object UiStateHostCheck {
 
         val noBackup =
             UiReducer.reduce(ready, UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE))
-        require(noBackup.state.pendingConfirmation == null)
+        require(noBackup.state.confirmation() == null)
         require(noBackup.state.statusMessage == UiMessage.Key(UiMessageKey.ChooseGptBackup))
 
         val picked = UiReducer.reduce(ready, UiIntent.SetBackupFile("content://backup/gpt.bin"))
@@ -351,9 +356,9 @@ object UiStateHostCheck {
                 picked.state,
                 UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE),
             )
-        require(restorePending.state.pendingConfirmation != null)
+        require(restorePending.state.confirmation() != null)
         require(
-            (UiReducer.reduce(restorePending.state, UiIntent.ConfirmDestructive)
+            (UiReducer.reduce(restorePending.state, UiIntent.ConfirmDecision(restorePending.state.decisionGeneration))
                 .effects.single() as UiEffect.SubmitDestructive).action == DestructiveAction.GPT_RESTORE,
         )
         require(DestructiveAction.entries.none { it.name.contains("FAKE") }) {
@@ -362,17 +367,17 @@ object UiStateHostCheck {
 
         val pending =
             UiReducer.reduce(ready, UiIntent.RequestRawWrite(0UL))
-        require(pending.state.pendingConfirmation != null)
-        require(pending.state.pendingConfirmation!!.rawSectorCount == 2UL)
+        require(pending.state.confirmation() != null)
+        require(pending.state.confirmation()!!.rawSectorCount == 2UL)
         val disconnected =
             UiReducer.reduce(
                 pending.state,
                 UiIntent.DeviceChanged(presence = DevicePresence.Disconnected),
             )
-        require(disconnected.state.pendingConfirmation == null)
+        require(disconnected.state.confirmation() == null)
         require(disconnected.state.statusMessage == UiMessage.Key(UiMessageKey.DeviceDisconnected))
 
-        val confirmed = UiReducer.reduce(pending.state, UiIntent.ConfirmDestructive)
+        val confirmed = UiReducer.reduce(pending.state, UiIntent.ConfirmDecision(pending.state.decisionGeneration))
         require(
             (confirmed.effects.single() as UiEffect.SubmitDestructive).action == DestructiveAction.RAW_WRITE,
         )
@@ -383,11 +388,11 @@ object UiStateHostCheck {
                 UiIntent.IsoActionRequested("win11.iso", IsoAction.LinkXml),
             )
         require(linkReq.effects.isEmpty()) { "LinkXml must confirm before write" }
-        require(linkReq.state.pendingConfirmation != null)
-        require(linkReq.state.pendingConfirmation!!.action == DestructiveAction.VENTOY_LINK_XML)
-        require(!linkReq.state.pendingConfirmation!!.linkOverwrite)
+        require(linkReq.state.confirmation() != null)
+        require(linkReq.state.confirmation()!!.action == DestructiveAction.VENTOY_LINK_XML)
+        require(!linkReq.state.confirmation()!!.linkOverwrite)
         val link =
-            UiReducer.reduce(linkReq.state, UiIntent.ConfirmDestructive)
+            UiReducer.reduce(linkReq.state, UiIntent.ConfirmDecision(linkReq.state.decisionGeneration))
         require(link.effects.single() is UiEffect.LinkXml)
         require((link.effects.single() as UiEffect.LinkXml).imagePaths.first() == "win11.iso")
         require(!(link.effects.single() as UiEffect.LinkXml).linkOverwrite)
@@ -503,7 +508,7 @@ object UiStateHostCheck {
                 ),
             ),
             selectedPartitionId = "1",
-            pendingWindowsUnlink = listOf("/ISO/win.iso"),
+            pendingDecision = PendingDecision.WindowsUnlink(listOf("/ISO/win.iso")),
         )
         val blockedSwitch = UiReducer.reduce(unlinkPending, UiIntent.SelectTab(ShellTab.Files))
             .state
@@ -609,27 +614,27 @@ object UiStateHostCheck {
         require(staleRename.state.statusMessage == UiMessage.Key(UiMessageKey.TargetChanged))
         val roleRequest =
             UiReducer.reduce(ready, UiIntent.RequestSetPartitionRole(PartitionRole.Efi))
-        require(roleRequest.state.pendingConfirmation?.partitionRole == PartitionRole.Efi)
-        require(roleRequest.state.pendingConfirmation?.action == DestructiveAction.SET_PARTITION_ROLE)
-        require(roleRequest.state.pendingConfirmation?.partitionStartLba == 0uL)
+        require(roleRequest.state.confirmation()?.partitionRole == PartitionRole.Efi)
+        require(roleRequest.state.confirmation()?.action == DestructiveAction.SET_PARTITION_ROLE)
+        require(roleRequest.state.confirmation()?.partitionStartLba == 0uL)
         val bootRequest =
             UiReducer.reduce(ready, UiIntent.RequestSetPartitionBootable(true))
-        require(bootRequest.state.pendingConfirmation?.partitionBootable == true)
+        require(bootRequest.state.confirmation()?.partitionBootable == true)
 
         val damaged = ready.copy(partitionTableDamaged = true)
         val damagedDelete =
             UiReducer.reduce(damaged, UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION))
-        require(damagedDelete.state.pendingConfirmation == null)
+        require(damagedDelete.state.confirmation() == null)
         require(damagedDelete.state.statusMessage == UiMessage.Key(UiMessageKey.GptPrimaryDamaged))
         val damagedFormat =
             UiReducer.reduce(damaged, UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION))
-        require(damagedFormat.state.pendingConfirmation?.action == DestructiveAction.FORMAT_PARTITION)
+        require(damagedFormat.state.confirmation()?.action == DestructiveAction.FORMAT_PARTITION)
 
         val deleteBlocked = UiReducer.reduce(noPart, UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION))
-        require(deleteBlocked.state.pendingConfirmation == null)
+        require(deleteBlocked.state.confirmation() == null)
         require(deleteBlocked.state.statusMessage == UiMessage.Key(UiMessageKey.SelectPartitionFirst))
         val formatBlocked = UiReducer.reduce(noPart, UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION))
-        require(formatBlocked.state.pendingConfirmation == null)
+        require(formatBlocked.state.confirmation() == null)
         require(formatBlocked.state.statusMessage == UiMessage.Key(UiMessageKey.SelectPartitionFirst))
 
         require(ready.vtoyBypassChecks == null) { "default must preserve existing ventoy.json" }
@@ -651,7 +656,7 @@ object UiStateHostCheck {
             expectedAttachGeneration = device.attachGeneration,
         )
         val overwrite = UiReducer.reduce(ready, overwriteIntent).state
-        val overwriteConfirm = overwrite.pendingConfirmation
+        val overwriteConfirm = overwrite.confirmation()
         require(overwriteConfirm?.action == DestructiveAction.VENTOY_LINK_XML)
         require(overwriteConfirm.linkOverwrite) { "overwrite flag missing" }
         require(overwriteConfirm.isoName == "win.iso")
@@ -660,7 +665,7 @@ object UiStateHostCheck {
         require(overwriteConfirm.templateSha256 == "0f00")
         require(overwriteConfirm.allowDestructiveTemplate) { "destructive opt-in dropped" }
         require(overwriteConfirm.identity == device)
-        val overwriteConfirmed = UiReducer.reduce(overwrite, UiIntent.ConfirmDestructive)
+        val overwriteConfirmed = UiReducer.reduce(overwrite, UiIntent.ConfirmDecision(overwrite.decisionGeneration))
         val overwriteEffect = overwriteConfirmed.effects.single() as UiEffect.LinkXml
         require(overwriteEffect.linkOverwrite)
         require(overwriteEffect.allowDestructiveTemplate) { "destructive opt-in lost on confirm" }
@@ -671,18 +676,18 @@ object UiStateHostCheck {
             ready,
             overwriteIntent.copy(allowDestructiveTemplate = false),
         ).state
-        require(plainOverwrite.pendingConfirmation?.allowDestructiveTemplate == false)
-        val plainLink = UiReducer.reduce(plainOverwrite, UiIntent.ConfirmDestructive)
+        require(plainOverwrite.confirmation()?.allowDestructiveTemplate == false)
+        val plainLink = UiReducer.reduce(plainOverwrite, UiIntent.ConfirmDecision(plainOverwrite.decisionGeneration))
             .effects.single() as UiEffect.LinkXml
         require(!plainLink.allowDestructiveTemplate) { "plain overwrite must stay non-destructive" }
-        val overwriteCancelled = UiReducer.reduce(overwrite, UiIntent.DismissConfirmation)
-        require(overwriteCancelled.state.pendingConfirmation == null)
+        val overwriteCancelled = UiReducer.reduce(overwrite, UiIntent.DismissDecision)
+        require(overwriteCancelled.state.confirmation() == null)
         require(overwriteCancelled.effects.isEmpty()) { "cancel must not write" }
         val staleOverwrite = UiReducer.reduce(
             ready.copy(device = device.copy(attachGeneration = device.attachGeneration + 1L)),
             overwriteIntent,
         ).state
-        require(staleOverwrite.pendingConfirmation == null)
+        require(staleOverwrite.confirmation() == null)
         require(staleOverwrite.statusMessage == UiMessage.Key(UiMessageKey.LinkMismatch))
 
         val cancelEffect = UiReducer.reduce(ready, UiIntent.CancelOperation(token))
@@ -691,7 +696,7 @@ object UiStateHostCheck {
         val stagedBusy = staged.copy(operation = OperationProgress(OperationState.Running, OperationTitle.Destructive(DestructiveAction.RAW_WRITE), token, bytesTotal = 1))
         require(UiReducer.reduce(stagedBusy, UiIntent.ClearStagedRawImage()).state.stagedRawImagePath == "/staging/old.img")
         require(UiReducer.reduce(stagedBusy, UiIntent.SetStagedRawImage("/staging/new.img", "new")).state.stagedRawImagePath == "/staging/old.img")
-        val stagedConfirmed = staged.copy(pendingConfirmation = DestructiveConfirmation.request(device, DestructiveAction.RAW_WRITE))
+        val stagedConfirmed = staged.copy(pendingDecision = PendingDecision.Destructive(DestructiveConfirmation.request(device, DestructiveAction.RAW_WRITE)))
         require(UiReducer.reduce(stagedConfirmed, UiIntent.ClearStagedRawImage()).state.stagedRawImagePath == "/staging/old.img")
         val activeCancel = UiReducer.reduce(stagedBusy, UiIntent.CancelOperation(token))
         require(activeCancel.effects.single() is UiEffect.CancelOperation)
@@ -725,33 +730,33 @@ object UiStateHostCheck {
         )
         val corrupt = ready.copy(tableValid = false)
         val createBlocked = UiReducer.reduce(corrupt, UiIntent.RequestDestructive(DestructiveAction.CREATE_PARTITION))
-        require(createBlocked.state.pendingConfirmation == null)
+        require(createBlocked.state.confirmation() == null)
         require(createBlocked.state.statusMessage == UiMessage.Key(UiMessageKey.CorruptTableCreate))
 
         val busyReset = UiReducer.reduce(
-            ready.copy(pendingConfirmation = DestructiveConfirmation.request(device, DestructiveAction.WIPE)),
+            ready.copy(pendingDecision = PendingDecision.Destructive(DestructiveConfirmation.request(device, DestructiveAction.WIPE))),
             UiIntent.DeviceChanged(presence = DevicePresence.Busy),
         )
-        require(busyReset.state.pendingConfirmation == null) { "DeviceChanged(Busy) must clear pendingConfirmation" }
+        require(busyReset.state.confirmation() == null) { "DeviceChanged(Busy) must clear pendingConfirmation" }
 
         val confirmCorrupt = UiReducer.reduce(
             ready.copy(
                 tableValid = false,
-                pendingConfirmation = DestructiveConfirmation.request(device, DestructiveAction.CREATE_PARTITION),
+                pendingDecision = PendingDecision.Destructive(DestructiveConfirmation.request(device, DestructiveAction.CREATE_PARTITION)),
             ),
-            UiIntent.ConfirmDestructive,
+            UiIntent.ConfirmDecision(0L),
         )
-        require(confirmCorrupt.state.pendingConfirmation == null)
+        require(confirmCorrupt.state.confirmation() == null)
         require(confirmCorrupt.effects.isEmpty()) { "ConfirmDestructive on corrupt table must not emit SubmitDestructive" }
 
         val confirmNoSelection = UiReducer.reduce(
             ready.copy(
                 selectedPartitionId = null,
-                pendingConfirmation = DestructiveConfirmation.request(device, DestructiveAction.DELETE_PARTITION, "1"),
+                pendingDecision = PendingDecision.Destructive(DestructiveConfirmation.request(device, DestructiveAction.DELETE_PARTITION, "1")),
             ),
-            UiIntent.ConfirmDestructive,
+            UiIntent.ConfirmDecision(0L),
         )
-        require(confirmNoSelection.state.pendingConfirmation == null)
+        require(confirmNoSelection.state.confirmation() == null)
         require(confirmNoSelection.effects.isEmpty()) { "ConfirmDestructive without selection must not emit SubmitDestructive" }
 
         println("UiStateHostCheck PASS")
@@ -771,17 +776,17 @@ object UiStateHostCheck {
             )
         val fmtReq =
             UiReducer.reduce(fmtReady, UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION))
-        require(fmtReq.state.pendingConfirmation != null)
-        require(fmtReq.state.pendingConfirmation!!.formatId == FilesystemId.EXFAT)
-        require(fmtReq.state.pendingConfirmation!!.formatId == FilesystemId.EXFAT)
-        val fmtGo = UiReducer.reduce(fmtReq.state, UiIntent.ConfirmDestructive)
+        require(fmtReq.state.confirmation() != null)
+        require(fmtReq.state.confirmation()!!.formatId == FilesystemId.EXFAT)
+        require(fmtReq.state.confirmation()!!.formatId == FilesystemId.EXFAT)
+        val fmtGo = UiReducer.reduce(fmtReq.state, UiIntent.ConfirmDecision(fmtReq.state.decisionGeneration))
         require((fmtGo.effects.single() as UiEffect.SubmitDestructive).confirmation.formatId == FilesystemId.EXFAT)
         require((fmtGo.effects.single() as UiEffect.SubmitDestructive).confirmation.partitionId == "1")
         require((fmtGo.effects.single() as UiEffect.SubmitDestructive).confirmation.partitionStartLba == null) { "missing geometry must remain explicit" }
         val blockedSel =
             UiReducer.reduce(fmtReq.state, UiIntent.SelectFormatFilesystem(FilesystemId.EXT))
         require(blockedSel.state.selectedFormatId == FilesystemId.EXFAT)
-        require(blockedSel.state.pendingConfirmation != null)
+        require(blockedSel.state.confirmation() != null)
         // Choose Image / SetImage must not clear staged source while busy.
         run {
             val device = DeviceIdentity(

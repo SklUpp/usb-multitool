@@ -74,7 +74,7 @@ class RawRangeUiStateTest {
         val state = ready()
         val result =
             UiReducer.reduce(state, UiIntent.RequestRawWrite(2048UL))
-        val pending = result.state.pendingConfirmation
+        val pending = result.state.confirmation()
         assertNotNull(pending)
         assertEquals(DestructiveAction.RAW_WRITE, pending!!.action)
         assertEquals(2048UL, pending.rawStartLba)
@@ -84,7 +84,7 @@ class RawRangeUiStateTest {
         // F1: source display name on the confirmation payload.
         assertEquals("ubuntu.iso", pending.rawSourceName)
 
-        val confirmed = UiReducer.reduce(result.state, UiIntent.ConfirmDestructive)
+        val confirmed = UiReducer.reduce(result.state, UiIntent.ConfirmDecision(result.state.decisionGeneration))
         val effect = confirmed.effects.single() as UiEffect.SubmitDestructive
         assertEquals(2048UL, effect.confirmation.rawStartLba)
         assertEquals(4096UL, effect.confirmation.rawSectorCount)
@@ -107,8 +107,8 @@ class RawRangeUiStateTest {
                 ),
                 UiIntent.RequestRawWrite(0UL),
             )
-        assertEquals("phone-dump.img", result.state.pendingConfirmation!!.rawSourceName)
-        assertEquals(64UL, result.state.pendingConfirmation!!.rawSectorCount)
+        assertEquals("phone-dump.img", result.state.confirmation()!!.rawSourceName)
+        assertEquals(64UL, result.state.confirmation()!!.rawSectorCount)
     }
 
     @Test
@@ -122,7 +122,7 @@ class RawRangeUiStateTest {
                 rawSizeGeneration = 5L,
             )
         val waiting = UiReducer.reduce(measuring, UiIntent.RequestRawWrite(0UL))
-        assertNull(waiting.state.pendingConfirmation)
+        assertNull(waiting.state.confirmation())
 
         val measured =
             UiReducer.reduce(
@@ -136,10 +136,10 @@ class RawRangeUiStateTest {
             )
         assertEquals(4096L * 512L, measured.state.rawWriteDecodedBytes())
         val confirmed = UiReducer.reduce(measured.state, UiIntent.RequestRawWrite(0UL))
-        assertNotNull(confirmed.state.pendingConfirmation)
-        assertEquals(4096UL, confirmed.state.pendingConfirmation!!.rawSectorCount)
-        assertEquals(4096L * 512L, confirmed.state.pendingConfirmation!!.rawDecodedBytes)
-        assertEquals("measured-digest", confirmed.state.pendingConfirmation!!.rawSourceSha256)
+        assertNotNull(confirmed.state.confirmation())
+        assertEquals(4096UL, confirmed.state.confirmation()!!.rawSectorCount)
+        assertEquals(4096L * 512L, confirmed.state.confirmation()!!.rawDecodedBytes)
+        assertEquals("measured-digest", confirmed.state.confirmation()!!.rawSourceSha256)
     }
     @Test
     fun replacementMeasurementWaitsWithoutAcceptingStaleProviderResult() {
@@ -227,7 +227,7 @@ class RawRangeUiStateTest {
                 ),
             )
         val confirmed = UiReducer.reduce(measured.state, UiIntent.RequestRawWrite(0UL))
-        assertEquals(4096UL, confirmed.state.pendingConfirmation!!.rawSectorCount)
+        assertEquals(4096UL, confirmed.state.confirmation()!!.rawSectorCount)
     }
 
     @Test
@@ -372,7 +372,7 @@ class RawRangeUiStateTest {
                 ),
             )
         assertNull(stale.state.rawDecodedSizeBytes)
-        assertNull(UiReducer.reduce(stale.state, UiIntent.RequestRawWrite(0UL)).state.pendingConfirmation)
+        assertNull(UiReducer.reduce(stale.state, UiIntent.RequestRawWrite(0UL)).state.confirmation())
 
         val otherSource =
             UiReducer.reduce(
@@ -397,7 +397,7 @@ class RawRangeUiStateTest {
             )
         assertEquals("decoder I/O", failed.state.rawDecodedSizeError)
         assertEquals(RawMeasureError.Failed, failed.state.rawDecodedErrorKind)
-        assertNull(UiReducer.reduce(failed.state, UiIntent.RequestRawWrite(0UL)).state.pendingConfirmation)
+        assertNull(UiReducer.reduce(failed.state, UiIntent.RequestRawWrite(0UL)).state.confirmation())
     }
 
     @Test
@@ -412,7 +412,7 @@ class RawRangeUiStateTest {
                     sha256 = "empty-digest",
                 ),
             )
-        assertNull(UiReducer.reduce(measured.state, UiIntent.RequestRawWrite(0UL)).state.pendingConfirmation)
+        assertNull(UiReducer.reduce(measured.state, UiIntent.RequestRawWrite(0UL)).state.confirmation())
     }
 
     @Test
@@ -496,7 +496,7 @@ class RawRangeUiStateTest {
     @Test
     fun wholeDiskStartsAtLbaZeroAndReachesConfirmation() {
         val result = UiReducer.reduce(ready(), UiIntent.RequestRawWrite(0UL))
-        val pending = result.state.pendingConfirmation
+        val pending = result.state.confirmation()
         assertNotNull(pending)
         assertEquals(0UL, pending!!.rawStartLba)
         assertEquals(4096UL, pending.rawSectorCount)
@@ -521,7 +521,7 @@ class RawRangeUiStateTest {
     @Test
     fun imageThatDoesNotFitFromStartIsRejectedBeforeConfirmation() {
         val result = UiReducer.reduce(ready(), UiIntent.RequestRawWrite(130_000UL))
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertTrue(result.effects.isEmpty())
     }
 
@@ -532,7 +532,7 @@ class RawRangeUiStateTest {
                 ready(),
                 UiIntent.RequestRawWrite(131_072UL),
             )
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertTrue(result.effects.isEmpty())
     }
 
@@ -542,17 +542,17 @@ class RawRangeUiStateTest {
             ready().copy(imageUri = null, stagedRawImagePath = null),
             UiIntent.RequestRawWrite(0UL),
         )
-        assertNull(noSource.state.pendingConfirmation)
+        assertNull(noSource.state.confirmation())
 
         val noGeometry = UiReducer.reduce(ready().copy(rawGeometry = null), UiIntent.RequestRawWrite(0UL))
-        assertNull(noGeometry.state.pendingConfirmation)
+        assertNull(noGeometry.state.confirmation())
     }
 
     @Test
     fun rawWriteCannotBypassTheDerivedRange() {
         val result =
             UiReducer.reduce(ready(), UiIntent.RequestDestructive(DestructiveAction.RAW_WRITE))
-        assertNull(result.state.pendingConfirmation)
+        assertNull(result.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.RawRangeInvalid), result.state.statusMessage)
     }
 

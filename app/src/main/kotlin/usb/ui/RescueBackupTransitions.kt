@@ -28,16 +28,15 @@ internal object RescueBackupTransitions {
             ReduceResult(state)
         } else {
             val clearConfirm =
-                state.pendingConfirmation?.action == DestructiveAction.GPT_RESTORE
+                state.pendingDestructive?.confirmation?.action == DestructiveAction.GPT_RESTORE
             val inspection = intent.inspection?.takeIf { it.uri == intent.uri }
             ReduceResult(
                 state.copy(
                     backupUri = intent.uri,
                     backupInspection = inspection,
                     backupSelectionGeneration = intent.requestId,
-                    pendingConfirmation =
-                        if (clearConfirm) null else state.pendingConfirmation,
-                ).withStatus(when {
+                ).let { if (clearConfirm) it.withoutDecision() else it }
+                    .withStatus(when {
                             intent.uri == null -> UiMessage.Key(UiMessageKey.BackupCleared)
                             inspection?.failure != null -> UiMessage.Failure(inspection.failure!!)
                             inspection != null && inspection.error != null -> UiReducer.message(
@@ -80,16 +79,15 @@ internal object RescueBackupTransitions {
             ReduceResult(state)
         } else {
             val clearConfirm =
-                state.pendingConfirmation?.action == DestructiveAction.RESCUE_RESTORE
+                state.pendingDestructive?.confirmation?.action == DestructiveAction.RESCUE_RESTORE
             ReduceResult(
                 state.copy(
                     rescueImageUri = intent.uri,
                     rescueImageInspection =
                         intent.inspection?.takeIf { it.uri == intent.uri },
                     rescueImageSelectionGeneration = intent.requestId,
-                    pendingConfirmation =
-                        if (clearConfirm) null else state.pendingConfirmation,
-                ).withStatus(if (intent.uri == null) {
+                ).let { if (clearConfirm) it.withoutDecision() else it }
+                    .withStatus(if (intent.uri == null) {
                             UiMessage.Key(UiMessageKey.RescueImageCleared)
                         } else {
                             UiReducer.message(
@@ -106,16 +104,15 @@ internal object RescueBackupTransitions {
             ReduceResult(state)
         } else {
             val clearConfirm =
-                state.pendingConfirmation?.action == DestructiveAction.RESCUE_RESTORE
+                state.pendingDestructive?.confirmation?.action == DestructiveAction.RESCUE_RESTORE
             val inspection = intent.inspection?.takeIf { it.uri == intent.uri }
             ReduceResult(
                 state.copy(
                     rescueMapUri = intent.uri,
                     rescueMapInspection = inspection,
                     rescueMapSelectionGeneration = intent.requestId,
-                    pendingConfirmation =
-                        if (clearConfirm) null else state.pendingConfirmation,
-                ).withStatus(when {
+                ).let { if (clearConfirm) it.withoutDecision() else it }
+                    .withStatus(when {
                             intent.uri == null -> UiMessage.Key(UiMessageKey.RescueMapCleared)
                             inspection?.failure != null -> UiMessage.Failure(inspection.failure!!)
                             inspection != null && inspection.error != null -> UiReducer.message(

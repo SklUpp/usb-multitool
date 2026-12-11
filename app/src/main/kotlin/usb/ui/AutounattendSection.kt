@@ -244,7 +244,7 @@ internal fun AutounattendSection(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { onIntent(UiIntent.CancelWindowsIsoImport) }) {
+                    TextButton(onClick = { onIntent(UiIntent.CancelIsoImportInspection) }) {
                         Text(stringResource(R.string.action_cancel))
                     }
                 }
@@ -256,7 +256,7 @@ internal fun AutounattendSection(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
-                TextButton(onClick = { onIntent(UiIntent.CancelWindowsIsoImport) }) {
+                TextButton(onClick = { onIntent(UiIntent.CancelIsoImportInspection) }) {
                     Text(stringResource(R.string.import_error_dismiss))
                 }
             }
@@ -609,27 +609,9 @@ internal fun AutounattendSection(
                 }, enabled = state.actionsEnabled, modifier = Modifier.padding(24.dp)) { Text(stringResource(R.string.action_confirm)) }
             }
         }
-        state.pendingWindowsUnlink?.let {
-            AppAlertDialog(
-                onDismissRequest = { onIntent(UiIntent.CancelWindowsUnlink) },
-                title = { Text(stringResource(R.string.unattend_unlink)) },
-                text = { Text(stringResource(R.string.unattend_unlink_confirm)) },
-                confirmButton = { TextButton(onClick = { onIntent(UiIntent.ConfirmWindowsUnlink) }) { Text(stringResource(R.string.action_confirm)) } },
-                dismissButton = { TextButton(onClick = { onIntent(UiIntent.CancelWindowsUnlink) }) { Text(stringResource(R.string.action_cancel)) } },
-            )
-        }
     }
 
 
-
-    state.diskLayoutConfirmation?.let { confirmation ->
-        LayoutConfirmDialog(
-            confirmation = confirmation,
-            actionsEnabled = state.actionsEnabled,
-            onConfirm = { onIntent(UiIntent.ConfirmDiskLayout(it)) },
-            onDismiss = { onIntent(UiIntent.DismissDiskLayout) },
-        )
-    }
 
     // Stick templates browse the shared Files picker: tap marks, explicit button confirms.
     // The reducer atomically consumes filesPickSelections[WindowsTemplate], so this intent
@@ -675,15 +657,6 @@ internal fun AutounattendSection(
                     ),
                 )
             },
-        )
-    }
-
-    state.pendingIsoImport?.takeIf { it.kind == WindowsImportKind.XmlTemplate }?.let { proposal ->
-        ImportOverwriteDialog(
-            proposal = proposal,
-            actionsEnabled = state.actionsEnabled,
-            onReplace = { onIntent(UiIntent.ConfirmWindowsIsoImport(true)) },
-            onCancel = { onIntent(UiIntent.CancelWindowsIsoImport) },
         )
     }
 
@@ -2608,7 +2581,7 @@ private fun knownOptionLabel(key: String, value: String): String =
  * not to the stick in the phone.
  */
 @Composable
-private fun LayoutConfirmDialog(
+internal fun LayoutConfirmDialog(
     confirmation: DiskLayoutConfirmation,
     actionsEnabled: Boolean,
     onConfirm: (Boolean) -> Unit,

@@ -70,7 +70,13 @@ internal object RawTransitions {
                         val range = plan.range
                         ReduceResult(
                             state.copy(
-                                pendingConfirmation =
+                                rangeProbe =
+                                    state.rangeProbe?.takeIf {
+                                        it.range.startLba == range.startLba &&
+                                            it.range.sectorCount == range.sectorCount
+                                    },
+                            ).withDecision(
+                                PendingDecision.Destructive(
                                     DestructiveConfirmation.request(
                                         device,
                                         DestructiveAction.RAW_WRITE,
@@ -85,11 +91,7 @@ internal object RawTransitions {
                                         diskSectorSize = geometry.sectorSize,
                                         rawSourceName = state.rawWriteSourceName,
                                     ),
-                                rangeProbe =
-                                    state.rangeProbe?.takeIf {
-                                        it.range.startLba == range.startLba &&
-                                            it.range.sectorCount == range.sectorCount
-                                    },
+                                ),
                             ),
                         )
                     }
@@ -164,7 +166,7 @@ internal object RawTransitions {
     }
 
     fun setStagedRawImage(state: AppUiState, intent: UiIntent.SetStagedRawImage): ReduceResult =
-        if (state.isRunning || state.operation?.state == OperationState.Queued || state.pendingConfirmation != null) {
+        if (state.isRunning || state.operation?.state == OperationState.Queued || state.pendingDecision != null) {
             ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.CannotChangeStaged)))
         } else {
             val generation = state.rawSizeGeneration + 1L
@@ -212,7 +214,7 @@ internal object RawTransitions {
         }
 
     fun clearStagedRawImage(state: AppUiState, intent: UiIntent.ClearStagedRawImage): ReduceResult =
-        if (state.isRunning || state.operation?.state == OperationState.Queued || state.pendingConfirmation != null) {
+        if (state.isRunning || state.operation?.state == OperationState.Queued || state.pendingDecision != null) {
             ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.CannotClearStaged)))
         } else {
             ReduceResult(

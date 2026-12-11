@@ -59,16 +59,16 @@ class AutounattendRawWriteUiTest {
                 ),
             )
         assertTrue(asked.effects.isEmpty())
-        assertNotNull(asked.state.pendingAutounattendRawWrite)
+        assertNotNull(asked.state.rawWritePayload())
         assertEquals(
             DestructiveAction.VENTOY_UNATTEND_XML_WRITE,
-            asked.state.pendingConfirmation!!.action,
+            asked.state.confirmation()!!.action,
         )
 
-        val dismissed = UiReducer.reduce(asked.state, UiIntent.DismissConfirmation)
+        val dismissed = UiReducer.reduce(asked.state, UiIntent.DismissDecision)
         assertTrue(dismissed.effects.none { it is UiEffect.WriteAutounattendRaw })
-        assertNull(dismissed.state.pendingConfirmation)
-        assertNull(dismissed.state.pendingAutounattendRawWrite)
+        assertNull(dismissed.state.confirmation())
+        assertNull(dismissed.state.rawWritePayload())
     }
 
     @Test
@@ -88,16 +88,16 @@ class AutounattendRawWriteUiTest {
                 ),
             )
         assertTrue(asked.effects.isEmpty())
-        assertNull(asked.state.pendingAutounattendGeneration)
+        assertNull(asked.state.generationPayload())
 
-        val confirmed = UiReducer.reduce(asked.state, UiIntent.ConfirmDestructive)
+        val confirmed = UiReducer.reduce(asked.state, UiIntent.ConfirmDecision(asked.state.decisionGeneration))
         val effect = confirmed.effects.single() as UiEffect.WriteAutounattendRaw
         assertEquals("autounattend.xml", effect.xmlName)
         assertTrue(effect.rawBytes.contentEquals(bytes))
         assertTrue(effect.overwriteXml)
         assertEquals("abc123", effect.expectedTemplateSha256)
-        assertNull(confirmed.state.pendingAutounattendRawWrite)
-        assertNull(confirmed.state.pendingConfirmation)
+        assertNull(confirmed.state.rawWritePayload())
+        assertNull(confirmed.state.confirmation())
     }
 
     @Test
@@ -115,8 +115,8 @@ class AutounattendRawWriteUiTest {
                 ),
             )
         assertTrue(refused.effects.isEmpty())
-        assertNull(refused.state.pendingAutounattendRawWrite)
-        assertNull(refused.state.pendingConfirmation)
+        assertNull(refused.state.rawWritePayload())
+        assertNull(refused.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.TargetChanged), refused.state.statusMessage)
     }
 
@@ -135,36 +135,16 @@ class AutounattendRawWriteUiTest {
                     attachGeneration = device.attachGeneration,
                 ),
             )
-        val dismissed = UiReducer.reduce(asked.state, UiIntent.DismissConfirmation)
+        val dismissed = UiReducer.reduce(asked.state, UiIntent.DismissDecision)
         assertTrue(dismissed.effects.none { it is UiEffect.WriteAutounattendRaw })
         assertTrue(asked.effects.none { it is UiEffect.WriteAutounattendRaw })
     }
 
     @Test
-    fun generationOverwriteClearsStaleRawPending() {
-        val asked =
-            UiReducer.reduce(
-                ready().copy(autounattendState = usb.ventoy.AutounattendState.Parsed(parsedDoc())),
-                UiIntent.RequestWriteAutounattendRaw(
-                    xmlName = "autounattend.xml",
-                    rawBytes = rawBytes(),
-                    overwriteXml = true,
-                    expectedTemplateSha256 = "abc123",
-                    identity = device.identity,
-                    attachGeneration = device.attachGeneration,
-                ),
-            )
-        assertNotNull(asked.state.pendingAutounattendRawWrite)
-        // Confirmation blocks actionsEnabled; keep stale raw pending with confirmation cleared.
-        val stale =
-            asked.state.copy(
-                pendingConfirmation = null,
-                pendingAutounattendRawWrite = asked.state.pendingAutounattendRawWrite,
-            )
-
+    fun generationOverwriteCarriesOnlyGenerationPayload() {
         val generateAsked =
             UiReducer.reduce(
-                stale,
+                ready().copy(autounattendState = usb.ventoy.AutounattendState.Parsed(parsedDoc())),
                 UiIntent.RequestGenerateAutounattend(
                     xmlName = "autounattend.xml",
                     params = usb.ventoy.AutounattendParams(languageTag = "en-US"),
@@ -172,12 +152,17 @@ class AutounattendRawWriteUiTest {
                     expectedTemplateSha256 = "abc123",
                 ),
             )
-        assertNull(generateAsked.state.pendingAutounattendRawWrite)
-        assertNotNull(generateAsked.state.pendingAutounattendGeneration)
+        assertNull(generateAsked.state.rawWritePayload())
+        assertNotNull(generateAsked.state.generationPayload())
 
-        val confirmed = UiReducer.reduce(generateAsked.state, UiIntent.ConfirmDestructive)
+        val confirmed =
+            UiReducer.reduce(
+                generateAsked.state,
+                UiIntent.ConfirmDecision(generateAsked.state.decisionGeneration),
+            )
         assertTrue(confirmed.effects.single() is UiEffect.GenerateAutounattend)
         assertTrue(confirmed.effects.none { it is UiEffect.WriteAutounattendRaw })
+    }
     }
 
 }

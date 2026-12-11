@@ -69,7 +69,7 @@ class UiEffectTypingTest {
         val pending =
             UiReducer.reduce(ready(), UiIntent.RequestDestructive(DestructiveAction.WIPE)).state
         val effect =
-            UiReducer.reduce(pending, UiIntent.ConfirmDestructive).effects.single()
+            UiReducer.reduce(pending, UiIntent.ConfirmDecision(pending.decisionGeneration)).effects.single()
                 as UiEffect.SubmitDestructive
         assertEquals(DestructiveAction.WIPE, effect.action)
         assertEquals(device, effect.confirmation.identity)
@@ -102,7 +102,7 @@ class UiEffectTypingTest {
         val link =
             UiReducer.reduce(ready(), UiIntent.IsoActionRequested("ubuntu.iso", IsoAction.LinkXml))
         val effect =
-            UiReducer.reduce(link.state, UiIntent.ConfirmDestructive).effects.single()
+            UiReducer.reduce(link.state, UiIntent.ConfirmDecision(link.state.decisionGeneration)).effects.single()
                 as UiEffect.LinkXml
         assertEquals(listOf("ubuntu.iso"), effect.imagePaths)
         assertEquals(device, effect.confirmation.identity)

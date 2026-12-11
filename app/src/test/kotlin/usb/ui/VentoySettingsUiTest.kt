@@ -51,12 +51,12 @@ class VentoySettingsUiTest {
                 ready(pending = controls),
                 UiIntent.RequestDestructive(DestructiveAction.VENTOY_INSTALL),
             ).state
-        assertEquals(controls, requested.pendingConfirmation?.ventoyControls)
+        assertEquals(controls, requested.confirmation()?.ventoyControls)
 
-        val confirmed = UiReducer.reduce(requested, UiIntent.ConfirmDestructive)
+        val confirmed = UiReducer.reduce(requested, UiIntent.ConfirmDecision(requested.decisionGeneration))
         val effect = confirmed.effects.filterIsInstance<UiEffect.SubmitDestructive>().single()
         assertEquals(controls, effect.confirmation.ventoyControls)
-        assertNull(confirmed.state.pendingConfirmation)
+        assertNull(confirmed.state.confirmation())
     }
 
     @Test
@@ -93,7 +93,7 @@ class VentoySettingsUiTest {
                 direct,
                 UiIntent.RequestDestructive(DestructiveAction.VENTOY_INSTALL),
             ).state
-        assertEquals(controls, requested.pendingConfirmation?.ventoyControls)
+        assertEquals(controls, requested.confirmation()?.ventoyControls)
 
         val completedToken = OperationTokenGenerator.next()
         val completed = reduceTerminalOperation(
@@ -118,7 +118,7 @@ class VentoySettingsUiTest {
                 ready(),
                 UiIntent.RequestDestructive(DestructiveAction.VENTOY_UPDATE),
             ).state
-        assertEquals(emptyList<VentoyControlSetting>(), requested.pendingConfirmation?.ventoyControls)
+        assertEquals(emptyList<VentoyControlSetting>(), requested.confirmation()?.ventoyControls)
     }
 
     @Test
@@ -179,7 +179,7 @@ class VentoySettingsUiTest {
                 ready(pending = controls),
                 UiIntent.RequestDestructive(DestructiveAction.VENTOY_INSTALL),
             ).state
-        val snapshot = requested.pendingConfirmation
+        val snapshot = requested.confirmation()
         requireNotNull(snapshot)
 
         val restaged =
@@ -187,7 +187,7 @@ class VentoySettingsUiTest {
                 requested,
                 UiIntent.StageVentoyControl("OTHER_KEY", "new"),
             ).state
-        assertEquals(controls, restaged.pendingConfirmation?.ventoyControls)
+        assertEquals(controls, restaged.confirmation()?.ventoyControls)
         assertEquals(1, restaged.pendingVentoyControls.count { it.key == "OTHER_KEY" })
 
         val discarded =
@@ -195,10 +195,10 @@ class VentoySettingsUiTest {
                 restaged,
                 UiIntent.DiscardStagedVentoyControl("CUSTOM_KEY"),
             ).state
-        assertEquals(controls, discarded.pendingConfirmation?.ventoyControls)
+        assertEquals(controls, discarded.confirmation()?.ventoyControls)
         assertNull(discarded.pendingVentoyControls.firstOrNull { it.key == "CUSTOM_KEY" })
 
-        val confirmed = UiReducer.reduce(discarded, UiIntent.ConfirmDestructive)
+        val confirmed = UiReducer.reduce(discarded, UiIntent.ConfirmDecision(discarded.decisionGeneration))
         val effect = confirmed.effects.filterIsInstance<UiEffect.SubmitDestructive>().single()
         assertEquals(controls, effect.confirmation.ventoyControls)
         assertEquals(
@@ -521,7 +521,7 @@ class VentoySettingsUiTest {
             ).state
         assertEquals(
             emptyList<VentoyControlSetting>(),
-            requested.pendingConfirmation?.ventoyControls,
+            requested.confirmation()?.ventoyControls,
         )
     }
 

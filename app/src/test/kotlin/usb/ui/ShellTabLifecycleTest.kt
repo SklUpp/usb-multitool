@@ -50,8 +50,10 @@ class ShellTabLifecycleTest {
             vtoyEfiWriteSectorCount = efi.sectorCount,
             windowsTemplatePath = "/ventoy/autounattend.xml",
             windowsSelectedImages = listOf("/ISO/win.iso"),
-            pendingConfirmation =
-                DestructiveConfirmation.request(device, DestructiveAction.WIPE),
+            pendingDecision =
+                PendingDecision.Destructive(
+                    DestructiveConfirmation.request(device, DestructiveAction.WIPE),
+                ),
             filesScreen = FilesUiState(
                 currentPath = "/ISO",
                 files = listOf(FileEntry("win.iso", isDirectory = false, sizeBytes = 10uL)),
@@ -78,7 +80,7 @@ class ShellTabLifecycleTest {
             assertNull(detached.vtoyEfiWritePartitionId)
             assertNull(detached.windowsTemplatePath)
             assertTrue(detached.windowsSelectedImages.isEmpty())
-            assertNull(detached.pendingConfirmation)
+            assertNull(detached.confirmation())
         }
     }
 
@@ -123,7 +125,7 @@ class ShellTabLifecycleTest {
             val probing =
                 ready(tab).copy(
                     presence = DevicePresence.Busy,
-                    pendingConfirmation = null,
+                    pendingDecision = PendingDecision.Destructive(null),
                 )
             val ready =
                 UiReducer.reduce(
@@ -149,7 +151,7 @@ class ShellTabLifecycleTest {
         val probing =
             ready(ShellTab.Files).copy(
                 presence = DevicePresence.Busy,
-                pendingConfirmation = null,
+                pendingDecision = PendingDecision.Destructive(null),
                 filesScreen = ready(ShellTab.Files).filesScreen.copy(
                     files = emptyList(),
                     filesListingState = FilesListingState.Stale,
@@ -189,14 +191,14 @@ class ShellTabLifecycleTest {
         assertNull(next.vtoyEfiWritePartitionId)
         assertNull(next.windowsTemplatePath)
         assertTrue(next.windowsSelectedImages.isEmpty())
-        assertNull(next.pendingConfirmation)
+        assertNull(next.confirmation())
     }
 
     @Test
     fun explicitSelectTabRemainsOnlyNavigationSourceAcrossLifecycle() {
         val selected =
             UiReducer.reduce(
-                ready(ShellTab.Files).copy(pendingConfirmation = null),
+                ready(ShellTab.Files).copy(pendingDecision = PendingDecision.Destructive(null)),
                 UiIntent.SelectTab(ShellTab.Partitions),
             ).state
         assertEquals(ShellTab.Partitions, selected.tab)

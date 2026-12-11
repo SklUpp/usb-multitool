@@ -104,10 +104,10 @@ class FilesystemUsageUiTest {
         assertTrue(UiReducer.reduce(absent, UiIntent.RequestFilesystemUsage).effects.isEmpty())
         val confirming = requireNotNull(
             UiReducer.reduce(ready(), UiIntent.RequestDestructive(DestructiveAction.WIPE))
-                .state.pendingConfirmation,
+                .state.confirmation(),
         )
         val blocked = UiReducer.reduce(
-            ready().copy(pendingConfirmation = confirming),
+            ready().copy(pendingDecision = PendingDecision.Destructive(confirming)),
             UiIntent.RequestFilesystemUsage,
         )
         assertTrue(blocked.effects.isEmpty())
@@ -748,12 +748,12 @@ class FilesystemUsageUiTest {
         // Meaningful event clears phases; only then may missing keys resume.
         val dismissed = UiReducer.reduce(
             parked.copy(
-                pendingConfirmation = requireNotNull(
+                pendingDecision = PendingDecision.Destructive(requireNotNull)(
                     UiReducer.reduce(ready(), UiIntent.RequestDestructive(DestructiveAction.WIPE))
-                        .state.pendingConfirmation,
+                        .state.confirmation(),
                 ),
             ),
-            UiIntent.DismissConfirmation,
+            UiIntent.DismissDecision,
         ).state
         assertTrue(dismissed.partitionUsagePhases.isEmpty())
         assertTrue(dismissed.filesystemUsageBatchGeneration > generation)
@@ -828,17 +828,17 @@ class FilesystemUsageUiTest {
     fun dismissConfirmationClearsPhasesSoMissingKeysCanResume() {
         val confirming = requireNotNull(
             UiReducer.reduce(ready(), UiIntent.RequestDestructive(DestructiveAction.WIPE))
-                .state.pendingConfirmation,
+                .state.confirmation(),
         )
         val parked = batchState().copy(
-            pendingConfirmation = confirming,
+            pendingDecision = PendingDecision.Destructive(confirming),
             partitionUsagePhases = mapOf(
                 "1" to FilesystemUsagePhase.Waiting,
                 "2" to FilesystemUsagePhase.Waiting,
             ),
         )
-        val dismissed = UiReducer.reduce(parked, UiIntent.DismissConfirmation).state
-        assertNull(dismissed.pendingConfirmation)
+        val dismissed = UiReducer.reduce(parked, UiIntent.DismissDecision).state
+        assertNull(dismissed.confirmation())
         assertTrue(dismissed.partitionUsagePhases.isEmpty())
         assertTrue(dismissed.filesystemUsageBatchGeneration > parked.filesystemUsageBatchGeneration)
         val scheduled = requireNotNull(

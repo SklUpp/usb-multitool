@@ -286,7 +286,7 @@ internal object FilesReducer {
                         )
                     } else {
                         ReduceResult(
-                            state.withFilesConflict(null),
+                            state.withoutDecisionIf { it is PendingDecision.BatchConflict },
                             effects = listOf(UiEffect.DeleteBatch(snapshot)),
                         )
                     }
@@ -308,7 +308,7 @@ internal object FilesReducer {
                     )
                 else ->
                     ReduceResult(
-                        state.withFilesConflict(null),
+                        state.withoutDecisionIf { it is PendingDecision.BatchConflict },
                         effects = listOf(UiEffect.DownloadBatch(intent.selection, intent.treeUri)),
                     )
             }
@@ -333,7 +333,7 @@ internal object FilesReducer {
                     ReduceResult(state)
                 else ->
                     ReduceResult(
-                        state.withFilesConflict(null),
+                        state.withoutDecisionIf { it is PendingDecision.BatchConflict },
                         effects =
                             listOf(
                                 UiEffect.UploadBatchDocs(
@@ -361,7 +361,7 @@ internal object FilesReducer {
                 block != null -> ReduceResult(state.withStatus(block))
                 else ->
                     ReduceResult(
-                        state.withFilesConflict(null),
+                        state.withoutDecisionIf { it is PendingDecision.BatchConflict },
                         effects =
                             listOf(
                                 UiEffect.UploadFolderBatch(
@@ -374,11 +374,21 @@ internal object FilesReducer {
             }
         }
 
-        is UiIntent.FilesBatchConflict ->
-            ReduceResult(state.withFilesConflict(intent.conflict))
+        is UiIntent.FilesBatchConflict -> {
+            val current = state.pendingDecision
+            // A parked batch conflict may refresh its own slot; another variant keeps the
+            // screen and the host re-posts once that decision is answered.
+            ReduceResult(
+                if (current == null || current is PendingDecision.BatchConflict) {
+                    state.withDecision(PendingDecision.BatchConflict(intent.conflict))
+                } else {
+                    state
+                },
+            )
+        }
 
-        is UiIntent.ResolveFilesBatchConflict -> {
-            val pending = state.filesScreen.selection.conflict
+        is UiIntent.ResolveDecision -> {
+            val pending = (state.pendingDecision as? PendingDecision.BatchConflict)?.conflict
             when {
                 pending == null ->
                     ReduceResult(state)
@@ -393,7 +403,7 @@ internal object FilesReducer {
                     )
                 else ->
                     ReduceResult(
-                        state.withFilesConflict(null),
+                        state.withoutDecision(),
                         effects = listOf(UiEffect.ContinueFilesBatch(intent.decision)),
                     )
             }

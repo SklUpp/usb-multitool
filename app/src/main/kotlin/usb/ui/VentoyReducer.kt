@@ -99,16 +99,18 @@ internal object VentoyReducer {
                     val paths =
                         intent.imagePaths.takeIf { it.isNotEmpty() } ?: listOf(intent.fileName)
                     ReduceResult(
-                        state.copy(
-                            pendingConfirmation = DestructiveConfirmation.request(
-                                device = device,
-                                action = DestructiveAction.VENTOY_LINK_XML,
-                                isoName = intent.fileName,
-                                linkOverwrite = true,
-                                imagePaths = paths,
-                                templatePath = intent.templatePath,
-                                allowDestructiveTemplate = intent.allowDestructiveTemplate,
-                                templateSha256 = intent.templateSha256,
+                        state.withDecision(
+                            PendingDecision.Destructive(
+                                DestructiveConfirmation.request(
+                                    device = device,
+                                    action = DestructiveAction.VENTOY_LINK_XML,
+                                    isoName = intent.fileName,
+                                    linkOverwrite = true,
+                                    imagePaths = paths,
+                                    templatePath = intent.templatePath,
+                                    allowDestructiveTemplate = intent.allowDestructiveTemplate,
+                                    templateSha256 = intent.templateSha256,
+                                ),
                             ),
                         ).withStatus(null),
                     )
@@ -123,7 +125,7 @@ internal object VentoyReducer {
                     ReduceResult(
                         state.withStatus(if (state.isRunning ||
                                     state.operation?.state == OperationState.Queued ||
-                                    state.pendingConfirmation != null
+                                    state.pendingDecision != null
                                 ) {
                                     UiMessage.Key(UiMessageKey.WaitForOperation)
                                 } else {
@@ -199,14 +201,15 @@ internal object VentoyReducer {
                     )
                 else -> {
                     ReduceResult(
-                        state.copy(
-                            pendingConfirmation =
+                        state.withDecision(
+                            PendingDecision.Destructive(
                                 DestructiveConfirmation.request(
                                     device = device,
                                     action = DestructiveAction.VENTOY_LINK_XML,
                                     isoName = selected.path,
                                     linkOverwrite = false,
                                 ),
+                            ),
                         ).withStatus(null),
                     )
                 }
@@ -255,7 +258,7 @@ internal object VentoyReducer {
                 )
             } else when {
                 !state.actionsEnabled ||
-                    state.pendingIsoImport != null ||
+                    state.pendingDecision is PendingDecision.IsoOverwrite ||
                     state.isoImportSafInFlight != null ||
                     state.isoImportUsbInFlight != null ->
                     ReduceResult(
@@ -263,7 +266,7 @@ internal object VentoyReducer {
                                     state.isoImportUsbInFlight != null ||
                                     state.isRunning ||
                                     state.operation?.state == OperationState.Queued ||
-                                    state.pendingConfirmation != null
+                                    state.pendingDecision != null
                                 ) {
                                     UiMessage.Key(UiMessageKey.WaitForOperation)
                                 } else {
@@ -278,12 +281,11 @@ internal object VentoyReducer {
                     val generation = state.isoImportGeneration + 1
                     ReduceResult(
                         state.copy(
-                            pendingIsoImport = null,
                             deferredIsoImport = null,
                             isoImportError = null,
                             isoImportSafInFlight = generation,
                             isoImportGeneration = generation,
-                        ),
+                        ).withoutDecisionIf { it is PendingDecision.IsoOverwrite },
                         effects = listOf(
                             UiEffect.InspectIsoImport(
                                 uri = uri,
@@ -306,9 +308,8 @@ internal object VentoyReducer {
             } else {
                 ReduceResult(
                     state.copy(
-                        pendingIsoImport = null,
                         isoImportError = intent.problem,
-                    ),
+                    ).withoutDecisionIf { it is PendingDecision.IsoOverwrite },
                 )
             }
 
@@ -381,11 +382,11 @@ internal object VentoyReducer {
                 // Drop the result and disown its generation; nothing is written.
                 ReduceResult(
                     state.copy(
-                        pendingIsoImport = null,
                         deferredIsoImport = null,
                         isoImportSafInFlight = null,
                         isoImportGeneration = state.isoImportGeneration + 1,
-                    ).withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
+                    ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }
+                        .withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
                     effects =
                         if (state.isoImportSafInFlight != null ||
                             state.isoImportUsbInFlight != null
@@ -428,10 +429,10 @@ internal object VentoyReducer {
                     // during a same-stick probe: the dialog itself waits for actionsEnabled.
                     ReduceResult(
                         state.copy(
-                            pendingIsoImport = proposal,
                             deferredIsoImport = null,
                             isoImportError = null,
-                        ).withStatus(UiMessage.Raw(
+                        ).withDecision(PendingDecision.IsoOverwrite(proposal))
+                            .withStatus(UiMessage.Raw(
                                 "${importTarget(proposal.directory, intent.targetName)} already exists; confirm overwrite to replace it",
                             )),
                     )
@@ -441,19 +442,19 @@ internal object VentoyReducer {
                     // quiet actionable intent instead of losing the user's pick.
                     ReduceResult(
                         state.copy(
-                            pendingIsoImport = null,
                             deferredIsoImport = proposal,
                             isoImportError = null,
-                        ).withStatus(UiMessage.Raw(
+                        ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }
+                            .withStatus(UiMessage.Raw(
                                 "Import of ${intent.targetName} waits for the stick to settle",
                             )),
                     )
                 } else {
                     ReduceResult(
                         state.copy(
-                            pendingIsoImport = null,
                             deferredIsoImport = null,
-                        ).withStatus(UiMessage.Raw(
+                        ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }
+                            .withStatus(UiMessage.Raw(
                                 "Importing ${intent.targetName} into ${proposal.directory}",
                             )),
                         effects = listOf(
@@ -468,82 +469,18 @@ internal object VentoyReducer {
             }
         }
 
-        is UiIntent.ConfirmWindowsIsoImport -> {
-            val proposal = state.pendingIsoImport
-            val device = state.device
-            val pick = state.filesPickMode
-            val proposalSession = proposal?.pickSessionId
-            val pickMoved =
-                proposal != null &&
-                    when {
-                        proposalSession == null -> pick != null
-                        pick == null -> true
-                        pick.sessionId != proposalSession -> true
-                        pick.purpose != FilesPickPurpose.WindowsImage -> true
-                        !pick.matches(state) -> true
-                        else ->
-                            safePickPath(proposal.directory) !=
-                                safePickPath(state.filesScreen.currentPath)
-                    }
-            when {
-                proposal == null || device == null ->
-                    ReduceResult(state.copy(pendingIsoImport = null))
-                pickMoved ->
-                    ReduceResult(
-                        state.copy(
-                            pendingIsoImport = null,
-                        ).withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
-                    )
-                !state.actionsEnabled ->
-                    ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
-                proposal.identity != device.identity ||
-                    proposal.attachGeneration != device.attachGeneration ||
-                    proposal.requestGeneration != state.isoImportGeneration ->
-                    ReduceResult(
-                        state.copy(
-                            pendingIsoImport = null,
-                        ).withStatus(UiMessage.Key(UiMessageKey.AttachmentChangedReselectIso)),
-                    )
-                proposal.exists && !intent.overwrite ->
-                    ReduceResult(
-                        state.copy(
-                            pendingIsoImport = null,
-                        ).withStatus(UiMessage.Raw(
-                                "Overwrite of ${importTarget(proposal.directory, proposal.targetName)} was not confirmed",
-                            )),
-                    )
-                else -> {
-                    val overwrite = proposal.exists && intent.overwrite
-                    ReduceResult(
-                        state.copy(
-                            pendingIsoImport = null,
-                        ).withStatus(UiMessage.Raw(
-                                "Importing ${proposal.targetName} into ${proposal.directory}",
-                            )),
-                        effects = listOf(
-                            UiEffect.ImportIso(
-                                isoImport = proposal,
-                                overwrite = overwrite,
-                                requestGeneration = proposal.requestGeneration,
-                            ),
-                        ),
-                    )
-                }
-            }
-        }
-
-        UiIntent.CancelWindowsIsoImport ->
-            // Cancel invalidates the pending result/dialog and disowns the SAF read, so a
-            // stuck provider cannot block a new import. The USB guard stays until the host
-            // reports the closed disk (WindowsIsoImportFinished).
+        UiIntent.CancelIsoImportInspection ->
+            // Abandon an in-flight inspection and disown the SAF read, so a stuck provider
+            // cannot block a new import. The USB guard stays until the host reports the
+            // closed disk (WindowsIsoImportFinished). A scanned-result dialog is dismissed
+            // separately by DismissDecision.
             ReduceResult(
                 state.copy(
-                    pendingIsoImport = null,
                     deferredIsoImport = null,
                     isoImportError = null,
                     isoImportSafInFlight = null,
                     isoImportGeneration = state.isoImportGeneration + 1,
-                ),
+                ).withoutDecisionIf { it is PendingDecision.IsoOverwrite },
             )
 
         is UiIntent.ReopenImportFolderPick -> {
@@ -734,8 +671,6 @@ internal object VentoyReducer {
                         autounattendCandidates = null,
                         autounattendRequestGeneration = generation,
                         autounattendLoadInFlight = true,
-                        diskLayoutConfirmation = null,
-                        pendingAutounattendGeneration = null,
                         filesPickSelections =
                             state.filesPickSelections - FilesPickPurpose.WindowsTemplate,
                     ),
@@ -763,8 +698,6 @@ internal object VentoyReducer {
                     autounattendCandidates = null,
                     autounattendRequestGeneration = state.autounattendRequestGeneration + 1,
                     autounattendLoadInFlight = false,
-                    diskLayoutConfirmation = null,
-                    pendingAutounattendGeneration = null,
                 ),
             )
 
@@ -820,8 +753,6 @@ internal object VentoyReducer {
                         autounattendCandidates = null,
                         autounattendRequestGeneration = generation,
                         autounattendLoadInFlight = true,
-                        diskLayoutConfirmation = null,
-                        pendingAutounattendGeneration = null,
                     ),
                     effects = listOf(
                         UiEffect.LoadAutounattend(
@@ -867,8 +798,8 @@ internal object VentoyReducer {
                 else -> {
                     val paths = selected
                     ReduceResult(
-                        state.copy(
-                            pendingConfirmation =
+                        state.withDecision(
+                            PendingDecision.Destructive(
                                 DestructiveConfirmation.request(
                                     device = device,
                                     action = DestructiveAction.VENTOY_LINK_XML,
@@ -878,6 +809,7 @@ internal object VentoyReducer {
                                     allowDestructiveTemplate = intent.allowDestructiveTemplate,
                                     templateSha256 = intent.expectedTemplateSha256,
                                 ),
+                            ),
                         ).withStatus(null),
                     )
                 }
@@ -891,7 +823,7 @@ internal object VentoyReducer {
                     ReduceResult(
                         state.withStatus(if (state.isRunning ||
                                     state.operation?.state == OperationState.Queued ||
-                                    state.pendingConfirmation != null
+                                    state.pendingDecision != null
                                 ) {
                                     UiMessage.Key(UiMessageKey.WaitForOperation)
                                 } else {
@@ -980,49 +912,14 @@ internal object VentoyReducer {
                     )
                 else ->
                     ReduceResult(
-                        state.copy(
-                            pendingWindowsUnlink = intent.imagePaths,
-                        ).withStatus(UiMessage.Raw(
+                        state.withDecision(PendingDecision.WindowsUnlink(intent.imagePaths))
+                            .withStatus(UiMessage.Raw(
                                 "Remove ${intent.imagePaths.size} binding(s)? " +
                                     "Image files and XML files are kept",
                             )),
                     )
             }
         }
-
-        UiIntent.ConfirmWindowsUnlink -> {
-            val paths = state.pendingWindowsUnlink
-            when {
-                paths.isNullOrEmpty() ->
-                    ReduceResult(state.copy(pendingWindowsUnlink = null))
-                !state.actionsEnabled ->
-                    ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
-                state.device == null ->
-                    ReduceResult(
-                        state.copy(
-                            pendingWindowsUnlink = null,
-                        ).withStatus(UiMessage.Key(UiMessageKey.NoDeviceForLink)),
-                    )
-                else ->
-                    ReduceResult(
-                        state.copy(
-                            pendingWindowsUnlink = null,
-                            windowsPendingRemoval =
-                                state.windowsPendingRemoval + paths.toSet(),
-                        ).withStatus(UiMessage.Raw(
-                                "Removing ${paths.size} binding(s); files stay on the stick",
-                            )),
-                        effects = listOf(
-                            UiEffect.UnlinkXml(
-                                imagePaths = paths,
-                            ),
-                        ),
-                    )
-            }
-        }
-
-        UiIntent.CancelWindowsUnlink ->
-            ReduceResult(state.copy(pendingWindowsUnlink = null))
 
         UiIntent.LoadAutounattendCandidatesOnly -> {
             if (!state.actionsEnabled || state.device == null) ReduceResult(state)
@@ -1132,10 +1029,7 @@ internal object VentoyReducer {
                     )
                 layoutProblems.isNotEmpty() ->
                     ReduceResult(
-                        state.copy(
-                            diskLayoutConfirmation = null,
-                            pendingAutounattendGeneration = null,
-                        ).withStatus(layoutProblemMessage(layoutProblems)),
+                        state.withStatus(layoutProblemMessage(layoutProblems)),
                     )
                 state.autounattendState is AutounattendState.Unreadable && sameTarget ->
                     ReduceResult(
@@ -1165,44 +1059,43 @@ internal object VentoyReducer {
                             expectedPlanSha256 = planSha256,
                         )
                     ReduceResult(
-                        state.copy(
-                            pendingAutounattendRawWrite = null,
-                            pendingAutounattendGeneration = pendingGen,
-                            pendingConfirmation =
-                                DestructiveConfirmation.request(
-                                    device,
-                                    DestructiveAction.VENTOY_UNATTEND_XML_WRITE,
-                                    xmlTargetName = intent.xmlName,
-                                ),
+                        state.withDecision(
+                            PendingDecision.Destructive(
+                                confirmation =
+                                    DestructiveConfirmation.request(
+                                        device,
+                                        DestructiveAction.VENTOY_UNATTEND_XML_WRITE,
+                                        xmlTargetName = intent.xmlName,
+                                    ),
+                                payload = DestructivePayload.Generation(pendingGen),
+                            ),
                         ).withStatus(UiMessage.Key(UiMessageKey.ConfirmXmlOverwrite)),
                     )
                 }
                 device != null && layout != null && layout.writeLayout ->
                     ReduceResult(
-                        state.copy(
-                            pendingAutounattendRawWrite = null,
-                            pendingAutounattendGeneration =
-                                PendingAutounattendGeneration(
-                                    xmlName = intent.xmlName,
-                                    params = intent.params,
-                                    imagePaths = intent.imagePaths,
-                                    overwriteXml = intent.overwriteXml,
-                                    allowDestructiveTemplate = intent.allowDestructiveTemplate,
-                                    identity = device.identity,
-                                    attachGeneration = device.attachGeneration,
-                                    expectedTemplateSha256 = intent.expectedTemplateSha256,
-                                    expectedPlanSha256 = planSha256,
-                                    renameFromXmlName = intent.renameFromXmlName,
-                                ),
-                            diskLayoutConfirmation =
-                                layoutConfirmation(layout, planSha256),
+                        state.withDecision(
+                            PendingDecision.DiskLayout(
+                                confirmation = layoutConfirmation(layout, planSha256),
+                                generation =
+                                    PendingAutounattendGeneration(
+                                        xmlName = intent.xmlName,
+                                        params = intent.params,
+                                        imagePaths = intent.imagePaths,
+                                        overwriteXml = intent.overwriteXml,
+                                        allowDestructiveTemplate = intent.allowDestructiveTemplate,
+                                        identity = device.identity,
+                                        attachGeneration = device.attachGeneration,
+                                        expectedTemplateSha256 = intent.expectedTemplateSha256,
+                                        expectedPlanSha256 = planSha256,
+                                        renameFromXmlName = intent.renameFromXmlName,
+                                    ),
+                            ),
                         ).withStatus(UiMessage.Key(UiMessageKey.ConfirmTargetLayout)),
                     )
                 else ->
                     ReduceResult(
-                        state.copy(
-                            pendingAutounattendRawWrite = null,
-                        ).withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXml)),
+                        state.withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXml)),
                         effects = listOf(
                             UiEffect.GenerateAutounattend(
                                 xmlName = intent.xmlName,
@@ -1248,37 +1141,37 @@ internal object VentoyReducer {
                 state.autounattendState is AutounattendState.Parsed &&
                     sameTarget && intent.overwriteXml ->
                     ReduceResult(
-                        state.copy(
-                            pendingAutounattendGeneration = null,
-                            pendingAutounattendRawWrite =
-                                PendingAutounattendRawWrite(
-                                    xmlName = intent.xmlName,
-                                    rawBytes = intent.rawBytes,
-                                    overwriteXml = true,
-                                    allowDestructiveTemplate = intent.allowDestructiveTemplate,
-                                    identity = intent.identity ?: device.identity,
-                                    attachGeneration =
-                                        if (intent.identity != null) {
-                                            intent.attachGeneration
-                                        } else {
-                                            device.attachGeneration
-                                        },
-                                    expectedTemplateSha256 = intent.expectedTemplateSha256,
-                                ),
-                            pendingConfirmation =
-                                DestructiveConfirmation.request(
-                                    device,
-                                    DestructiveAction.VENTOY_UNATTEND_XML_WRITE,
-                                    xmlTargetName = intent.xmlName,
-                                ),
+                        state.withDecision(
+                            PendingDecision.Destructive(
+                                confirmation =
+                                    DestructiveConfirmation.request(
+                                        device,
+                                        DestructiveAction.VENTOY_UNATTEND_XML_WRITE,
+                                        xmlTargetName = intent.xmlName,
+                                    ),
+                                payload =
+                                    DestructivePayload.RawWrite(
+                                        PendingAutounattendRawWrite(
+                                            xmlName = intent.xmlName,
+                                            rawBytes = intent.rawBytes,
+                                            overwriteXml = true,
+                                            allowDestructiveTemplate = intent.allowDestructiveTemplate,
+                                            identity = intent.identity ?: device.identity,
+                                            attachGeneration =
+                                                if (intent.identity != null) {
+                                                    intent.attachGeneration
+                                                } else {
+                                                    device.attachGeneration
+                                                },
+                                            expectedTemplateSha256 = intent.expectedTemplateSha256,
+                                        ),
+                                    ),
+                            ),
                         ).withStatus(UiMessage.Key(UiMessageKey.ConfirmXmlOverwrite)),
                     )
                 else ->
                     ReduceResult(
-                        state.copy(
-                            pendingAutounattendGeneration = null,
-                            pendingAutounattendRawWrite = null,
-                        ).withStatus(UiMessage.Key(UiMessageKey.WritingUnattendXml)),
+                        state.withStatus(UiMessage.Key(UiMessageKey.WritingUnattendXml)),
                         effects = listOf(
                             UiEffect.WriteAutounattendRaw(
                                 xmlName = intent.xmlName,
@@ -1292,95 +1185,6 @@ internal object VentoyReducer {
                     )
             }
         }
-
-        is UiIntent.ConfirmDiskLayout -> {
-            val pending = state.pendingAutounattendGeneration
-            when {
-                !intent.acknowledged ->
-                    ReduceResult(
-                        state.withStatus(UiMessage.Raw(
-                                "The target-PC disk warning must be acknowledged explicitly",
-                            )),
-                    )
-                pending == null ->
-                    ReduceResult(state.copy(diskLayoutConfirmation = null))
-                pending.identity != state.device?.identity ||
-                    pending.attachGeneration != state.device?.attachGeneration ->
-                    ReduceResult(
-                        state.copy(
-                            diskLayoutConfirmation = null,
-                            pendingAutounattendGeneration = null,
-                        ).withStatus(UiMessage.Raw(
-                                "USB attachment changed; re-open the unattend generator",
-                            )),
-                    )
-                !state.actionsEnabled ->
-                    ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
-                else -> {
-                    val layout = pending.params.diskLayout
-                    val layoutProblems =
-                        if (layout != null && layout.writeLayout && pending.params.intents.diskLayout == XmlFieldIntent.Set) {
-                            targetLayoutProblems(layout)
-                        } else {
-                            emptyList()
-                        }
-                    val plan =
-                        autounattendPlanSha256(
-                            pending.xmlName,
-                            pending.params,
-                            pending.imagePaths,
-                        )
-                    val snapshotMatches =
-                        state.diskLayoutConfirmation?.planSha256 == plan &&
-                            (pending.expectedPlanSha256 == null ||
-                                pending.expectedPlanSha256 == plan)
-                    if (layoutProblems.isNotEmpty()) {
-                        ReduceResult(
-                            state.copy(
-                                diskLayoutConfirmation = null,
-                                pendingAutounattendGeneration = null,
-                            ).withStatus(layoutProblemMessage(layoutProblems)),
-                        )
-                    } else if (!snapshotMatches) {
-                        ReduceResult(
-                            state.copy(
-                                diskLayoutConfirmation = null,
-                                pendingAutounattendGeneration = null,
-                            ).withStatus(UiMessage.Raw(
-                                    "Generation plan changed; review and confirm it again",
-                                )),
-                        )
-                    } else {
-                        ReduceResult(
-                            state.copy(
-                                diskLayoutConfirmation = null,
-                                pendingAutounattendGeneration = null,
-                            ).withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXmlLayout)),
-                            effects = listOf(
-                                UiEffect.GenerateAutounattend(
-                                    xmlName = pending.xmlName,
-                                    autounattendParams = pending.params,
-                                    imagePaths = pending.imagePaths,
-                                    overwriteXml = pending.overwriteXml,
-                                    allowDestructiveTemplate = pending.allowDestructiveTemplate,
-                                    expectedTemplateSha256 = pending.expectedTemplateSha256,
-                                    expectedPlanSha256 = pending.expectedPlanSha256,
-                                    renameFromXmlName = pending.renameFromXmlName,
-                                ),
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-
-        UiIntent.DismissDiskLayout ->
-            ReduceResult(
-                state.copy(
-                    diskLayoutConfirmation = null,
-                    pendingAutounattendGeneration = null,
-                ),
-            )
 
         UiIntent.LoadVentoyGlobalSettings -> VentoyTransitions.loadVentoyGlobalSettings(state)
         is UiIntent.SelectVentoySettingsUsbFile ->
@@ -1746,6 +1550,148 @@ internal object VentoyReducer {
      * Bare names resolve under /ventoy; a full path is itself. Display-only path join —
      * rewrite gate uses [sameXmlTarget] / [XmlPath.resolve].
      */
+    /**
+     * Confirm the target-PC layout acknowledgement. Validation runs against the state with
+     * the decision cleared, so the dialog never suppresses its own confirm.
+     */
+    internal fun confirmDiskLayout(
+        state: AppUiState,
+        decision: PendingDecision.DiskLayout,
+    ): ReduceResult {
+        val base = state.withoutDecision()
+        val pending = decision.generation
+        return when {
+            pending.identity != base.device?.identity ||
+                pending.attachGeneration != base.device?.attachGeneration ->
+                ReduceResult(
+                    base.withStatus(UiMessage.Raw(
+                            "USB attachment changed; re-open the unattend generator",
+                        )),
+                )
+            !base.actionsEnabled ->
+                ReduceResult(base.withStatus(UiReducer.presenceMessage(base.presence)))
+            else -> {
+                val layout = pending.params.diskLayout
+                val layoutProblems =
+                    if (layout != null && layout.writeLayout &&
+                        pending.params.intents.diskLayout == XmlFieldIntent.Set
+                    ) {
+                        targetLayoutProblems(layout)
+                    } else {
+                        emptyList()
+                    }
+                val plan = autounattendPlanSha256(
+                    pending.xmlName,
+                    pending.params,
+                    pending.imagePaths,
+                )
+                val snapshotMatches =
+                    decision.confirmation.planSha256 == plan &&
+                        (pending.expectedPlanSha256 == null ||
+                            pending.expectedPlanSha256 == plan)
+                when {
+                    layoutProblems.isNotEmpty() ->
+                        ReduceResult(base.withStatus(layoutProblemMessage(layoutProblems)))
+                    !snapshotMatches ->
+                        ReduceResult(base.withStatus(UiMessage.Raw(
+                                "Generation plan changed; review and confirm it again",
+                            )))
+                    else -> ReduceResult(
+                        base.withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXmlLayout)),
+                        effects = listOf(
+                            UiEffect.GenerateAutounattend(
+                                xmlName = pending.xmlName,
+                                autounattendParams = pending.params,
+                                imagePaths = pending.imagePaths,
+                                overwriteXml = pending.overwriteXml,
+                                allowDestructiveTemplate = pending.allowDestructiveTemplate,
+                                expectedTemplateSha256 = pending.expectedTemplateSha256,
+                                expectedPlanSha256 = pending.expectedPlanSha256,
+                                renameFromXmlName = pending.renameFromXmlName,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Confirm removing the selected image bindings from ventoy.json. */
+    internal fun confirmWindowsUnlink(
+        state: AppUiState,
+        paths: List<String>,
+    ): ReduceResult {
+        val base = state.withoutDecision()
+        return when {
+            paths.isEmpty() -> ReduceResult(base)
+            !base.actionsEnabled ->
+                ReduceResult(base.withStatus(UiReducer.presenceMessage(base.presence)))
+            base.device == null ->
+                ReduceResult(base.withStatus(UiMessage.Key(UiMessageKey.NoDeviceForLink)))
+            else -> ReduceResult(
+                base.copy(
+                    windowsPendingRemoval = base.windowsPendingRemoval + paths.toSet(),
+                ).withStatus(UiMessage.Raw(
+                        "Removing ${paths.size} binding(s); files stay on the stick",
+                    )),
+                effects = listOf(UiEffect.UnlinkXml(imagePaths = paths)),
+            )
+        }
+    }
+
+    /**
+     * Confirm the inspected overwrite decision. Validation runs against the state with the
+     * decision already cleared, so the dialog itself never blocks its own confirm.
+     */
+    internal fun confirmIsoOverwrite(
+        state: AppUiState,
+        proposal: IsoImportProposal,
+    ): ReduceResult {
+        val base = state.withoutDecision()
+        val device = base.device
+        val pick = base.filesPickMode
+        val proposalSession = proposal.pickSessionId
+        val pickMoved =
+            when {
+                proposalSession == null -> pick != null
+                pick == null -> true
+                pick.sessionId != proposalSession -> true
+                pick.purpose != FilesPickPurpose.WindowsImage -> true
+                !pick.matches(base) -> true
+                else ->
+                    safePickPath(proposal.directory) !=
+                        safePickPath(base.filesScreen.currentPath)
+            }
+        return when {
+            device == null ->
+                ReduceResult(base)
+            pickMoved ->
+                ReduceResult(
+                    base.withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
+                )
+            !base.actionsEnabled ->
+                ReduceResult(base.withStatus(UiReducer.presenceMessage(base.presence)))
+            proposal.identity != device.identity ||
+                proposal.attachGeneration != device.attachGeneration ||
+                proposal.requestGeneration != base.isoImportGeneration ->
+                ReduceResult(
+                    base.withStatus(UiMessage.Key(UiMessageKey.AttachmentChangedReselectIso)),
+                )
+            else -> ReduceResult(
+                base.withStatus(UiMessage.Raw(
+                        "Importing ${proposal.targetName} into ${proposal.directory}",
+                    )),
+                effects = listOf(
+                    UiEffect.ImportIso(
+                        isoImport = proposal,
+                        overwrite = proposal.exists,
+                        requestGeneration = proposal.requestGeneration,
+                    ),
+                ),
+            )
+        }
+    }
+
     internal fun importTarget(directory: String, name: String): String =
         if (directory == "/") "/$name" else "$directory/$name"
 

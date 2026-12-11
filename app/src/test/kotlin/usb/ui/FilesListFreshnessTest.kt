@@ -536,11 +536,13 @@ class FilesListFreshnessTest {
                 vtoyEfiWritePartitionId = efi.id,
                 vtoyEfiWriteStartLba = efi.startLba,
                 vtoyEfiWriteSectorCount = efi.sectorCount,
-                pendingConfirmation =
-                    DestructiveConfirmation(
-                        action = DestructiveAction.FORMAT_PARTITION,
-                        identity = labelOnly,
-                        partitionId = data.id,
+                pendingDecision =
+                    PendingDecision.Destructive(
+                        DestructiveConfirmation(
+                            action = DestructiveAction.FORMAT_PARTITION,
+                            identity = labelOnly,
+                            partitionId = data.id,
+                        ),
                     ),
                 filesScreen = FilesUiState(
                     currentPath = "/ISO",
@@ -561,7 +563,7 @@ class FilesListFreshnessTest {
         // Path still retained via sameStick+gen; privileged EFI/confirmation must drop.
         assertEquals("/ISO", busy.state.filesScreen.currentPath)
         assertNull(busy.state.vtoyEfiWritePartitionId)
-        assertNull(busy.state.pendingConfirmation)
+        assertNull(busy.state.confirmation())
     }
 
     @Test
@@ -591,11 +593,13 @@ class FilesListFreshnessTest {
                 vtoyEfiWritePartitionId = efi.id,
                 vtoyEfiWriteStartLba = efi.startLba,
                 vtoyEfiWriteSectorCount = efi.sectorCount,
-                pendingConfirmation =
-                    DestructiveConfirmation(
-                        action = DestructiveAction.FORMAT_PARTITION,
-                        identity = noSerial,
-                        partitionId = data.id,
+                pendingDecision =
+                    PendingDecision.Destructive(
+                        DestructiveConfirmation(
+                            action = DestructiveAction.FORMAT_PARTITION,
+                            identity = noSerial,
+                            partitionId = data.id,
+                        ),
                     ),
                 filesScreen = FilesUiState(
                     currentPath = "/",
@@ -611,7 +615,7 @@ class FilesListFreshnessTest {
                 ),
             )
         assertNull(readyAgain.state.vtoyEfiWritePartitionId)
-        assertNull(readyAgain.state.pendingConfirmation)
+        assertNull(readyAgain.state.confirmation())
     }
 
     @Test

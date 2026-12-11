@@ -836,15 +836,15 @@ class MainViewModel(
                 .getOrDefault(false)
         }
         when (intent) {
-            is UiIntent.ClearStagedRawImage -> if (intent.deleteFile && !state.isRunning && state.operation?.state != OperationState.Queued && state.pendingConfirmation == null) deleteOwnedOrReport(state.stagedRawImagePath)
-            is UiIntent.SetStagedRawImage -> if (!state.isRunning && state.operation?.state != OperationState.Queued && state.pendingConfirmation == null) {
+            is UiIntent.ClearStagedRawImage -> if (intent.deleteFile && !state.isRunning && state.operation?.state != OperationState.Queued && state.pendingDecision == null) deleteOwnedOrReport(state.stagedRawImagePath)
+            is UiIntent.SetStagedRawImage -> if (!state.isRunning && state.operation?.state != OperationState.Queued && state.pendingDecision == null) {
                 val previous = state.stagedRawImagePath
                 if (previous != null && previous != intent.path) deleteOwnedOrReport(previous)
             }
             is UiIntent.SetImage -> if (intent.uri != null &&
                 !state.isRunning &&
                 state.operation?.state != OperationState.Queued &&
-                state.pendingConfirmation == null
+                state.pendingDecision == null
             ) {
                 // Same lock as the reducer: whenever a new pick replaces the source it also
                 // clears the staged copy, so the file must not be orphaned on a detached stick.
@@ -875,7 +875,7 @@ class MainViewModel(
         if (intent is UiIntent.OperationBegan) {
             operationGenerations[intent.progress.token] = attachGeneration
         }
-        if (intent is UiIntent.CancelWindowsIsoImport) {
+        if (intent is UiIntent.CancelIsoImportInspection) {
             // Best-effort cancel the SAF read and disown its ticket; the reducer already
             // released the SAF guard, so a stuck provider cannot block the next import.
             inspectionOwner.cancel(cancelUsb = false)
@@ -2176,7 +2176,7 @@ class MainViewModel(
                     stagedPublished.set(
                         state.operation?.token == stageToken &&
                             !state.isRunning &&
-                            state.pendingConfirmation == null &&
+                            state.pendingDecision == null &&
                             state.stagedRawImagePath == stagedPath
                     )
                     if (stagedPublished.get()) pendingRawStagingPath = null

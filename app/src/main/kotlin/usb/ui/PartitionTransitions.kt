@@ -68,13 +68,13 @@ internal object PartitionTransitions {
             labelProblem != null -> ReduceResult(state.withStatus(labelProblem))
             else -> {
                 val base = DestructiveConfirmation.request(device, DestructiveAction.CREATE_PARTITION)
-                ReduceResult(state.copy(pendingConfirmation = base.copy(
+                ReduceResult(state.withDecision(PendingDecision.Destructive(base.copy(
                     createStartLba = intent.startLba,
                     createSectorCount = intent.sectorCount,
                     createName = requestedName,
                     createFormatId = formatId,
                     volumeLabel = VolumeLabel.normalize(intent.volumeLabel),
-                )))
+                ))))
             }
         }
     }
@@ -123,7 +123,7 @@ internal object PartitionTransitions {
                 target = target,
             )
             ReduceResult(
-                state.copy(pendingConfirmation = base.copy(partitionName = normalized)),
+                state.withDecision(PendingDecision.Destructive(base.copy(partitionName = normalized))),
             )
         }
     }
@@ -174,7 +174,7 @@ internal object PartitionTransitions {
                 target = target,
             )
             ReduceResult(
-                state.copy(pendingConfirmation = base.copy(volumeLabel = normalized)),
+                state.withDecision(PendingDecision.Destructive(base.copy(volumeLabel = normalized))),
             )
         }
     }
@@ -227,8 +227,9 @@ internal object PartitionTransitions {
                 DestructiveAction.INITIALIZE_PARTITION_TABLE,
             )
             ReduceResult(
-                state.copy(
-                    pendingConfirmation = base.copy(
+                state.withDecision(
+                    PendingDecision.Destructive(
+                        base.copy(
                         initialScheme = currentScheme ?: PartitionScheme.Mbr,
                         initialTableRecognized = state.partitionTableRecognized,
                         initialTableRecognition = state.partitionTableRecognition,
@@ -244,6 +245,7 @@ internal object PartitionTransitions {
                         initialPartitionNames = snapshotNames,
                     ),
                 ),
+            ),
             )
         }
     }
@@ -291,10 +293,12 @@ internal object PartitionTransitions {
         }
         val base = DestructiveConfirmation.request(device, action, target.name, target = target)
         return ReduceResult(
-            state.copy(
-                pendingConfirmation = base.copy(
-                    partitionRole = role,
-                    partitionBootable = bootable,
+            state.withDecision(
+                PendingDecision.Destructive(
+                    base.copy(
+                        partitionRole = role,
+                        partitionBootable = bootable,
+                    ),
                 ),
             ),
         )

@@ -61,6 +61,7 @@ set -- \
   "$ROOT/app/src/main/kotlin/usb/ventoy/FolderPaths.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/RestoreInspectionModels.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/UiModels.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ui/PendingDecision.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/OperationModels.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/FilesPickModels.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/PartitionUiModels.kt" \

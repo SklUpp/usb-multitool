@@ -67,7 +67,7 @@ class FormatPickerTest {
                 state,
                 UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION),
             )
-        val pending = result.state.pendingConfirmation
+        val pending = result.state.confirmation()
         assertNotNull(pending)
         assertEquals(FilesystemId.EXFAT, pending!!.formatId)
         assertEquals(DestructiveAction.FORMAT_PARTITION, pending.action)
@@ -83,7 +83,7 @@ class FormatPickerTest {
             )
         assertEquals(
             FilesystemId.EXT,
-            result.state.pendingConfirmation!!.formatId,
+            result.state.confirmation()!!.formatId,
         )
     }
 
@@ -91,7 +91,7 @@ class FormatPickerTest {
     fun wipeConfirmationOmitsFilesystemLabel() {
         val result =
             UiReducer.reduce(ready(FilesystemId.EXT), UiIntent.RequestDestructive(DestructiveAction.WIPE))
-        assertNull(result.state.pendingConfirmation!!.formatId)
+        assertNull(result.state.confirmation()!!.formatId)
     }
 
     @Test
@@ -101,8 +101,8 @@ class FormatPickerTest {
                 ready(FilesystemId.EXFAT),
                 UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION),
             ).state
-        val confirmed = UiReducer.reduce(pending, UiIntent.ConfirmDestructive)
-        assertNull(confirmed.state.pendingConfirmation)
+        val confirmed = UiReducer.reduce(pending, UiIntent.ConfirmDecision(pending.decisionGeneration))
+        assertNull(confirmed.state.confirmation())
         assertEquals(1, confirmed.effects.size)
         val effect = confirmed.effects[0] as UiEffect.SubmitDestructive
         assertEquals(DestructiveAction.FORMAT_PARTITION, effect.action)
@@ -116,12 +116,12 @@ class FormatPickerTest {
                 ready(FilesystemId.FAT),
                 UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION),
             ).state
-        assertNotNull(pending.pendingConfirmation)
+        assertNotNull(pending.confirmation())
         assertFalse(pending.actionsEnabled)
         val next =
             UiReducer.reduce(pending, UiIntent.SelectFormatFilesystem(FilesystemId.EXT))
         assertEquals(FilesystemId.FAT, next.state.selectedFormatId)
-        assertNotNull(next.state.pendingConfirmation)
+        assertNotNull(next.state.confirmation())
     }
 
     @Test
@@ -133,7 +133,7 @@ class FormatPickerTest {
             )
         assertEquals(
             FilesystemId.FAT,
-            result.state.pendingConfirmation!!.formatId,
+            result.state.confirmation()!!.formatId,
         )
     }
 
@@ -144,8 +144,8 @@ class FormatPickerTest {
                 ready(FilesystemId.EXT),
                 UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION),
             ).state
-        assertEquals(FilesystemId.EXT, pending.pendingConfirmation!!.formatId)
-        val confirmed = UiReducer.reduce(pending, UiIntent.ConfirmDestructive)
+        assertEquals(FilesystemId.EXT, pending.confirmation()!!.formatId)
+        val confirmed = UiReducer.reduce(pending, UiIntent.ConfirmDecision(pending.decisionGeneration))
         assertEquals(FilesystemId.EXT, (confirmed.effects.single() as UiEffect.SubmitDestructive).confirmation.formatId)
         assertEquals(DestructiveAction.FORMAT_PARTITION, (confirmed.effects.single() as UiEffect.SubmitDestructive).action)
     }
@@ -154,8 +154,8 @@ class FormatPickerTest {
     fun wipeEffectHasNullFormatId() {
         val pending =
             UiReducer.reduce(ready(FilesystemId.EXT), UiIntent.RequestDestructive(DestructiveAction.WIPE)).state
-        assertNull(pending.pendingConfirmation!!.formatId)
-        val confirmed = UiReducer.reduce(pending, UiIntent.ConfirmDestructive)
+        assertNull(pending.confirmation()!!.formatId)
+        val confirmed = UiReducer.reduce(pending, UiIntent.ConfirmDecision(pending.decisionGeneration))
         assertNull((confirmed.effects.single() as UiEffect.SubmitDestructive).confirmation.formatId)
     }
 
@@ -174,7 +174,7 @@ class FormatPickerTest {
                 formatId = FilesystemId.EXT,
                 volumeLabel = " MEDIA ",
             ),
-        ).state.pendingConfirmation
+        ).state.confirmation()
         assertNotNull(pending)
         assertEquals("Data", pending!!.createName)
         assertEquals(FilesystemId.EXT, pending.createFormatId)
@@ -183,8 +183,8 @@ class FormatPickerTest {
         assertNull(pending.formatId)
 
         val confirmed = UiReducer.reduce(
-            base.copy(pendingConfirmation = pending),
-            UiIntent.ConfirmDestructive,
+            base.copy(pendingDecision = PendingDecision.Destructive(pending)),
+            UiIntent.ConfirmDecision(base.decisionGeneration),
         )
         assertEquals(DestructiveAction.CREATE_PARTITION, (confirmed.effects.single() as UiEffect.SubmitDestructive).action)
         assertEquals("Data", (confirmed.effects.single() as UiEffect.SubmitDestructive).confirmation.createName)
@@ -201,7 +201,7 @@ class FormatPickerTest {
             base,
             UiIntent.RequestCreatePartition(2048uL, 2048uL, name = "Data"),
         )
-        assertNull(named.state.pendingConfirmation)
+        assertNull(named.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.PartitionNameUnsupported), named.state.statusMessage)
 
         val longLabel = base.copy(partitionScheme = usb.partition.TableScheme.GPT)
@@ -214,14 +214,14 @@ class FormatPickerTest {
                 volumeLabel = "x".repeat(16),
             ),
         )
-        assertNull(bad.state.pendingConfirmation)
+        assertNull(bad.state.confirmation())
         assertEquals(UiMessage.Key(UiMessageKey.InvalidVolumeLabel), bad.state.statusMessage)
 
         val labelWithoutFormat = UiReducer.reduce(
             longLabel,
             UiIntent.RequestCreatePartition(2048uL, 2048uL, volumeLabel = "MEDIA"),
         )
-        assertNull(labelWithoutFormat.state.pendingConfirmation)
+        assertNull(labelWithoutFormat.state.confirmation())
         assertEquals(
             UiMessage.Key(UiMessageKey.InvalidVolumeLabel),
             labelWithoutFormat.state.statusMessage,

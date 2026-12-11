@@ -213,8 +213,6 @@ internal object OperationReducer {
             autounattendCandidates = null,
             autounattendRequestGeneration = state.autounattendRequestGeneration + 1,
             autounattendLoadInFlight = false,
-            diskLayoutConfirmation = null,
-            pendingAutounattendGeneration = null,
             ventoyGlobalSettings = null,
             // Drop stale geometry pins so the next Default/UsbFile load rebinds to live
             // part1. Keep source type and staged/unknown pending rows intact.
@@ -237,11 +235,12 @@ internal object OperationReducer {
             ventoyIsoSha256 = emptyMap(),
             ventoyIsoHashingPath = null,
 
-            pendingIsoImport = null,
             deferredIsoImport = null,
             isoImportError = null,
             isoImportGeneration = state.isoImportGeneration + 1,
-        )
+        ).withoutDecisionIf {
+            it is PendingDecision.DiskLayout || it is PendingDecision.IsoOverwrite
+        }
 
     internal fun filesInvalidate(state: AppUiState): AppUiState =
         state.copy(

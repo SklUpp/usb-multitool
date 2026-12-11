@@ -90,7 +90,7 @@ class PhoneImportUiTest {
             UiIntent.RequestImportWindowsIso(URI, WindowsImportKind.XmlTemplate, "/ventoy"),
         )
 
-        assertNull(result.state.pendingIsoImport)
+        assertNull(result.state.isoProposal())
         val effect = result.effects.single() as UiEffect.InspectIsoImport
         assertEquals(URI, effect.uri)
         assertEquals(WindowsImportKind.XmlTemplate, effect.importKind)
@@ -181,7 +181,7 @@ class PhoneImportUiTest {
             )
 
         assertTrue(result.effects.isEmpty())
-        val proposal = requireNotNull(result.state.pendingIsoImport)
+        val proposal = requireNotNull(result.state.isoProposal())
         assertEquals("/ISO/win11.iso", "${proposal.directory}/${proposal.targetName}")
         assertEquals(device.identity, proposal.identity)
     }
@@ -217,7 +217,7 @@ class PhoneImportUiTest {
                 ),
             )
 
-        assertNull(result.state.pendingIsoImport)
+        assertNull(result.state.isoProposal())
         val effect = result.effects.single() as UiEffect.ImportIso
         assertEquals(false, effect.overwrite)
         assertEquals("/ISO", effect.isoImport.directory)
@@ -237,7 +237,7 @@ class PhoneImportUiTest {
                 ),
             )
 
-        assertNull(stale.state.pendingIsoImport)
+        assertNull(stale.state.isoProposal())
         assertTrue(stale.effects.isEmpty())
     }
 
@@ -258,7 +258,7 @@ class PhoneImportUiTest {
             ),
         )
 
-        assertNull(result.state.pendingIsoImport)
+        assertNull(result.state.isoProposal())
         // RequestImport parks an in-flight SAF read; the refusal must disown it so
         // a stuck provider cannot block a new import. USB-guard release still waits
         // for the host Finished after the disk close.
@@ -295,7 +295,7 @@ class PhoneImportUiTest {
     }
 
     @Test
-    fun unconfirmedOverwriteNeverImports() {
+    fun dismissedOverwriteNeverImports() {
         val (picked, token) = imagePick()
         val requested = requestImage(picked, token)
         val pending =
@@ -307,10 +307,10 @@ class PhoneImportUiTest {
                     pickSessionId = token,
                 ),
             )
-        val result = UiReducer.reduce(pending.state, UiIntent.ConfirmWindowsIsoImport(false))
+        val result = UiReducer.reduce(pending.state, UiIntent.DismissDecision)
 
         assertTrue(result.effects.isEmpty())
-        assertNull(result.state.pendingIsoImport)
+        assertNull(result.state.isoProposal())
     }
 
     @Test
@@ -326,9 +326,9 @@ class PhoneImportUiTest {
                     pickSessionId = token,
                 ),
             )
-        val result = UiReducer.reduce(pending.state, UiIntent.ConfirmWindowsIsoImport(true))
+        val result = UiReducer.reduce(pending.state, UiIntent.ConfirmDecision(pending.state.decisionGeneration))
 
-        assertNull(result.state.pendingIsoImport)
+        assertNull(result.state.isoProposal())
         val effect = result.effects.single() as UiEffect.ImportIso
         assertEquals(true, effect.overwrite)
         assertEquals("win11.iso", effect.isoImport.targetName)
@@ -349,10 +349,10 @@ class PhoneImportUiTest {
             )
         val other = DeviceIdentity(label = "Other Stick", capacityBytes = 4_000_000_000uL)
         val swapped = pending.state.copy(device = other)
-        val result = UiReducer.reduce(swapped, UiIntent.ConfirmWindowsIsoImport(true))
+        val result = UiReducer.reduce(swapped, UiIntent.ConfirmDecision(pending.state.decisionGeneration))
 
         assertTrue(result.effects.isEmpty())
-        assertNull(result.state.pendingIsoImport)
+        assertNull(result.state.isoProposal())
     }
 
     @Test
@@ -371,7 +371,7 @@ class PhoneImportUiTest {
             ),
         )
 
-        val proposal = requireNotNull(result.state.pendingIsoImport)
+        val proposal = requireNotNull(result.state.isoProposal())
         assertEquals(WindowsImportKind.XmlTemplate, proposal.kind)
         assertEquals(listOf("/unattend/settings/component/DiskConfiguration"), proposal.templateMarkers)
     }
@@ -451,7 +451,7 @@ class PhoneImportUiTest {
         )
 
         assertEquals(UnreadableProblem.MalformedXml, result.state.isoImportError)
-        assertNull(result.state.pendingIsoImport)
+        assertNull(result.state.isoProposal())
         assertTrue(result.effects.isEmpty())
     }
 

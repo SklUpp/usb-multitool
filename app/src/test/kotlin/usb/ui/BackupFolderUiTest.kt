@@ -193,8 +193,8 @@ class BackupFolderUiTest {
             withoutFolder,
             UiIntent.RequestDestructive(DestructiveAction.WIPE),
         )
-        assertNotNull(wipe.state.pendingConfirmation)
-        assertEquals(DestructiveAction.WIPE, wipe.state.pendingConfirmation!!.action)
+        assertNotNull(wipe.state.confirmation())
+        assertEquals(DestructiveAction.WIPE, wipe.state.confirmation()!!.action)
 
         val restoreTarget = withoutFolder.copy(
             rescueImageUri = "content://archive/rescue.img",
@@ -204,10 +204,10 @@ class BackupFolderUiTest {
             restoreTarget,
             UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE),
         )
-        assertNotNull(restore.state.pendingConfirmation)
+        assertNotNull(restore.state.confirmation())
         assertEquals(
             DestructiveAction.RESCUE_RESTORE,
-            restore.state.pendingConfirmation!!.action,
+            restore.state.confirmation()!!.action,
         )
     }
 }

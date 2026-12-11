@@ -83,13 +83,13 @@ internal object DiagnosticsReducer {
                     ReduceResult(
                         state.copy(
                             exfatCheckOutcome = null,
-                            pendingConfirmation = DestructiveConfirmation.request(
+                        ).withDecision(PendingDecision.Destructive(DestructiveConfirmation.request(
                                 device = device,
                                 action = DestructiveAction.EXFAT_REPAIR,
                                 targetPartitionName = target.name,
                                 target = target,
                             ),
-                        ).withStatus(null),
+                        )).withStatus(null),
                     )
                 }
             }
@@ -103,10 +103,10 @@ internal object DiagnosticsReducer {
                 ReduceResult(
                     state.copy(
                         f3Result = null,
-                        pendingConfirmation = DestructiveConfirmation.request(
+                    ).withDecision(PendingDecision.Destructive(DestructiveConfirmation.request(
                             device = device,
                             action = DestructiveAction.F3_CAPACITY_PROBE,
-                        ),
+                        )),
                     ).withStatus(null),
                 )
             }
@@ -147,15 +147,13 @@ internal object DiagnosticsReducer {
                 rescueImageInspection = null,
                 rescueMapUri = null,
                 rescueMapInspection = null,
-                pendingConfirmation = null,
-            ),
+            ).withoutDecision(),
         )
         UiIntent.ResetGptSelection -> ReduceResult(
             state.copy(
                 backupUri = null,
                 backupInspection = null,
-                pendingConfirmation = null,
-            ),
+            ).withoutDecision(),
         )
         is UiIntent.SetRescueImage ->
             RescueBackupTransitions.setRescueImage(state, intent)

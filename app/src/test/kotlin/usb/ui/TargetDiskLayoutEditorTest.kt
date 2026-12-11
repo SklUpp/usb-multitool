@@ -210,8 +210,8 @@ class TargetDiskLayoutEditorTest {
                     ),
             )
         val result = UiReducer.reduce(ready(), UiIntent.RequestGenerateAutounattend(xmlName, params))
-        assertNull(result.state.diskLayoutConfirmation)
-        assertNull(result.state.pendingAutounattendGeneration)
+        assertNull(result.state.diskLayoutDecision())
+        assertNull(result.state.generationPayload())
         assertTrue(result.effects.isEmpty())
         val status = result.state.statusMessage
         assertTrue(status is UiMessage.InvalidTargetLayout)
@@ -229,7 +229,7 @@ class TargetDiskLayoutEditorTest {
                 diskLayout = standardLayout().copy(declaredSizeMb = null),
             )
         val result = UiReducer.reduce(ready(), UiIntent.RequestGenerateAutounattend(xmlName, params))
-        assertNull(result.state.diskLayoutConfirmation)
+        assertNull(result.state.diskLayoutDecision())
         assertTrue(result.effects.isEmpty())
         val status = result.state.statusMessage
         assertTrue(status is UiMessage.InvalidTargetLayout)
@@ -249,8 +249,8 @@ class TargetDiskLayoutEditorTest {
         val requested =
             UiReducer.reduce(ready(), UiIntent.RequestGenerateAutounattend(xmlName, params))
         assertTrue(requested.effects.isEmpty())
-        val confirmation = requireNotNull(requested.state.diskLayoutConfirmation)
-        assertNotNull(requested.state.pendingAutounattendGeneration)
+        val confirmation = requireNotNull(requested.state.diskLayoutDecision())
+        assertNotNull(requested.state.generationPayload())
         assertEquals(0L, requireNotNull(confirmation.diskId))
         assertEquals(64_000L, requireNotNull(confirmation.declaredSizeMb))
         assertEquals(50_628L, requireNotNull(confirmation.totalMb))
@@ -264,19 +264,23 @@ class TargetDiskLayoutEditorTest {
             confirmation.planSha256,
         )
 
-        val unacknowledged =
-            UiReducer.reduce(requested.state, UiIntent.ConfirmDiskLayout(acknowledged = false))
-        assertTrue(unacknowledged.effects.isEmpty())
-        assertNotNull(unacknowledged.state.diskLayoutConfirmation)
+        // A confirm that does not echo the rendered decision generation is inert.
+        val staleConfirm =
+            UiReducer.reduce(
+                requested.state,
+                UiIntent.ConfirmDecision(requested.state.decisionGeneration - 1L),
+            )
+        assertTrue(staleConfirm.effects.isEmpty())
+        assertNotNull(staleConfirm.state.confirmation())
 
         val confirmed =
-            UiReducer.reduce(requested.state, UiIntent.ConfirmDiskLayout(acknowledged = true))
+            UiReducer.reduce(requested.state, UiIntent.ConfirmDecision(requested.state.decisionGeneration))
         val effect = confirmed.effects.single() as UiEffect.GenerateAutounattend
         assertEquals(xmlName, effect.xmlName)
         assertEquals(params, effect.autounattendParams)
         assertEquals(confirmation.planSha256, effect.expectedPlanSha256)
-        assertNull(confirmed.state.diskLayoutConfirmation)
-        assertNull(confirmed.state.pendingAutounattendGeneration)
+        assertNull(confirmed.state.diskLayoutDecision())
+        assertNull(confirmed.state.generationPayload())
     }
 
     @Test
@@ -309,19 +313,22 @@ class TargetDiskLayoutEditorTest {
             )
         val withConfirmation =
             state.copy(
-                pendingAutounattendGeneration = pending,
-                diskLayoutConfirmation =
-                    DiskLayoutConfirmation(
-                        diskId = 0,
-                        partitionCount = 2,
-                        writeLayout = true,
-                        planSha256 = plan,
+                pendingDecision =
+                    PendingDecision.DiskLayout(
+                        confirmation =
+                            DiskLayoutConfirmation(
+                                diskId = 0,
+                                partitionCount = 2,
+                                writeLayout = true,
+                                planSha256 = plan,
+                            ),
+                        generation = pending,
                     ),
             )
-        val result = UiReducer.reduce(withConfirmation, UiIntent.ConfirmDiskLayout(acknowledged = true))
+        val result = UiReducer.reduce(withConfirmation, UiIntent.ConfirmDecision(requested.state.decisionGeneration))
         assertTrue(result.effects.isEmpty())
-        assertNull(result.state.diskLayoutConfirmation)
-        assertNull(result.state.pendingAutounattendGeneration)
+        assertNull(result.state.diskLayoutDecision())
+        assertNull(result.state.generationPayload())
         val status = result.state.statusMessage
         assertTrue(status is UiMessage.InvalidTargetLayout)
         assertTrue(
@@ -335,16 +342,18 @@ class TargetDiskLayoutEditorTest {
         val params = AutounattendParams(languageTag = "en-US", diskLayout = standardLayout())
         val requested =
             UiReducer.reduce(ready(), UiIntent.RequestGenerateAutounattend(xmlName, params))
-        val confirmation = requireNotNull(requested.state.diskLayoutConfirmation)
+        val confirmation = requireNotNull(requested.state.diskLayoutDecision())
         assertFalse(confirmation.wipe)
         val tampered =
             requested.state.copy(
-                diskLayoutConfirmation = confirmation.copy(planSha256 = "not-the-plan"),
+                pendingDecision =
+                    (requested.state.pendingDecision as PendingDecision.DiskLayout)
+                        .copy(confirmation = confirmation.copy(planSha256 = "not-the-plan")),
             )
-        val result = UiReducer.reduce(tampered, UiIntent.ConfirmDiskLayout(acknowledged = true))
+        val result = UiReducer.reduce(tampered, UiIntent.ConfirmDecision(requested.state.decisionGeneration))
         assertTrue(result.effects.isEmpty())
-        assertNull(result.state.diskLayoutConfirmation)
-        assertNull(result.state.pendingAutounattendGeneration)
+        assertNull(result.state.diskLayoutDecision())
+        assertNull(result.state.generationPayload())
         val status = result.state.statusMessage
         assertTrue(status is UiMessage.Raw)
         assertTrue((status as UiMessage.Raw).text.contains("plan changed"))

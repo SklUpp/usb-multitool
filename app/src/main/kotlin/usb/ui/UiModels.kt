@@ -474,7 +474,7 @@ data class DestructiveConfirmation(
     val rescueMapInspection: RescueMapInspection? = null,
     /**
      * Target XML path/name for VENTOY_UNATTEND_XML_WRITE (overwrite of existing unattend).
-     * Generation params live in [AppUiState.pendingAutounattendGeneration].
+     * Generation params live in the decision payload.
      */
     val xmlTargetName: String? = null,
     val partitionRole: PartitionRole? = null,
@@ -955,9 +955,13 @@ data class AppUiState(
     /** Monotonic fence for every batch; stale step answers are ignored after invalidation. */
     val filesystemUsageBatchGeneration: Long = 0L,
     val operation: OperationProgress? = null,
-    val pendingConfirmation: DestructiveConfirmation? = null,
-    /** Exact EFI override target awaiting explicit UI confirmation. */
-    val pendingEfiWriteBinding: PartitionBinding? = null,
+    /**
+     * The single modal decision that owns the screen. Rendered only by the shell-level
+     * decision host, independent of the active tab; payloads live inside the variant.
+     */
+    val pendingDecision: PendingDecision? = null,
+    /** Monotonic id of the current decision; a confirm echoes it and a stale one is inert. */
+    val decisionGeneration: Long = 0L,
     /**
      * True while an accepted eject runs on IO; blocks files/disk intents and the
      * overflow eject entry. Cleared only by [UiIntent.EjectResulted].
@@ -1010,8 +1014,6 @@ data class AppUiState(
      * localized sentence and keeps this as the diagnostic detail.
      */
     val windowsIsoCandidatesError: String? = null,
-    /** Inspected SAF ISO waiting only for an explicit overwrite decision. */
-    val pendingIsoImport: IsoImportProposal? = null,
     /**
      * Inspected import with no overwrite decision needed (target does not exist) that arrived
      * while the UI was not actionable (same-stick probe). Emitted as [UiEffect.ImportIso] by
@@ -1067,8 +1069,6 @@ data class AppUiState(
     val windowsTemplatePath: String? = null,
     /** Provenance of [windowsTemplatePath]; null when no template is selected. */
     val windowsTemplatePin: FilesPickSelection? = null,
-    /** Bindings selected for removal; confirmation only edits ventoy.json. */
-    val pendingWindowsUnlink: List<String>? = null,
     /** Images to drop from selection only after a successful unlink reload. */
     val windowsPendingRemoval: Set<String> = emptySet(),
     /** Reader result for the selected XML; Missing/Parsed/Unreadable. */
@@ -1083,14 +1083,6 @@ data class AppUiState(
      * [UiIntent.AutounattendLoaded] for the current generation. Composition skips a second mount.
      */
     val autounattendLoadInFlight: Boolean = false,
-    /** Separate target-PC disk-layout acknowledgement; no USB identity. */
-    val diskLayoutConfirmation: DiskLayoutConfirmation? = null,
-    val pendingAutounattendGeneration: PendingAutounattendGeneration? = null,
-    /**
-     * Raw full-text XML apply waiting for overwrite confirmation. Distinct from
-     * [pendingAutounattendGeneration]; Cancel clears this without writing.
-     */
-    val pendingAutounattendRawWrite: PendingAutounattendRawWrite? = null,
     /** Real `control` read result; null = not loaded. Missing/Empty/ReadError stay distinct. */
     val ventoyGlobalSettings: VentoyGlobalSettings? = null,
     /**
@@ -1361,19 +1353,16 @@ data class AppUiState(
             operation?.state == OperationState.Running ||
                 operation?.state == OperationState.Queued
 
-    /**
-     * Any open consent surface, not only [pendingConfirmation]. The others live inside a
-     * tab and would otherwise unmount on tab switch while their payload stayed live.
-     */
-    val hasPendingConsent: Boolean
-        get() = pendingConfirmation != null ||
-            pendingEfiWriteBinding != null ||
-            pendingWindowsUnlink != null ||
-            pendingIsoImport != null ||
-            diskLayoutConfirmation != null
+    /** True while any modal decision owns the screen and must be answered first. */
+    val hasPendingDecision: Boolean
+        get() = pendingDecision != null
+
+    /** Ready and idle, ignoring the decision itself: used to validate its own confirm. */
+    val actionsReady: Boolean
+        get() = deviceReady && !deviceBusy
 
     val actionsEnabled: Boolean
-        get() = deviceReady && !deviceBusy && pendingConfirmation == null
+        get() = actionsReady && pendingDecision == null
 
     val isRunning: Boolean
         get() = operation?.state == OperationState.Running

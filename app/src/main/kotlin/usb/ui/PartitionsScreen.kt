@@ -1172,7 +1172,6 @@ fun PartitionsScreen(
         )
     }
 
-    EfiWriteConfirmationDialog(state = state, onIntent = onIntent)
     PartitionFormatSheet(
         state = state,
         selected = selected,
@@ -1278,49 +1277,6 @@ private fun BoxScope.PinnedPartitionOverlay(
             )
         }
     }
-}
-
-@Composable
-private fun EfiWriteConfirmationDialog(
-    state: AppUiState,
-    onIntent: (UiIntent) -> Unit,
-) {
-    val binding = state.pendingEfiWriteBinding ?: return
-    val target = state.partitions.firstOrNull { it.id == binding.partitionId }
-    val valid = target != null && binding.matches(state) && target.readOnly &&
-        state.actionsEnabled && state.tableValid && !state.partitionTableAmbiguous &&
-        !state.partitionTableDamaged
-    AppAlertDialog(
-        onDismissRequest = { onIntent(UiIntent.DismissEfiWriteConfirmation) },
-        tonalElevation = 6.dp,
-        title = { Text(stringResource(R.string.efi_confirm_title)) },
-        text = {
-            Text(
-                stringResource(
-                    R.string.efi_confirm_body,
-                    target?.name?.ifBlank { target.id } ?: binding.partitionId,
-                    binding.device.identity,
-                    binding.startLba?.toString() ?: "?",
-                    binding.sectorCount?.toString() ?: "?",
-                ),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (valid) {
-                        onIntent(UiIntent.ConfirmSetVtoyEfiWritable(binding))
-                    }
-                },
-                enabled = valid,
-            ) { Text(stringResource(R.string.action_confirm)) }
-        },
-        dismissButton = {
-            TextButton(onClick = { onIntent(UiIntent.DismissEfiWriteConfirmation) }) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

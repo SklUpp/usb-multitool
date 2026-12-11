@@ -53,7 +53,7 @@ class ShellTabSavedStateTest {
         assertTrue(second.state.partitions.isEmpty())
         assertNull(second.state.selectedPartitionId)
         assertTrue(second.state.filesScreen.files.isEmpty())
-        assertNull(second.state.pendingConfirmation)
+        assertNull(second.state.confirmation())
         assertNull(second.state.windowsTemplatePath)
         assertTrue(second.state.windowsSelectedImages.isEmpty())
     }

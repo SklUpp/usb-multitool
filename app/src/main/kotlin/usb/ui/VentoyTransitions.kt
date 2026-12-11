@@ -19,22 +19,27 @@ internal object VentoyTransitions {
         val valid = state.actionsEnabled && state.tableValid && !state.partitionTableAmbiguous &&
             !state.partitionTableDamaged && target?.startLba != null && target.sectorCount != null &&
             intent.target.matches(state)
-        return if (valid) ReduceResult(state.copy(pendingEfiWriteBinding = intent.target))
-        else ReduceResult(state.copy(pendingEfiWriteBinding = null))
+        return if (valid) ReduceResult(state.withDecision(PendingDecision.EfiWrite(intent.target)))
+        else ReduceResult(state.withoutDecisionIf { it is PendingDecision.EfiWrite })
     }
 
-    fun confirmSetVtoyEfiWritable(state: AppUiState, intent: UiIntent.ConfirmSetVtoyEfiWritable): ReduceResult {
-        val pending = state.pendingEfiWriteBinding
-        val target = state.partitions.firstOrNull { it.id == intent.target.partitionId && it.readOnly }
-        val valid = pending == intent.target && target?.startLba != null && target.sectorCount != null &&
-            intent.target.matches(state) && state.actionsEnabled && state.tableValid &&
-            !state.partitionTableAmbiguous && !state.partitionTableDamaged
+    /**
+     * Confirm the exact EFI override target. The decision is cleared first, so the
+     * dialog's own presence never vetoes its confirm; the lifted write is validated
+     * against the same live table.
+     */
+    fun confirmEfiWrite(state: AppUiState, binding: PartitionBinding): ReduceResult {
+        val base = state.withoutDecision()
+        val target = base.partitions.firstOrNull { it.id == binding.partitionId && it.readOnly }
+        val valid = target?.startLba != null && target.sectorCount != null &&
+            binding.matches(base) && base.actionsEnabled && base.tableValid &&
+            !base.partitionTableAmbiguous && !base.partitionTableDamaged
         return if (valid) {
             setVtoyEfiWritable(
-                state.copy(pendingEfiWriteBinding = null),
-                UiIntent.SetVtoyEfiWritable(intent.target.partitionId, true),
+                base,
+                UiIntent.SetVtoyEfiWritable(binding.partitionId, true),
             )
-        } else ReduceResult(state.copy(pendingEfiWriteBinding = null))
+        } else ReduceResult(base)
     }
 
 

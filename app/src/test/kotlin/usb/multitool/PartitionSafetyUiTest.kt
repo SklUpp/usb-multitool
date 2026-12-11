@@ -89,11 +89,11 @@ class PartitionSafetyUiTest {
         val attached = DeviceIdentity("USB", 100uL, serialNumber = "SN-1", attachGeneration = 1L)
         listOf(DestructiveAction.DELETE_PARTITION, DestructiveAction.FORMAT_PARTITION).forEach { action ->
             val blocked = UiReducer.reduce(attachedState(attached), UiIntent.RequestDestructive(action)).state
-            assertNull(blocked.pendingConfirmation)
+            assertNull(blocked.confirmation())
             assertNotNull(blocked.statusMessage)
 
             val allowed = UiReducer.reduce(unlockedA(attached), UiIntent.RequestDestructive(action)).state
-            assertNotNull(allowed.pendingConfirmation)
+            assertNotNull(allowed.confirmation())
         }
     }
 
@@ -122,11 +122,11 @@ class PartitionSafetyUiTest {
         UiReducer.reduce(
             efiBSelected,
             UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION),
-        ).let { assertNull(it.state.pendingConfirmation) }
+        ).let { assertNull(it.state.confirmation()) }
         UiReducer.reduce(
             efiBSelected,
             UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION),
-        ).let { assertNull(it.state.pendingConfirmation) }
+        ).let { assertNull(it.state.confirmation()) }
     }
 
     @Test
@@ -218,18 +218,20 @@ class PartitionSafetyUiTest {
             UiIntent.RequestSetVtoyEfiWritable(target),
         ).state
         assertFalse(requested.vtoyEfiWriteEnabled)
-        assertEquals(target, requested.pendingEfiWriteBinding)
+        assertEquals(target, requested.efiBinding())
 
         val stale = requested.copy(partitions = listOf(efiA.copy(startLba = 4096uL), efiB, data))
         assertFalse(
-            UiReducer.reduce(stale, UiIntent.ConfirmSetVtoyEfiWritable(target)).state
-                .vtoyEfiWriteEnabled,
+            UiReducer.reduce(
+                stale,
+                UiIntent.ConfirmDecision(stale.decisionGeneration),
+            ).state.vtoyEfiWriteEnabled,
         )
         val confirmed = UiReducer.reduce(
             requested,
-            UiIntent.ConfirmSetVtoyEfiWritable(target),
+            UiIntent.ConfirmDecision(requested.decisionGeneration),
         ).state
         assertTrue(confirmed.vtoyEfiWriteEnabled)
-        assertNull(confirmed.pendingEfiWriteBinding)
+        assertNull(confirmed.pendingDecision)
     }
 }

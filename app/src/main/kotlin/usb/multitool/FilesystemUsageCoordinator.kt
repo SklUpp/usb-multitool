@@ -64,7 +64,7 @@ internal class FilesystemUsageCoordinator(
             lastBatchKeys = null
         }
         // Events that drop parked phases must also forget the last plan, or resume is skipped.
-        if (intent is UiIntent.DismissConfirmation ||
+        if (intent is UiIntent.DismissDecision ||
             intent is UiIntent.EjectResulted ||
             intent is UiIntent.SelectPartition
         ) {

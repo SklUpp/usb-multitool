@@ -438,7 +438,7 @@ fun FilesScreen(
                 onSort = { order -> onIntent(UiIntent.SetFilesSort(order)) },
                 onSelectAllFiles = { onIntent(UiIntent.SelectAllFiles) },
                 onClearSelection = { onIntent(UiIntent.ClearFilesSelection) },
-                onCancelSafImport = { onIntent(UiIntent.CancelWindowsIsoImport) },
+                onCancelSafImport = { onIntent(UiIntent.CancelIsoImportInspection) },
                 onCancelOperation = { onIntent(UiIntent.CancelOperation(it)) },
                 onToggleFileSelection = { name -> onIntent(UiIntent.ToggleFileSelection(name)) },
                 bottomOverlay = showUploadFab,
@@ -678,54 +678,6 @@ fun FilesScreen(
     }
 
 
-    state.filesScreen.selection.conflict?.let { conflict ->
-        val replaceEnabled = !conflict.isDirectory
-        AppAlertDialog(
-            onDismissRequest = {
-                onIntent(UiIntent.ResolveFilesBatchConflict(FilesConflictDecision.Cancel))
-            },
-            iconContentColor = MaterialTheme.colorScheme.primary,
-            tonalElevation = 6.dp,
-            title = { Text(stringResource(R.string.import_overwrite_title)) },
-            text = {
-                Text(
-                    buildString {
-                        append(stringResource(R.string.import_overwrite_body))
-                        append('\n')
-                        append(filesBatchConflictPathDisplay(conflict))
-                    },
-                    modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
-                )
-            },
-            confirmButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = {
-                        onIntent(UiIntent.ResolveFilesBatchConflict(FilesConflictDecision.Skip))
-                    }) { Text(stringResource(R.string.action_skip)) }
-                    if (replaceEnabled) {
-                        TextButton(onClick = {
-                            onIntent(UiIntent.ResolveFilesBatchConflict(FilesConflictDecision.ReplaceFile))
-                        }) { Text(stringResource(R.string.import_overwrite_action)) }
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    onIntent(UiIntent.ResolveFilesBatchConflict(FilesConflictDecision.Cancel))
-                }) { Text(stringResource(R.string.action_cancel)) }
-            },
-        )
-    }
-
-    if (pickMode != null) {
-        state.pendingIsoImport?.let { proposal ->
-            ImportOverwriteDialog(
-                proposal = proposal,
-                actionsEnabled = state.actionsEnabled,
-                onReplace = { onIntent(UiIntent.ConfirmWindowsIsoImport(true)) },
-                onCancel = { onIntent(UiIntent.CancelWindowsIsoImport) },
-            )
-        }
     }
 }
 
@@ -774,7 +726,7 @@ private fun FilesPickActionBar(
         canAct && !state.isRunning &&
             state.isoImportSafInFlight == null &&
             state.isoImportUsbInFlight == null &&
-            state.pendingIsoImport == null
+            state.pendingDecision !is PendingDecision.IsoOverwrite
     Surface(
         tonalElevation = 3.dp,
         color = MaterialTheme.colorScheme.surfaceContainer,

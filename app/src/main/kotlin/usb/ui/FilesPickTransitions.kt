@@ -19,7 +19,7 @@ internal object FilesPickTransitions {
         if (!state.actionsEnabled) {
             return ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
         }
-        if (state.pendingIsoImport != null ||
+        if (state.pendingDecision is PendingDecision.IsoOverwrite ||
             state.isoImportSafInFlight != null ||
             state.isoImportUsbInFlight != null
         ) {
@@ -160,7 +160,6 @@ internal object FilesPickTransitions {
                 filesPickMode = mode.copy(sessionId = session, partitionId = partition.id,
                     startLba = partition.startLba, sectorCount = partition.sectorCount),
                 selectedPartitionId = partition.id,
-                pendingIsoImport = null,
                 deferredIsoImport = null,
                 isoImportError = null,
                 isoImportSafInFlight = null,
@@ -180,7 +179,7 @@ internal object FilesPickTransitions {
                         sectorCount = partition.sectorCount,
                     ),
                 )
-            ).withStatus(null),
+            ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }.withStatus(null),
             effects = buildList {
                 add(UiEffect.CancelPendingWindowsImport(mode.sessionId))
                 if (hostInspection) add(UiEffect.CancelIsoImportInspection)
@@ -205,13 +204,12 @@ internal object FilesPickTransitions {
                 tab = mode.returnTab,
                 filesPickSession = newFilesPickSession(),
                 filesPickMode = null,
-                pendingIsoImport = null,
                 deferredIsoImport = null,
                 isoImportError = null,
                 isoImportSafInFlight = null,
                 // The USB guard ends only when the host reports the closed disk (Finished).
                 isoImportGeneration = state.isoImportGeneration + 1,
-            ).withStatus(if (hostInspection) {
+            ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }.withStatus(if (hostInspection) {
                         UiMessage.Key(UiMessageKey.ImportInspectionCancelling)
                     } else {
                         null
@@ -244,12 +242,12 @@ internal object FilesPickTransitions {
                 tab = mode.returnTab,
                 filesPickSession = newFilesPickSession(),
                 filesPickMode = null,
-                pendingIsoImport = null,
                 deferredIsoImport = null,
                 isoImportError = null,
                 isoImportSafInFlight = null,
                 isoImportGeneration = state.isoImportGeneration + 1,
-            ).withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
+            ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }
+                .withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
             effects =
                 buildList {
                     if (hostInspection) add(UiEffect.CancelIsoImportInspection)
@@ -441,7 +439,7 @@ internal object FilesPickTransitions {
             state.isoImportSafInFlight != null || state.isoImportUsbInFlight != null
         val staleInspection =
             hostInspection ||
-                state.pendingIsoImport != null ||
+                state.pendingDecision is PendingDecision.IsoOverwrite ||
                 state.deferredIsoImport != null ||
                 state.isoImportError != null
         return ReduceResult(
@@ -450,7 +448,6 @@ internal object FilesPickTransitions {
                 filesPickSession = newFilesPickSession(),
                 filesPickMode = null,
                 filesPickSelections = state.filesPickSelections + (mode.purpose to selection),
-                pendingIsoImport = null,
                 deferredIsoImport = null,
                 isoImportError = null,
                 isoImportSafInFlight = null,
@@ -480,7 +477,7 @@ internal fun filesPickExitBlock(state: AppUiState): UiMessage? =
         state.operation?.state == OperationState.Running ||
             state.operation?.state == OperationState.Queued ->
             UiMessage.Key(UiMessageKey.WaitForOperation)
-        state.hasPendingConsent -> UiMessage.Key(UiMessageKey.WaitForOperation)
+        state.hasPendingDecision -> UiMessage.Key(UiMessageKey.WaitForOperation)
         else -> null
     }
 

@@ -766,7 +766,7 @@ class FilesPickUiTest {
                 ),
             )
 
-        assertNull(stale.state.pendingIsoImport)
+        assertNull(stale.state.isoProposal())
         assertTrue(stale.state.isoImportSafInFlight == null)
         assertEquals(newToken, stale.state.filesPickMode?.sessionId)
         assertEquals(
