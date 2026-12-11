@@ -2329,8 +2329,9 @@ object UiReducer {
             } else {
                 when (val decision = state.pendingDecision) {
                     // A refused confirm with no dialog must release a parked folder read,
-                    // exactly like the dismissed dialog did.
-                    null -> releaseDeferredFilesListing(ReduceResult(state), allowRelease = true)
+                    // exactly like the dismissed dialog did; a fresh state instance makes
+                    // the post-intent release pass run.
+                    null -> ReduceResult(state.copy())
                     is PendingDecision.Destructive -> confirmDestructive(state, decision)
                     is PendingDecision.EfiWrite ->
                         VentoyTransitions.confirmEfiWrite(state, decision.binding)
@@ -2931,7 +2932,6 @@ object UiReducer {
                 is UiIntent.DeviceChanged,
                 is UiIntent.SelectTab,
                 UiIntent.DismissDecision,
-                is UiIntent.ConfirmDecision,
                 UiIntent.ImportFolderPickOpened,
                 is UiIntent.Status,
                 is UiIntent.WindowsIsoImportFinished,
