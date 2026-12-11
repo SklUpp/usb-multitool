@@ -72,6 +72,41 @@ class ArchPortsTest {
         )
     }
 
+    @Test
+    fun domainPackagesDoNotImportShellOrUi() {
+        val module = moduleDir()
+        // image used to import usb.diagnostics and partition used to hold GptCriticalBackup
+        // under usb.multitool; both cycles are closed, so fence them shut.
+        val rules = mapOf(
+            "src/main/kotlin/usb/image" to listOf("import usb.diagnostics.", "import usb.ui.", "import usb.multitool."),
+            "src/main/kotlin/usb/partition" to listOf("import usb.ui.", "import usb.multitool."),
+            "src/main/kotlin/usb/operation" to listOf("import usb.ui.", "import usb.multitool."),
+        )
+        val violations = mutableListOf<String>()
+        var checked = 0
+        for ((relative, forbidden) in rules) {
+            val root = File(module, relative)
+            assertTrue("missing source root: $root", root.isDirectory)
+            root.walkTopDown()
+                .filter { it.isFile && it.extension == "kt" }
+                .forEach { file ->
+                    checked++
+                    file.readLines().forEachIndexed { index, line ->
+                        val trimmed = line.trimStart()
+                        if (forbidden.any { trimmed.startsWith(it) }) {
+                            violations += "${file.relativeTo(module)}:${index + 1}: $trimmed"
+                        }
+                    }
+                }
+        }
+        assertTrue("expected to scan domain sources", checked > 0)
+        assertEquals(
+            "domain packages must not depend on shell or UI layers:\n" + violations.joinToString("\n"),
+            0,
+            violations.size,
+        )
+    }
+
     private fun moduleDir(): File {
         var dir = File(System.getProperty("user.dir")).absoluteFile
         while (true) {

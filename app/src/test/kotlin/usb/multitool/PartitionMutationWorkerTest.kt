@@ -1,5 +1,7 @@
 package usb.multitool
 
+import usb.operation.ConfirmationMismatchException
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

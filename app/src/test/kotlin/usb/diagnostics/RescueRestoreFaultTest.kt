@@ -1,5 +1,8 @@
 package usb.diagnostics
 
+import usb.operation.DestructiveConfirmation
+import usb.operation.ConfirmationMismatchException
+
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals

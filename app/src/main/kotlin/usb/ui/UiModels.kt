@@ -1,5 +1,7 @@
 package usb.ui
 
+import usb.operation.DestructiveConfirmation
+
 import java.util.Locale
 import usb.device.SmartAttributeCatalog
 import usb.fs.FilesystemAccess

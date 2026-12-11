@@ -1,5 +1,7 @@
 package usb.diagnostics
 
+import usb.operation.DestructiveConfirmation
+
 import java.util.concurrent.CancellationException
 import usb.device.UsbDisk
 import usb.fs.F3ProbeNative

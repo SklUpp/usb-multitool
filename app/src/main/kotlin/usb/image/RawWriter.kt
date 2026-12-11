@@ -12,7 +12,7 @@ import usb.device.BlockDevice
 import usb.device.TransferPlan
 import usb.device.TransferTuning
 import usb.device.capacityBytes
-import usb.diagnostics.DestructiveConfirmation
+import usb.operation.DestructiveConfirmation
 import usb.partition.RawRangePlan
 import usb.partition.RawWriteRange
 import usb.operation.DiskOperation

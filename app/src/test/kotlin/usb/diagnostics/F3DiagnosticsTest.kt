@@ -1,5 +1,8 @@
 package usb.diagnostics
 
+import usb.operation.DestructiveConfirmation
+import usb.operation.ConfirmationMismatchException
+
 import java.io.IOException
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean

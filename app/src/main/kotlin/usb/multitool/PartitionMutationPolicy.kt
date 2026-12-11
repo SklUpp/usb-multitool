@@ -1,5 +1,7 @@
 package usb.multitool
 
+import usb.operation.ConfirmationMismatchException
+
 import usb.partition.Partition
 import usb.partition.findConfirmedPartition
 import usb.partition.isEfiWriteAllowedFor

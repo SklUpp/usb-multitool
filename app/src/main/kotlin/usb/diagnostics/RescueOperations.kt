@@ -1,5 +1,7 @@
 package usb.diagnostics
 
+import usb.operation.DestructiveConfirmation
+
 import usb.device.UsbDisk
 import usb.image.ImageSource
 import usb.operation.DiskOperation

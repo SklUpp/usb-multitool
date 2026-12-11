@@ -3,7 +3,7 @@ package usb.ui
 import java.nio.ByteBuffer
 import org.junit.Test
 import usb.device.BlockDevice
-import usb.multitool.GptCriticalBackup
+import usb.partition.GptCriticalBackup
 import usb.operation.DiskOperation
 import usb.operation.OperationState
 

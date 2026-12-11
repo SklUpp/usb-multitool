@@ -1,5 +1,7 @@
 package usb.ui
 
+import usb.operation.DestructiveConfirmation
+
 import usb.service.OperationToken
 
 /**

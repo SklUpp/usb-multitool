@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import usb.diagnostics.RescueMap
-import usb.multitool.GptCriticalBackup
+import usb.partition.GptCriticalBackup
 import usb.partition.GptBackup
 
 /**

@@ -1,5 +1,9 @@
 package usb.multitool
 
+import usb.operation.DestructiveConfirmation
+import usb.operation.ConfirmationMismatchException
+
+import usb.partition.GptCriticalBackup
 import android.app.Application
 import android.hardware.usb.UsbDevice
 import android.net.Uri

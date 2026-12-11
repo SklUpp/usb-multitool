@@ -6,7 +6,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.fail
 import org.junit.Test
-import usb.diagnostics.DestructiveConfirmation
+import usb.operation.DestructiveConfirmation
 import usb.diagnostics.Diagnostics
 import usb.operation.DiskOperation
 import usb.testutil.RecordingDisk

@@ -1,5 +1,7 @@
 package usb.partition
 
+import usb.operation.ConfirmationMismatchException
+
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals

@@ -1,5 +1,7 @@
 package usb.diagnostics
 
+import usb.operation.DestructiveConfirmation
+
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows

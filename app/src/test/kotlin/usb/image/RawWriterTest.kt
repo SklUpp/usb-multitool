@@ -17,8 +17,8 @@ import kotlinx.coroutines.test.runTest
 import usb.device.TransferPlan
 import usb.device.TransferTuning
 import usb.device.capacityBytes
-import usb.diagnostics.ConfirmationMismatchException
-import usb.diagnostics.DestructiveConfirmation
+import usb.operation.ConfirmationMismatchException
+import usb.operation.DestructiveConfirmation
 import usb.partition.RawWriteRange
 import usb.operation.DiskOperation
 import usb.service.OperationExecutor

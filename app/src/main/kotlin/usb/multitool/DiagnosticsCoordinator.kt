@@ -1,5 +1,6 @@
 package usb.multitool
 
+import usb.partition.GptCriticalBackup
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

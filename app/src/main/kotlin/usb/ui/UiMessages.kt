@@ -1,5 +1,7 @@
 package usb.ui
 
+import usb.operation.DestructiveConfirmation
+
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource

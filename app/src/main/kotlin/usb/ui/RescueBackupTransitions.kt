@@ -1,5 +1,7 @@
 package usb.ui
 
+import usb.operation.DestructiveConfirmation
+
 /**
  * Pure transitions of the Rescue/Backup screen: chosen archive and map files, plus the
  * read-only disk work behind them. [UiReducer.reduce] stays the only entry point; this

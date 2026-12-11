@@ -1,5 +1,7 @@
 package usb.partition
 
+import usb.operation.ConfirmationMismatchException
+
 import java.nio.ByteBuffer
 import usb.device.BlockDevice
 

@@ -11,7 +11,7 @@ import org.junit.Test
 import usb.device.BlockDevice
 import usb.device.TransferPlan
 import usb.device.capacityBytes
-import usb.diagnostics.DestructiveConfirmation
+import usb.operation.DestructiveConfirmation
 import usb.operation.DiskOperation
 import usb.partition.DiskFixture
 import usb.partition.ImageBlockDevice
