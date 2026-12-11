@@ -24,6 +24,9 @@ data class BenchmarkReport(
 class UnsafeBenchmarkTargetException(message: String) : Exception(message)
 
 object Diagnostics {
+    /** Consecutive zero-byte reads tolerated before the stream is declared stalled. */
+    private const val ZERO_READ_LIMIT = 8
+
     /** One SCSI-sized batch per iteration; per-sector reads only after a medium error. */
     internal const val SCAN_CHUNK_BYTES = 1024 * 1024
 
@@ -717,11 +720,20 @@ object Rescue {
         return existing
     }
 
-    private fun readFully(input: CountedInputStream, buffer: ByteArray, length: Int): Int {
+    internal fun readFully(input: CountedInputStream, buffer: ByteArray, length: Int): Int {
         var off = 0
+        var zeroReads = 0
         while (off < length) {
             val n = input.read(buffer, off, length - off)
             if (n < 0) return off
+            if (n == 0) {
+                // Providers may return 0 indefinitely; without this guard the verify loop hangs.
+                if (++zeroReads >= ZERO_READ_LIMIT) {
+                    throw IOException("stream made no progress during restore verify")
+                }
+                continue
+            }
+            zeroReads = 0
             off += n
         }
         return off

@@ -325,7 +325,6 @@ object UploadService {
                     park = park,
                     onCursor = onCursor,
                     topRoot = source.name,
-                    visited = resume?.ancestorUris?.toMutableSet() ?: mutableSetOf(),
                 )
                 resumePath = null
                 park.finishRoot()
