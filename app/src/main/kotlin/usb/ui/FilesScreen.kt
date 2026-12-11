@@ -209,7 +209,6 @@ fun FilesScreen(
     onRequestBatchUploadFolder: () -> Unit = {},
     onRequestDeviceImage: (String, String) -> Unit = { _, _ -> },
 ) {
-    val folderImportDescription = stringResource(R.string.files_copy_folder_from_phone)
     val pickMode = state.filesPickMode
     if (pickMode != null) {
         FilesPickScreen(
@@ -265,6 +264,7 @@ fun FilesScreen(
     var renameName by remember(renameTarget, renameBinding) {
         mutableStateOf(renameTarget?.name.orEmpty())
     }
+    var uploadChoiceOpen by remember { mutableStateOf(false) }
     var actionEntry by remember(
         state.selectedPartitionId,
         state.currentPath,
@@ -273,7 +273,13 @@ fun FilesScreen(
     ) { mutableStateOf<FileEntry?>(null) }
 
 
-    val selected = state.selectedFilesVolume()
+    val volumes = remember(state.partitions, state.wholeDiskVolume) {
+        state.partitions + listOfNotNull(state.wholeDiskVolume)
+    }
+    val selected = remember(volumes, state.selectedPartitionId) {
+        state.selectedPartitionId?.let { id -> volumes.firstOrNull { it.id == id } }
+            ?: volumes.firstOrNull()
+    }
     val canAct = state.actionsEnabled && selected != null
     // partitionWriteAccess already folds EFI policy before driver mount facts.
     val writeAccess = selected?.let(state::partitionWriteAccess) ?: PartitionWriteAccess.Unknown
@@ -288,10 +294,10 @@ fun FilesScreen(
     val uploading = state.operation?.takeIf {
         it.title is OperationTitle.UploadBatch && !it.state.isTerminal()
     }
-    // The two-FAB stack owns the bottom 144 dp safe zone; without it the list keeps its gap.
+    // The FAB owns the bottom 96 dp safe zone; without it the list keeps its gap.
     val showUploadFab = uploading == null && canUpload
 
-    if (state.filesVolumes.isEmpty()) {
+    if (volumes.isEmpty()) {
         val probing = state.operation?.takeIf {
             it.state == OperationState.Running || it.state == OperationState.Queued
         }?.title == OperationTitle.ProbeDevice
@@ -353,7 +359,7 @@ fun FilesScreen(
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 PartitionDropdown(
-                    partitions = state.filesVolumes,
+                    partitions = volumes,
                     selectedId = selected?.id,
                     writeAccessOf = state::partitionWriteAccess,
                     usageOf = state::partitionUsageSnapshot,
@@ -374,6 +380,7 @@ fun FilesScreen(
                     )
                 }
             }
+            val currentPath = state.currentPath
             FolderCard(
                 state = state,
                 canAct = canAct,
@@ -381,7 +388,7 @@ fun FilesScreen(
                 journalOpen = journalOpen,
                 onAction = { actionEntry = it },
                 onNavigate = { entry ->
-                    onIntent(UiIntent.OpenDirectory(fatChildPath(state.currentPath, entry.name)))
+                    onIntent(UiIntent.OpenDirectory(fatChildPath(currentPath, entry.name)))
                 },
                 onRefresh = { onIntent(UiIntent.RefreshFiles) },
                 onOpenPath = { path -> onIntent(UiIntent.OpenDirectory(path)) },
@@ -431,26 +438,50 @@ fun FilesScreen(
             )
         }
         if (showUploadFab) {
-            Column(
+            ExtendedFloatingActionButton(
+                onClick = { uploadChoiceOpen = true },
+                icon = { GlyphIcon(Glyph.Upload, size = 20.dp) },
+                text = { Text(stringResource(R.string.files_copy_from_phone)) },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(16.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            )
+        }
+    }
+    if (uploadChoiceOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { uploadChoiceOpen = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                androidx.compose.material3.FloatingActionButton(
-                    onClick = onRequestBatchUploadFolder,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.semantics {
-                        contentDescription =
-                            folderImportDescription
+                Text(
+                    text = stringResource(R.string.files_upload_choose_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                sheetActionRow(
+                    label = stringResource(R.string.files_copy_from_phone),
+                    glyph = Glyph.File,
+                    enabled = true,
+                    onClick = {
+                        uploadChoiceOpen = false
+                        onRequestBatchUpload()
                     },
-                ) { GlyphIcon(Glyph.Folder, size = 20.dp) }
-                ExtendedFloatingActionButton(
-                    onClick = onRequestBatchUpload,
-                    icon = { GlyphIcon(Glyph.Upload, size = 20.dp) },
-                    text = { Text(stringResource(R.string.files_copy_from_phone)) },
+                )
+                sheetActionRow(
+                    label = stringResource(R.string.files_copy_folder_from_phone),
+                    glyph = Glyph.Folder,
+                    enabled = true,
+                    onClick = {
+                        uploadChoiceOpen = false
+                        onRequestBatchUploadFolder()
+                    },
                 )
             }
         }
@@ -1173,7 +1204,7 @@ private fun FolderCard(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = if (bottomOverlay) 144.dp else 12.dp),
+                contentPadding = PaddingValues(bottom = if (bottomOverlay) 96.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 userScrollEnabled = true
             ) {
@@ -1247,19 +1278,24 @@ private fun FolderCard(
                             modifier = Modifier.padding(16.dp),
                         )
                     }
-                    else -> items(
-                        visibleRows,
-                        key = { "file:${it.name}" },
-                        contentType = { "file-row" },
-                    ) { entry ->
-                        FileRow(
-                            entry = entry,
-                            actionsEnabled = canAct && !locked,
-                            onNavigate = { onNavigate(entry) },
-                            onAction = { onAction(entry) },
-                            isSelected = entry.name in state.selectedFileNames,
-                            onToggleSelection = { onToggleFileSelection(entry.name) },
-                        )
+                    else -> {
+                        val selectedNames = state.selectedFileNames
+                        val rowEnabled = canAct && !locked
+                        items(
+                            visibleRows,
+                            key = { it.name },
+                            contentType = { "file-row" },
+                        ) { entry ->
+                            FileRow(
+                                entry = entry,
+                                actionsEnabled = rowEnabled,
+                                onNavigate = { onNavigate(entry) },
+                                onAction = { onAction(entry) },
+                                isSelected = entry.name in selectedNames,
+                                onToggleSelection = { onToggleFileSelection(entry.name) },
+                            )
+                        }
+                    }
                     }
                 }
             }
@@ -1437,7 +1473,7 @@ private fun FolderSubblock(
                 )
                 Box {
                     FolderActionButton(
-                        glyph = Glyph.ChevronDown,
+                        glyph = Glyph.Sort,
                         description = sortDescription,
                         enabled = canAct,
                         onClick = { sortOpen = true },
@@ -1904,8 +1940,14 @@ private fun FileRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val sizeLabel = rememberFileSize(entry.sizeBytes, numberLocale)
-    val baseColors = ListItemDefaults.colors()
+    val baseColors = remember(MaterialTheme.colorScheme) { ListItemDefaults.colors() }
     val selectedContainer = MaterialTheme.colorScheme.secondaryContainer
+    val sizeTextStyle = remember(MaterialTheme.typography.bodySmall) {
+        MaterialTheme.typography.bodySmall.copy(
+            fontFamily = FontFamily.Monospace,
+            fontFeatureSettings = "tnum",
+        )
+    }
     val rowColors = remember(baseColors, contentColor, supportingColor, isSelected, selectedContainer) {
         baseColors.copy(
             containerColor = if (isSelected) selectedContainer else Color.Transparent,
@@ -1930,10 +1972,7 @@ private fun FileRow(
             {
                 Text(
                     text = sizeLabel,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                    ),
+                    style = sizeTextStyle,
                     color = supportingColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

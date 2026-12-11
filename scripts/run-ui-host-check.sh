@@ -31,6 +31,7 @@ set -- \
   "$ROOT/app/src/main/kotlin/usb/partition/TableInitializer.kt" \
   "$ROOT/app/src/main/kotlin/usb/ventoy/XmlText.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/DevicePresencePolicy.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ui/PartitionStripLayout.kt" \
   "$ROOT/app/src/main/kotlin/usb/diagnostics/DestructiveConfirmation.kt" \
   "$ROOT/app/src/main/kotlin/usb/operation/DestructiveConfirmation.kt" \
   "$ROOT/app/src/main/kotlin/usb/partition/GptBackup.kt" \

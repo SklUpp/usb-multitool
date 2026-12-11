@@ -77,6 +77,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.ceil
+import kotlin.math.floor
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -321,7 +323,7 @@ fun PartitionsScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (creatableRegions.size > 1) {
+                    if (creatableRegions.isNotEmpty()) {
                         CompactChoice(
                             options = creatableRegions.map { (candidate, candidateStart, candidateSectors) ->
                                 candidate to (lbaRangeLabel(candidateStart, candidateSectors) ?: "—")
@@ -1059,13 +1061,21 @@ fun PartitionsScreen(
                     )
                 }
                 if (state.partitions.isNotEmpty() || state.freeRegions.any { it.sectorCount > 0UL }) {
-                    PartitionSelectStrip(
-                        state = state,
-                        canCreateFree = { region ->
+                    val canCreateFree = remember(
+                        state.actionsEnabled,
+                        state.tableValid,
+                        state.partitionTableDamaged,
+                        creatableRegions,
+                    ) {
+                        { region: FreeRegionUi ->
                             state.actionsEnabled && state.tableValid &&
                                 !state.partitionTableDamaged &&
                                 creatableRegions.any { it.first == region }
-                        },
+                        }
+                    }
+                    PartitionSelectStrip(
+                        state = state,
+                        canCreateFree = canCreateFree,
                         onSelectPartition = { id ->
                             onIntent(UiIntent.SelectPartition(id))
                         },
@@ -1768,22 +1778,33 @@ private fun RawWriteSection(
         ?: rawSourceName(state.imageUri)
     val rawStaged = state.stagedRawImagePath != null
     val hasImage = rawName != null
+    var expanded by rememberSaveable { mutableStateOf(false) }
     SectionCard(
         title = stringResource(R.string.partitions_raw_write_title),
         subtitle = null,
         trailing = {
-            InfoHelpButton(
-                infoTitle = stringResource(R.string.partitions_raw_info_title),
-                infoText = listOf(
-                    stringResource(R.string.partitions_raw_write_subtitle),
-                    stringResource(R.string.partitions_raw_overwrite_note),
-                    stringResource(R.string.raw_write_not_partition_note),
-                    stringResource(R.string.raw_map_snap_hint),
-                    stringResource(R.string.raw_write_help_examples),
-                ).joinToString("\n\n"),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                InfoHelpButton(
+                    infoTitle = stringResource(R.string.partitions_raw_info_title),
+                    infoText = listOf(
+                        stringResource(R.string.partitions_raw_write_subtitle),
+                        stringResource(R.string.partitions_raw_overwrite_note),
+                        stringResource(R.string.raw_write_not_partition_note),
+                        stringResource(R.string.raw_map_snap_hint),
+                        stringResource(R.string.raw_write_help_examples),
+                    ).joinToString("\n\n"),
+                )
+                IconButton(onClick = { expanded = !expanded }) {
+                    GlyphIcon(
+                        glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
+                        size = 20.dp,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         },
     ) {
+        if (expanded) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2422,6 +2443,7 @@ private fun RawWriteSection(
                 }
             }
         }
+
     }
 }
 
@@ -2694,33 +2716,23 @@ private fun PartitionSelectStrip(
     ) {
         // Keep tiny partitions selectable without hiding larger proportions. When the
         // minimum widths no longer fit, the strip scrolls instead of collapsing to pixels.
-        val strip = remember(segments, maxWidth, canCreateFree) {
-            // 48 dp is the touch/AT minimum; the strip already scrolls when they add up.
-            val minimumSegmentWidth = 48.dp
-            val rawWidths = segments.map { segment ->
-                val proportional =
-                    maxWidth * (segmentSpan(segment).toDouble() / diskSectorCount.toDouble()).toFloat()
-                // Only interactive blocks get a tap-sized floor. Inflating alignment gaps and
-                // free slivers made fake bands appear around the real disk and pushed the
-                // first partition past the left edge.
-                when {
-                    segment.partition != null -> proportional.coerceAtLeast(minimumSegmentWidth)
-                    segment.free != null && canCreateFree(segment.free) ->
-                        proportional.coerceAtLeast(minimumSegmentWidth)
-                    else -> proportional
-                }
-            }
-            val rawTotal = rawWidths.fold(0.dp) { total, width -> total + width }
-            val widths = if (rawTotal < maxWidth && rawTotal > 0.dp) {
-                val scale = maxWidth.value / rawTotal.value
-                rawWidths.map { it * scale }
-            } else {
-                rawWidths
-            }
+        val density = LocalDensity.current
+        val strip = remember(segments, maxWidth, canCreateFree, density) {
+            val viewportPx = with(density) { maxWidth.roundToPx() }
+            val minimumPx = with(density) { 48.dp.roundToPx() }
+            val widthsPx = stripSegmentWidthsPx(
+                spans = segments.map(::segmentSpan),
+                interactive = segments.map { segment ->
+                    segment.partition != null ||
+                        (segment.free != null && canCreateFree(segment.free))
+                },
+                totalSectors = diskSectorCount,
+                viewportPx = viewportPx,
+                minimumPx = minimumPx,
+            )
             StripWidths(
-                widths = widths,
-                contentWidth = widths.fold(0.dp) { total, width -> total + width }
-                    .coerceAtLeast(maxWidth),
+                widths = with(density) { widthsPx.map { it.toDp() } },
+                contentWidth = with(density) { widthsPx.sum().toDp() },
             )
         }
         val widths = strip.widths

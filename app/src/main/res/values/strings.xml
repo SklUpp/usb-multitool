@@ -1131,4 +1131,5 @@
     <string name="diagnostics_self_test_action">Run self-test</string>
     <string name="diagnostics_read_scan_action">Run read scan</string>
     <string name="settings_performance_busy_hint">Performance controls unlock when the current device operation finishes.</string>
+    <string name="files_upload_choose_title">Copy from phone</string>
 </resources>

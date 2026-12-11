@@ -2307,6 +2307,8 @@ internal enum class Glyph {
     ChevronLeft,
     /** Magnifier: search or filter the current list. */
     Search,
+    /** Three descending bars: change the list order. */
+    Sort,
     /** Two crossing strokes: dismiss or clear. */
     Close,
     /** Filled square: cancel a running operation. */
@@ -2343,6 +2345,7 @@ private fun Glyph.appGlyph(): AppGlyph = when (this) {
     Glyph.Plus -> AppGlyph.Add
     Glyph.ArrowUp -> AppGlyph.ArrowUp
     Glyph.Refresh -> AppGlyph.Refresh
+    Glyph.Sort -> AppGlyph.Sort
     Glyph.FolderPlus -> AppGlyph.NewFolder
     Glyph.Download -> AppGlyph.Download
     Glyph.Upload -> AppGlyph.Upload
