@@ -18,6 +18,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -870,10 +872,11 @@ class MainActivity : ComponentActivity() {
         }
         requestPermissionsIfNeeded()
         setContent {
-            val darkTheme = viewModel.state.isDarkTheme(androidx.compose.foundation.isSystemInDarkTheme())
+            val state by viewModel.uiState.collectAsState()
+            val darkTheme = state.isDarkTheme(androidx.compose.foundation.isSystemInDarkTheme())
             SideEffect { applySystemBarIconAppearance(darkTheme) }
             AppShell(
-                state = viewModel.state,
+                state = state,
                 progressFlow = viewModel.progressFlow,
                 onIntent = { intent ->
                     viewModel.onIntent(intent)

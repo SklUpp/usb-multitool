@@ -17,7 +17,6 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -151,8 +150,16 @@ class MainViewModel(
         const val LOG_TICK_MS = 1_000L
     }
 
-    var state by mutableStateOf(AppUiState())
-        private set
+    private val stateFlow = MutableStateFlow(AppUiState())
+
+    /** Observable source for Compose; collect it instead of reading [state] in composition. */
+    val uiState: StateFlow<AppUiState> = stateFlow.asStateFlow()
+
+    /**
+     * Plain accessor for callbacks and tests. Compose must collect [uiState]: this getter
+     * is not observable and would freeze the screen at its first frame.
+     */
+    val state: AppUiState get() = stateFlow.value
 
     /**
      * High-frequency operation ticker. [state] only carries lifecycle-coarse operation
@@ -401,7 +408,7 @@ class MainViewModel(
     }
     init {
         val restoredTab = ShellTabPersistence.read(savedStateHandle) ?: ShellTab.Files
-        state = state.copy(tab = restoredTab)
+        stateFlow.value = state.copy(tab = restoredTab)
         // Seed the handle so a kill before any SelectTab still restores the same tab.
         ShellTabPersistence.write(savedStateHandle, restoredTab)
         DiskService.initialize(application)
@@ -418,7 +425,7 @@ class MainViewModel(
             var loadedMode = startupPendingThemeMode ?: startup.themeMode
             repeat(pendingThemeToggles) { loadedMode = flipThemeMode(loadedMode) }
             val loadedDark = loadedMode != AppThemeMode.Light
-            state =
+            stateFlow.value =
                 state.copy(
                     language = if (startupLanguageDirty) state.language else startup.language,
                     themeMode = loadedMode,
@@ -531,7 +538,7 @@ class MainViewModel(
         FilesystemUsageCoordinator(
             scope = scope,
             state = { state },
-            updateState = { state = it },
+            updateState = { stateFlow.value = it },
             attachment = { attachment.snapshot() },
             deviceKey = ::deviceKey,
             session = filesSession,
@@ -787,7 +794,7 @@ class MainViewModel(
             return runCatching { ImageStaging.deleteIfManaged(filesDir, path) }
                 .onFailure { err ->
                     stagingMutationFailed = true
-                    state = state.withStatus(
+                    stateFlow.value = state.withStatus(
                         UiMessage.Key(
                             UiMessageKey.CannotDeleteStaging,
                             listOf(err.message ?: err.javaClass.simpleName),
@@ -823,7 +830,7 @@ class MainViewModel(
         var adjustedResult =
             if (preserveNoDeviceOperation && result.state.operation == null) {
                 result.copy(
-                    state = result.state.copy(
+                    stateFlow.value = result.state.copy(
                         operation = state.operation,
                         // The same attachment blipped: keep the scoped log with the
                         // carried operation, not only the journal.
@@ -895,7 +902,7 @@ class MainViewModel(
                     // operationLogLines receive this first line instead of being
                     // overwritten by the pre-begin lists in the merge below.
                     adjustedResult = adjustedResult.copy(
-                        state = UiReducer.reduce(
+                        stateFlow.value = UiReducer.reduce(
                             adjustedResult.state,
                             UiIntent.AppendLog(logLine(message)),
                         ).state,
@@ -906,9 +913,9 @@ class MainViewModel(
         if (acceptedOperationIntent &&
             (intent is UiIntent.OperationBegan || intent is UiIntent.OperationUpdated)
         ) {
-            state = adjustedResult.state
+            stateFlow.value = adjustedResult.state
         } else if (intent !is UiIntent.OperationBegan && intent !is UiIntent.OperationUpdated) {
-            state = adjustedResult.state
+            stateFlow.value = adjustedResult.state
         }
         var completionGenerationAccepted = false
         val completionResult =
@@ -935,7 +942,7 @@ class MainViewModel(
                                 token = terminalIntent.progress.token,
                                 attachmentGeneration = generation,
                                 title = terminalIntent.progress.title,
-                                state = terminalIntent.progress.state,
+                                stateFlow.value = terminalIntent.progress.state,
                             ),
                         )
                     }
