@@ -2328,7 +2328,9 @@ object UiReducer {
                 ReduceResult(state)
             } else {
                 when (val decision = state.pendingDecision) {
-                    null -> ReduceResult(state)
+                    // A refused confirm with no dialog must release a parked folder read,
+                    // exactly like the dismissed dialog did.
+                    null -> releaseDeferredFilesListing(ReduceResult(state), allowRelease = true)
                     is PendingDecision.Destructive -> confirmDestructive(state, decision)
                     is PendingDecision.EfiWrite ->
                         VentoyTransitions.confirmEfiWrite(state, decision.binding)
@@ -2648,6 +2650,7 @@ object UiReducer {
         decision: PendingDecision.Destructive,
     ): ReduceResult {
     val pending = decision.confirmation
+    val cleared = state.withoutDecision()
     val device = state.device
     val action = pending.action
     val invalidState = when {
@@ -2763,8 +2766,7 @@ object UiReducer {
                 } == true) -> true
         action == DestructiveAction.VENTOY_UNATTEND_XML_WRITE &&
             (pending.xmlTargetName.isNullOrBlank() ||
-                (decision.payload == null &&
-                    false)) -> true
+                decision.payload == null) -> true
         // The confirmed control snapshot must still be writable.
         (action == DestructiveAction.VENTOY_INSTALL ||
             action == DestructiveAction.VENTOY_UPDATE) &&
@@ -2787,11 +2789,11 @@ object UiReducer {
                 ?: emptyList()
         if (paths.isEmpty()) {
             ReduceResult(
-                state.withStatus(UiMessage.Key(UiMessageKey.NoIsoForLink)),
+                cleared.withStatus(UiMessage.Key(UiMessageKey.NoIsoForLink)),
             )
         } else {
             ReduceResult(
-                state.withStatus(message(
+                cleared.withStatus(message(
                         UiMessageKey.WritingXml,
                         paths.first().substringAfterLast('/') +
                             if (paths.size > 1) " +${paths.size - 1}" else "",
@@ -2818,11 +2820,11 @@ object UiReducer {
                 pendingRaw.attachGeneration != device.attachGeneration
             ) {
                 ReduceResult(
-                    state.withStatus(UiMessage.Key(UiMessageKey.TargetChanged)),
+                    cleared.withStatus(UiMessage.Key(UiMessageKey.TargetChanged)),
                 )
             } else {
                 ReduceResult(
-                    state.withStatus(UiMessage.Key(UiMessageKey.WritingXml, listOf(target))),
+                    cleared.withStatus(UiMessage.Key(UiMessageKey.WritingXml, listOf(target))),
                     effects = listOf(
                         UiEffect.WriteAutounattendRaw(
                             xmlName = pendingRaw.xmlName,
@@ -2842,7 +2844,7 @@ object UiReducer {
             pendingGen.attachGeneration != device.attachGeneration
         ) {
             ReduceResult(
-                state.withStatus(UiMessage.Key(UiMessageKey.TargetChanged)),
+                cleared.withStatus(UiMessage.Key(UiMessageKey.TargetChanged)),
             )
         } else {
             val layout = pendingGen.params.diskLayout
@@ -2854,7 +2856,7 @@ object UiReducer {
                 }
             if (layoutProblems.isNotEmpty()) {
                 ReduceResult(
-                    state.withStatus(VentoyReducer.layoutProblemMessage(layoutProblems)),
+                    cleared.withStatus(VentoyReducer.layoutProblemMessage(layoutProblems)),
                 )
             } else if (layout != null && layout.writeLayout && pendingGen.params.intents.diskLayout == XmlFieldIntent.Set) {
                 // Overwrite acknowledged; still need separate target-PC layout ack.
@@ -2866,7 +2868,7 @@ object UiReducer {
                             pendingGen.imagePaths,
                         )
                 ReduceResult(
-                    state.withDecision(
+                    cleared.withDecision(
                             PendingDecision.DiskLayout(
                                 confirmation = VentoyReducer.layoutConfirmation(layout, plan),
                                 generation = pendingGen,
@@ -2875,7 +2877,7 @@ object UiReducer {
                 )
             } else {
                 ReduceResult(
-                    state.withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXml)),
+                    cleared.withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXml)),
                     effects = listOf(
                         UiEffect.GenerateAutounattend(
                             xmlName = pendingGen.xmlName,
@@ -2929,6 +2931,7 @@ object UiReducer {
                 is UiIntent.DeviceChanged,
                 is UiIntent.SelectTab,
                 UiIntent.DismissDecision,
+                is UiIntent.ConfirmDecision,
                 UiIntent.ImportFolderPickOpened,
                 is UiIntent.Status,
                 is UiIntent.WindowsIsoImportFinished,

@@ -271,7 +271,7 @@ class TargetDiskLayoutEditorTest {
                 UiIntent.ConfirmDecision(requested.state.decisionGeneration - 1L),
             )
         assertTrue(staleConfirm.effects.isEmpty())
-        assertNotNull(staleConfirm.state.confirmation())
+        assertNotNull(staleConfirm.state.diskLayoutDecision())
 
         val confirmed =
             UiReducer.reduce(requested.state, UiIntent.ConfirmDecision(requested.state.decisionGeneration))

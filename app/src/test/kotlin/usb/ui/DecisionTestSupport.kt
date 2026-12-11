@@ -15,8 +15,12 @@ internal fun AppUiState.rawWritePayload(): PendingAutounattendRawWrite? =
 
 /** Generation payload of the destructive decision. */
 internal fun AppUiState.generationPayload(): PendingAutounattendGeneration? =
-    ((pendingDecision as? PendingDecision.Destructive)?.payload as? DestructivePayload.Generation)
-        ?.generation
+    when (val decision = pendingDecision) {
+        is PendingDecision.Destructive ->
+            (decision.payload as? DestructivePayload.Generation)?.generation
+        is PendingDecision.DiskLayout -> decision.generation
+        else -> null
+    }
 
 internal fun AppUiState.isoProposal(): IsoImportProposal? =
     (pendingDecision as? PendingDecision.IsoOverwrite)?.proposal
