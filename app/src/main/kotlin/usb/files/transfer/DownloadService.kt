@@ -240,10 +240,9 @@ object DownloadService {
                 conflict = conflict,
             ) ?: return
             val children = volume.list(sourcePath).map { it.name }
-            val remaining = children.toMutableList()
-            while (remaining.isNotEmpty()) {
+            for (index in children.indices) {
                 if (!operation.isActive()) throw CancellationException("Download cancelled")
-                val nestedName = FilesOperationPolicy.requireChildName(remaining.first(), sourcePath)
+                val nestedName = FilesOperationPolicy.requireChildName(children[index], sourcePath)
                 val nestedPath = FilesOperationPolicy.resolveInsideTree(sourcePath, nestedName)
                 val nestedEntry = volume.stat(nestedPath)
                 val childRel =
@@ -256,20 +255,22 @@ object DownloadService {
                         "$relHere/$nestedName"
                     }
                 // Local remaining siblings, then ancestor tails so a park inside
-                // root/a still resumes root/b after a's subtree.
-                val localTail =
-                    remaining.drop(1).map { sib ->
+                // root/a still resumes root/b after a's subtree. Built only when a park
+                // is active: single-file downloads never pay for the sibling tails.
+                val tailRels = if (park != null && batchRootName != null && childRel != null) {
+                    val localTail = children.subList(index + 1, children.size).map { sib ->
                         when {
-                            relHere == null && batchRootName != null -> sib
-                            relHere != null -> "$relHere/$sib"
-                            else -> sib
+                            relHere == null -> sib
+                            else -> "$relHere/$sib"
                         }
                     }
-                val tailRels = localTail + siblingTail
-                if (park != null && batchRootName != null && childRel != null) {
-                    park.remainingRoots = listOf(batchRootName) + rootsAfter
-                    park.activeRoot = batchRootName
-                    park.remainingRelative = listOf(childRel) + tailRels
+                    (localTail + siblingTail).also { tails ->
+                        park.remainingRoots = listOf(batchRootName) + rootsAfter
+                        park.activeRoot = batchRootName
+                        park.remainingRelative = listOf(childRel) + tails
+                    }
+                } else {
+                    siblingTail
                 }
                 placeDownloadChild(
                     resolver = resolver,
@@ -289,7 +290,6 @@ object DownloadService {
                     rootsAfter = rootsAfter,
                     siblingTail = tailRels,
                 )
-                remaining.removeAt(0)
             }
             onProgress?.invoke(sourcePath)
             return

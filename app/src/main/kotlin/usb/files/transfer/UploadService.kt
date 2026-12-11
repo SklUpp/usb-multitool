@@ -82,7 +82,19 @@ object UploadService {
         try {
             while (true) {
                 if (!operation.isActive()) throw CancellationException("Upload cancelled")
-                val read = input.read(buffer)
+                // Fill the buffer before writing: SAF streams return short reads, and a
+                // per-chunk copyOf would allocate for nearly every chunk of a large file.
+                var read = input.read(buffer)
+                if (read > 0) {
+                    var filled = read
+                    while (filled < buffer.size) {
+                        if (!operation.isActive()) throw CancellationException("Upload cancelled")
+                        val next = input.read(buffer, filled, buffer.size - filled)
+                        if (next <= 0) break
+                        filled += next
+                    }
+                    read = filled
+                }
                 if (!operation.isActive()) throw CancellationException("Upload cancelled")
                 if (read <= 0) break
                 if (plannedTotal >= 0L && offset + read > plannedTotal) {

@@ -160,11 +160,11 @@ object BatchTransferService {
         val destRootUri = hit.uri
         park.remainingRoots = listOf(childName) + rootsAfter
         park.activeRoot = childName
-        val pending = pendingRelative.toMutableList()
-        while (pending.isNotEmpty()) {
+        val pending = pendingRelative
+        for (index in pending.indices) {
             if (!operation.isActive()) throw CancellationException("Download cancelled")
-            park.remainingRelative = pending.toList()
-            val rel = pending.first()
+            park.remainingRelative = pending.subList(index, pending.size)
+            val rel = pending[index]
             require(FilesOperationPolicy.isSafeRelativePath(rel)) { "unsafe resume path $rel" }
             val segments = rel.split('/')
             val leaf = segments.last()
@@ -199,9 +199,8 @@ object BatchTransferService {
                 atBatchRoot = false,
                 relPrefix = segments.dropLast(1).joinToString("/"),
                 rootsAfter = rootsAfter,
-                siblingTail = pending.drop(1),
+                siblingTail = pending.subList(index + 1, pending.size),
             )
-            pending.removeAt(0)
         }
         onProgress?.invoke(sourceRoot)
     }

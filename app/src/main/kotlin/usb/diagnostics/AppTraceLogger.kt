@@ -55,11 +55,19 @@ class AppTraceLogger(
     private val root: File,
     private val maxBytes: Long = MAX_BYTES,
 ) {
+    /** Resolved on the first successful write; retried only while it is unset. */
+    private var resolvedDir: File? = null
+
     /** Appends one event; returns false when the trace could not be written. */
     fun log(event: String, vararg fields: Pair<String, Any?>): Boolean =
         synchronized(LOCK) {
-            val dir = File(root, DIR_NAME)
-            if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) return@synchronized false
+            val dir = resolvedDir ?: run {
+                val candidate = File(root, DIR_NAME)
+                if (!candidate.isDirectory && !candidate.mkdirs() && !candidate.isDirectory) {
+                    return@synchronized false
+                }
+                candidate.also { resolvedDir = it }
+            }
             val bytes = (redactTrace(buildLine(event, fields)).take(MAX_LINE_CHARS) + "\n")
                 .toByteArray(Charsets.UTF_8)
             val live = File(dir, LIVE_NAME)
