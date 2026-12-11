@@ -27,6 +27,7 @@ import usb.service.OperationToken
  * Compose and JVM tests drive the same reducer; no USB I/O here.
  */
 sealed class UiIntent {
+    /** Select a work tab; Settings is a Navigation 3 route and is ignored here. */
     data class SelectTab(val tab: ShellTab) : UiIntent()
 
     data class SelectPartition(val partitionId: String) : UiIntent()
@@ -1382,98 +1383,99 @@ object UiReducer {
         return applyDeferredReleases(state, intent, result)
     }
 
-    private fun global(state: AppUiState, intent: UiIntent): ReduceResult = when (intent) {
-        is UiIntent.SelectTab -> {
-            // A running or queued operation owns the USB lane: primary tab navigation
-            // must not orphan it from Cancel/status. Settings/Diagnostics are read-only
-            // destinations and may open while actionsEnabled stays false.
-            val readOnlyDestination =
-                intent.tab == ShellTab.Settings || intent.tab == ShellTab.Diagnostics
-            // Leaving a read-only screen must work after opening it during an operation;
-            // otherwise Back would trap the user there.
-            val readOnlyTraversal = readOnlyDestination ||
-                state.tab == ShellTab.Settings || state.tab == ShellTab.Diagnostics
-            if (intent.tab != state.tab &&
-                !readOnlyTraversal &&
-                (state.isRunning || state.operation?.state == OperationState.Queued)
-            ) {
-                ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.WaitForOperation)))
-            } else {
-                val enteringFiles = intent.tab == ShellTab.Files && state.tab != ShellTab.Files
-                // Any other tab leaves pick mode, exactly like CancelFilesPick. A running
-                // import or confirmation keeps the screen: the user must see it finish.
-                val pickExitBlock = if (intent.tab != ShellTab.Files &&
-                    state.filesPickMode != null
-                ) {
-                    filesPickExitBlock(state)
-                } else {
-                    null
-                }
-            if (pickExitBlock != null) {
-                ReduceResult(state.withStatus(pickExitBlock))
-            } else {
-                val leavingPick = intent.tab != ShellTab.Files && state.filesPickMode != null
-                val cancelHost =
-                    leavingPick &&
-                        (state.isoImportSafInFlight != null ||
-                            state.isoImportUsbInFlight != null)
-                val switched =
-                    if (leavingPick) {
-                        state.copy(
-                            tab = intent.tab,
-                            filesPickSession = newFilesPickSession(),
-                            filesPickMode = null,
-                            pendingIsoImport = null,
-                            deferredIsoImport = null,
-                            isoImportError = null,
-                            isoImportSafInFlight = null,
-                            isoImportGeneration = state.isoImportGeneration + 1,
-                        ).withStatus(if (cancelHost) {
-                                    UiMessage.Key(UiMessageKey.ImportInspectionCancelling)
-                                } else {
-                                    null
-                                })
-                    } else {
-                        state.copy(
-                            tab = intent.tab,
-                            // Carried forward, not a new emission: no sequence bump.
-                            statusMessage = state.statusMessage.takeIf {
-                                it is UiMessage.Key && it.key == UiMessageKey.VolumeSyncUnconfirmed
-                            },
-                        )
-                    }
-                // Entering Files re-reads the open folder: changes may have happened while
-                // another tab owned the screen. One request per entry, none while one is
-                // already outstanding.
-                val base =
-                    if (enteringFiles &&
-                        switched.filesListingState != FilesListingState.Loading &&
-                        switched.presence == DevicePresence.Ready &&
-                        switched.actionsEnabled
-                    ) {
-                        OperationReducer.filesReload(switched)
-                    } else {
-                        ReduceResult(switched)
-                    }
-                if (leavingPick) {
-                    base.copy(
-                        effects =
-                            base.effects +
-                                buildList {
-                                    state.filesPickMode?.sessionId?.let {
-                                        add(UiEffect.CancelPendingWindowsImport(it))
-                                    }
-                                    if (cancelHost) {
-                                        add(UiEffect.CancelIsoImportInspection)
-                                    }
-                                },
-                    )
-                } else {
-                    base
-                }
-            }
-            }
+    /**
+     * Applies a work-tab selection. Settings never reaches this function: its route lives
+     * in the Navigation 3 back stack, so [AppUiState.tab] has exactly one writer.
+     */
+    private fun selectWorkTab(state: AppUiState, tab: ShellTab): ReduceResult {
+        // A running or queued operation owns the USB lane: tab navigation must not orphan
+        // it from Cancel/status. Diagnostics is a read-only destination and may open while
+        // actionsEnabled stays false. Settings is route-only and never enters this path.
+        val readOnlyDestination = tab == ShellTab.Diagnostics
+        // Leaving Diagnostics must work after opening it during an operation; otherwise
+        // Back would trap the user there.
+        val readOnlyTraversal = readOnlyDestination || state.tab == ShellTab.Diagnostics
+        if (tab != state.tab &&
+            !readOnlyTraversal &&
+            (state.isRunning || state.operation?.state == OperationState.Queued)
+        ) {
+            return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.WaitForOperation)))
         }
+        val enteringFiles = tab == ShellTab.Files && state.tab != ShellTab.Files
+        // Any other tab leaves pick mode, exactly like CancelFilesPick. A running
+        // import or confirmation keeps the screen: the user must see it finish.
+        val pickExitBlock = if (tab != ShellTab.Files && state.filesPickMode != null) {
+            filesPickExitBlock(state)
+        } else {
+            null
+        }
+        if (pickExitBlock != null) {
+            return ReduceResult(state.withStatus(pickExitBlock))
+        }
+        val leavingPick = tab != ShellTab.Files && state.filesPickMode != null
+        val cancelHost =
+            leavingPick &&
+                (state.isoImportSafInFlight != null || state.isoImportUsbInFlight != null)
+        val switched =
+            if (leavingPick) {
+                state.copy(
+                    tab = tab,
+                    filesPickSession = newFilesPickSession(),
+                    filesPickMode = null,
+                    pendingIsoImport = null,
+                    deferredIsoImport = null,
+                    isoImportError = null,
+                    isoImportSafInFlight = null,
+                    isoImportGeneration = state.isoImportGeneration + 1,
+                ).withStatus(
+                    if (cancelHost) UiMessage.Key(UiMessageKey.ImportInspectionCancelling) else null,
+                )
+            } else {
+                state.copy(
+                    tab = tab,
+                    // Carried forward, not a new emission: no sequence bump.
+                    statusMessage = state.statusMessage.takeIf {
+                        it is UiMessage.Key && it.key == UiMessageKey.VolumeSyncUnconfirmed
+                    },
+                )
+            }
+        // Entering Files re-reads the open folder: changes may have happened while
+        // another tab owned the screen. One request per entry, none while one is
+        // already outstanding.
+        val base =
+            if (enteringFiles &&
+                switched.filesListingState != FilesListingState.Loading &&
+                switched.presence == DevicePresence.Ready &&
+                switched.actionsEnabled
+            ) {
+                OperationReducer.filesReload(switched)
+            } else {
+                ReduceResult(switched)
+            }
+        return if (leavingPick) {
+            base.copy(
+                effects =
+                    base.effects +
+                        buildList {
+                            state.filesPickMode?.sessionId?.let {
+                                add(UiEffect.CancelPendingWindowsImport(it))
+                            }
+                            if (cancelHost) add(UiEffect.CancelIsoImportInspection)
+                        },
+            )
+        } else {
+            base
+        }
+    }
+
+    private fun global(state: AppUiState, intent: UiIntent): ReduceResult = when (intent) {
+        is UiIntent.SelectTab ->
+            if (intent.tab.isWorkTab) {
+                selectWorkTab(state, intent.tab)
+            } else {
+                // Settings is a Navigation 3 route owned by AppShell, never a stored tab.
+                ReduceResult(state)
+            }
 
         is UiIntent.SelectPartition ->
             if (state.filesPickMode != null) {

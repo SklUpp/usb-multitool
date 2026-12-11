@@ -256,9 +256,14 @@ fun AppShell(
         val currentRoute = navBackStack.lastOrNull() ?: AppRoute.MainTabs
         val journalOpen = currentRoute == AppRoute.Logs
         val settingsOpen = currentRoute == AppRoute.Settings
+        // Single source of truth: the Navigation 3 stack owns the Settings route while
+        // AppUiState.tab owns the work tab. The visible tab is derived, never repaired.
+        val activeTab = if (settingsOpen) ShellTab.Settings else state.tab
+        // Only the shell root owns tab Back; every overlay route pops itself. Pick mode
+        // also lives at the root, so its handler below is unaffected.
+        val shellRouteActive = currentRoute == AppRoute.MainTabs
         val pickOpen = state.filesPickMode != null
         // Shell status lives in OperationStatusHost only; LogScreen keeps its own host.
-        var settingsReturnTab by rememberSaveable { mutableStateOf(ShellTab.Files.name) }
         // Last mutable work tab. Diagnostics has no Back entry of its own, so it uses
         // this to return to the operation that sent the user there.
         var lastWorkTab by rememberSaveable { mutableStateOf(ShellTab.Files.name) }
@@ -269,19 +274,22 @@ fun AppShell(
         val operationLocked = state.deviceBusy
         val operationToken = state.operation?.token?.toString()
         var restoreLogFocus by remember { mutableStateOf(false) }
-        val onSelectTab = remember(onIntent, navBackStack) {
+        // The only writer of the Settings route: header gear, detached scaffolds, and
+        // any suite selection of Settings all come through this one push.
+        val openSettings = remember(navBackStack) {
+            { navBackStack.openRoute(AppRoute.Settings) }
+        }
+        val onSelectTab = remember(onIntent, navBackStack, openSettings) {
             { tab: ShellTab ->
                 if (tab == ShellTab.Settings) {
-                    navBackStack.openRoute(AppRoute.Settings)
+                    openSettings()
                 } else {
-                    // Selecting a work tab always returns to the shell root first.
-                    if (navBackStack.lastOrNull() != AppRoute.MainTabs) navBackStack.popRoute()
+                    // Selecting a work tab always returns to the shell root first; the
+                    // reducer is the only writer of AppUiState.tab.
+                    navBackStack.popToRootRoute()
                     onIntent(UiIntent.SelectTab(tab))
                 }
             }
-        }
-        val openSettings = remember(navBackStack) {
-            { navBackStack.openRoute(AppRoute.Settings) }
         }
         val openLog = remember(navBackStack) {
             {
@@ -289,31 +297,23 @@ fun AppShell(
                 navBackStack.openRoute(AppRoute.Logs)
             }
         }
-        val backFromSettings = remember(navBackStack, onIntent, settingsReturnTab) {
-            {
-                navBackStack.popRoute()
-                if (state.tab == ShellTab.Settings) {
-                    onIntent(
-                        UiIntent.SelectTab(
-                            ShellTabPersistence.decode(settingsReturnTab) ?: ShellTab.Files,
-                        ),
-                    )
-                }
-            }
+        // The work tab stayed selected underneath the route, so Back only pops it.
+        val backFromSettings = remember(navBackStack) {
+            { navBackStack.popRoute() }
         }
         val requestEject = remember(onIntent) { { onIntent(UiIntent.RequestEject) } }
         val requestEjectRescan = remember(onIntent) { { onIntent(UiIntent.RequestEjectRescan) } }
         val readOnlyReturn = remember(operationOriginTab, lastWorkTab) {
             ShellTabPersistence.decode(operationOriginTab ?: lastWorkTab)
         }
-        val shellTabsModel = remember(state.tab, operationLocked, readOnlyReturn) {
+        val shellTabsModel = remember(activeTab, operationLocked, readOnlyReturn) {
             ShellTabsModel(
                 PrimaryShellTabs.map { tab ->
                     ShellTabEntry(
                         tab = tab,
                         enabled = !shellTabSwitchBlocked(
                             tab = tab,
-                            selected = state.tab,
+                            selected = activeTab,
                             operationLocked = operationLocked,
                             readOnlyReturn = readOnlyReturn,
                         ),
@@ -326,21 +326,6 @@ fun AppShell(
                 state.tab == ShellTab.Partitions
             ) {
                 lastWorkTab = state.tab.name
-            }
-            // A child may still ask for SelectTab(Settings); promote it to the route.
-            if (state.tab == ShellTab.Settings) {
-                navBackStack.openRoute(AppRoute.Settings)
-            }
-        }
-        // Leaving the Settings route while the reducer still reports the Settings tab
-        // restores the work tab captured before the route opened.
-        LaunchedEffect(currentRoute) {
-            if (currentRoute != AppRoute.Settings && state.tab == ShellTab.Settings) {
-                onIntent(
-                    UiIntent.SelectTab(
-                        ShellTabPersistence.decode(settingsReturnTab) ?: ShellTab.Files,
-                    ),
-                )
             }
         }
         LaunchedEffect(operationLocked, operationToken) {
@@ -363,16 +348,18 @@ fun AppShell(
         // Modal pick task owns Back: cancel routes through the reducer, and Back stays
         // inert while a copy runs or a confirmation is open (the reducer keeps the
         // picker and reports why). Journal/Settings handlers are disabled while pickOpen.
-        BackHandler(enabled = pickOpen) {
+        BackHandler(enabled = shellRouteActive && pickOpen) {
             onIntent(UiIntent.CancelFilesPick)
         }
         BackHandler(
-            enabled = !pickOpen && state.tab == ShellTab.Files &&
+            enabled = shellRouteActive && !pickOpen && activeTab == ShellTab.Files &&
                 state.currentPath != "/" && !operationLocked,
         ) {
             onIntent(UiIntent.NavigateUp)
         }
-        BackHandler(enabled = !pickOpen && state.tab == ShellTab.Diagnostics) {
+        BackHandler(
+            enabled = shellRouteActive && !pickOpen && activeTab == ShellTab.Diagnostics,
+        ) {
             if (!(operationLocked && operationOriginTab == ShellTab.Diagnostics.name)) {
                 onIntent(
                     UiIntent.SelectTab(
@@ -386,10 +373,10 @@ fun AppShell(
         // subfolder is included because its NavigateUp handler is disabled while locked;
         // Diagnostics only when it has no safe tab to return to (its own origin).
         BackHandler(
-            enabled = !pickOpen && operationLocked && (
-                state.tab == ShellTab.Files || state.tab == ShellTab.Partitions ||
-                    state.tab == ShellTab.Ventoy ||
-                    (state.tab == ShellTab.Diagnostics &&
+            enabled = shellRouteActive && !pickOpen && operationLocked && (
+                activeTab == ShellTab.Files || activeTab == ShellTab.Partitions ||
+                    activeTab == ShellTab.Ventoy ||
+                    (activeTab == ShellTab.Diagnostics &&
                         operationOriginTab == ShellTab.Diagnostics.name)
                 ),
         ) {
@@ -580,7 +567,7 @@ fun AppShell(
                             onStartRescueBackup = onStartRescueBackup,
                             onCreateGptCopy = onCreateGptCopy,
                             backupFolderGrantValid = backupFolderGrantValid,
-                            onBackFromSettings = backFromSettings,
+                            onOpenSettings = openSettings,
                             onRequestUsbPermission = onRequestUsbPermission,
                             onOpenSmartDetails = {
                                 navBackStack.openRoute(AppRoute.SmartDetails)
@@ -624,7 +611,7 @@ fun AppShell(
                     navigationSuiteItems = {
                         shellTabsModel.entries.forEach { entry ->
                             item(
-                                selected = state.tab == entry.tab,
+                                selected = activeTab == entry.tab,
                                 onClick = { onSelectTab(entry.tab) },
                                 enabled = entry.enabled,
                                 icon = { TabIcon(entry.tab) },

@@ -458,6 +458,23 @@ object UiStateHostCheck {
         // Theme has exactly two states; dark is the default.
         val defaultTheme = AppUiState()
         require(defaultTheme.darkTheme) { "expected dark theme by default" }
+
+        // Tab ownership: work tabs are stored in AppUiState.tab; Settings is a route.
+        require(!ShellTab.Settings.isWorkTab) { "Settings must stay route-only" }
+        require(ShellTab.entries.count { it.isWorkTab } == 4) {
+            "expected four work tabs, got ${ShellTab.entries.count { it.isWorkTab }}"
+        }
+        val settingsSelection = UiReducer.reduce(defaultTheme, UiIntent.SelectTab(ShellTab.Settings))
+        require(settingsSelection.state == defaultTheme) {
+            "SelectTab(Settings) must not write the work tab"
+        }
+        require(settingsSelection.effects.isEmpty()) {
+            "SelectTab(Settings) must not emit effects"
+        }
+        for (tab in ShellTab.entries.filter { it.isWorkTab }) {
+            val selected = UiReducer.reduce(defaultTheme, UiIntent.SelectTab(tab)).state
+            require(selected.tab == tab) { "work tab $tab was not selected" }
+        }
         val lightTheme = UiReducer.reduce(defaultTheme, UiIntent.ToggleTheme).state
         require(lightTheme.darkTheme == false) { "expected light theme false" }
         val backToDark = UiReducer.reduce(lightTheme, UiIntent.ToggleTheme).state

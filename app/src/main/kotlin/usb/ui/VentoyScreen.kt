@@ -80,6 +80,7 @@ fun VentoyScreen(
     onRequestUsbPermission: () -> Unit = {},
     onOpenPlugins: () -> Unit = {},
     onOpenMokGuide: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     // Absent/Disconnected hides device-gated actions; Busy keeps them with enabled guards.
     val usbGone = isUsbDetached(state.presence)
@@ -303,7 +304,7 @@ fun VentoyScreen(
             DetachedUsbScaffold(
                 presence = state.presence,
                 onRequestPermission = onRequestUsbPermission,
-                onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
+                onOpenSettings = onOpenSettings,
                 modifier = Modifier.fillMaxSize(),
                 opaque = true,
                 ejected = state.ejected,

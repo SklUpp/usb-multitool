@@ -92,6 +92,14 @@ internal fun MutableList<AppRoute>.popRoute() {
     if (size > 1) removeAt(lastIndex)
 }
 
+/**
+ * Pop every overlay back to the work shell. Selecting a work tab never leaves a route
+ * beneath it, so the back stack has exactly one root when tab content is visible.
+ */
+internal fun MutableList<AppRoute>.popToRootRoute() {
+    while (size > 1) removeAt(lastIndex)
+}
+
 /** Shared secondary-route top bar: title, back, no status-bar inset (shell already pads). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

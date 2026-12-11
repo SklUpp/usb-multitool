@@ -47,26 +47,24 @@ class ShellLogBehaviorTest {
     }
 
     @Test
-    fun readOnlyTabsOpenWhileOperationRunsButPrimaryTabsRemainBlocked() {
+    fun readOnlyDiagnosticsOpensWhileOperationRunsButPrimaryTabsRemainBlocked() {
         val running = AppUiState(
             presence = DevicePresence.Ready,
             tab = ShellTab.Partitions,
             operation = runningOperation(),
         )
-        for (target in listOf(ShellTab.Settings, ShellTab.Diagnostics)) {
-            val opened = UiReducer.reduce(running, UiIntent.SelectTab(target)).state
-            assertEquals(target, opened.tab)
-            assertFalse(opened.actionsEnabled)
-        }
+        val opened = UiReducer.reduce(running, UiIntent.SelectTab(ShellTab.Diagnostics)).state
+        assertEquals(ShellTab.Diagnostics, opened.tab)
+        assertFalse(opened.actionsEnabled)
+
+        // Settings is a Navigation 3 route; its selection never writes the work tab.
+        val ignoredSettings = UiReducer.reduce(running, UiIntent.SelectTab(ShellTab.Settings))
+        assertEquals(running, ignoredSettings.state)
+        assertTrue(ignoredSettings.effects.isEmpty())
+
         val blocked = UiReducer.reduce(running, UiIntent.SelectTab(ShellTab.Files)).state
         assertEquals(ShellTab.Partitions, blocked.tab)
         assertEquals(UiMessage.Key(UiMessageKey.WaitForOperation), blocked.statusMessage)
-
-        val backFromSettings = UiReducer.reduce(
-            running.copy(tab = ShellTab.Settings),
-            UiIntent.SelectTab(ShellTab.Files),
-        ).state
-        assertEquals(ShellTab.Files, backFromSettings.tab)
     }
 
     @Test

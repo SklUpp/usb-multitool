@@ -803,14 +803,28 @@ enum class ShellTab {
     Ventoy,
     Partitions,
     Diagnostics,
-    /** App preferences and local settings; persisted by [ShellTabPersistence] by name. */
+    /**
+     * App preferences and local settings. Navigation 3 owns this destination as a route;
+     * it is never stored in [AppUiState.tab] and never persisted by [ShellTabPersistence].
+     */
     Settings,
+    ;
+
+    /**
+     * Work tabs own [AppUiState.tab] and are the only values [UiIntent.SelectTab] applies.
+     * Settings is an overlay route, so selecting it mutates the back stack instead.
+     */
+    val isWorkTab: Boolean get() = this != Settings
 }
 
 
 data class AppUiState(
     val presence: DevicePresence = DevicePresence.Absent,
     val device: DeviceIdentity? = null,
+    /**
+     * Selected work tab ([ShellTab.isWorkTab]). Settings is never stored here: its route
+     * lives in the Navigation 3 back stack, and the visible tab is derived from both.
+     */
     val tab: ShellTab = ShellTab.Files,
     val language: AppLanguage = AppLanguage.System,
     val partitions: List<PartitionTab> = emptyList(),

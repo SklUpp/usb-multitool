@@ -42,6 +42,23 @@ class ShellTabPersistenceTest {
     }
 
     @Test
+    fun settingsRouteIsNotARestorableTab() {
+        // Direct decode still names the route; only persistence filters it.
+        assertEquals(ShellTab.Settings, ShellTabPersistence.decode("Settings"))
+        val handle = SavedStateHandle(mapOf(ShellTabPersistence.KEY to "Settings"))
+        assertNull(ShellTabPersistence.read(handle))
+    }
+
+    @Test
+    fun writingSettingsKeepsThePreviousWorkTab() {
+        val handle = SavedStateHandle()
+        ShellTabPersistence.write(handle, ShellTab.Ventoy)
+        ShellTabPersistence.write(handle, ShellTab.Settings)
+        assertEquals(ShellTab.Ventoy, ShellTabPersistence.read(handle))
+        assertEquals("Ventoy", handle.get<String>(ShellTabPersistence.KEY))
+    }
+
+    @Test
     fun wrongTypeSavedValueReadsAsAbsent() {
         val handle = SavedStateHandle(mapOf(ShellTabPersistence.KEY to 42))
         assertNull(ShellTabPersistence.read(handle))

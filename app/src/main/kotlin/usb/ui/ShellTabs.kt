@@ -113,7 +113,7 @@ internal fun ShellTabs(
     onStartRescueBackup: () -> Unit,
     onCreateGptCopy: () -> Unit,
     backupFolderGrantValid: () -> Boolean,
-    onBackFromSettings: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRequestUsbPermission: () -> Unit = {},
     onOpenSmartDetails: () -> Unit = {},
     onOpenVentoyPlugins: () -> Unit = {},
@@ -169,7 +169,7 @@ internal fun ShellTabs(
                         DetachedUsbScaffold(
                             presence = state.presence,
                             onRequestPermission = onRequestUsbPermission,
-                            onOpenSettings = { onIntent(UiIntent.SelectTab(ShellTab.Settings)) },
+                            onOpenSettings = onOpenSettings,
                             modifier = Modifier.fillMaxSize(),
                             ejected = state.ejected,
                             onRescan = { onIntent(UiIntent.RequestEjectRescan) },
@@ -198,6 +198,7 @@ internal fun ShellTabs(
                                 onRequestUsbPermission = onRequestUsbPermission,
                                 onOpenPlugins = onOpenVentoyPlugins,
                                 onOpenMokGuide = onOpenVentoyMokGuide,
+                                onOpenSettings = onOpenSettings,
                             )
                             ShellTab.Partitions -> PartitionsScreen(
                                 state = state,

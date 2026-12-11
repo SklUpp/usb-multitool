@@ -60,7 +60,7 @@ class ShellTabLifecycleTest {
 
     @Test
     fun detachPreservesTabAndClearsAttachmentScopedState() {
-        for (tab in ShellTab.entries) {
+        for (tab in ShellTab.entries.filter { it.isWorkTab }) {
             val detached =
                 UiReducer.reduce(
                     ready(tab),

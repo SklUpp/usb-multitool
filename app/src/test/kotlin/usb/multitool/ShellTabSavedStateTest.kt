@@ -66,4 +66,15 @@ class ShellTabSavedStateTest {
         assertEquals(ShellTab.Files, vm.state.tab)
         assertEquals(ShellTab.Files, ShellTabPersistence.read(handle))
     }
+
+    @Test
+    fun settingsRouteSavedByOlderBuildRestoresTheDefaultWorkTab() {
+        // Settings moved from a stored tab to a Navigation 3 route; an old handle that
+        // still says "Settings" must restore a work tab, never the route value.
+        val handle = SavedStateHandle(mapOf(ShellTabPersistence.KEY to ShellTab.Settings.name))
+        val vm = MainViewModel(RuntimeEnvironment.getApplication(), handle)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertEquals(ShellTab.Files, vm.state.tab)
+        assertEquals(ShellTab.Files, ShellTabPersistence.read(handle))
+    }
 }
