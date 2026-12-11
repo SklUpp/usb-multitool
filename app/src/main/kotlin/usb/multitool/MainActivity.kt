@@ -21,6 +21,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,7 +60,15 @@ import usb.ui.stageVerdict
 
 class MainActivity : ComponentActivity() {
     private val viewModel by lazy {
-        ViewModelProvider(this)[MainViewModel::class.java]
+        // Composition root: the only production place that resolves the disk singleton.
+        ViewModelProvider(
+            this,
+            viewModelFactory {
+                initializer {
+                    MainViewModel(application, createSavedStateHandle(), DiskController.get())
+                }
+            },
+        )[MainViewModel::class.java]
     }
 
     /** Collects reducer picker cancellations while this Activity instance is alive. */

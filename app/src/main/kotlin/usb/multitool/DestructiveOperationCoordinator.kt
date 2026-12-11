@@ -65,6 +65,8 @@ internal class DestructiveOperationCoordinator(
     private val attachGeneration: () -> Long,
     private val openRawDisk: ((AttachmentState.Snapshot<UsbDevice>) -> UsbDevice?) -> UsbOpenBoundary.RawUsbSession?,
     private val intents: (UiIntent) -> Unit,
+    /** Disk port; never resolve the process singleton here. */
+    private val disk: usb.service.DiskWorkAccess,
     /** Post-transition samples only; the reducer sees just the first Running update. */
     private val publishProgress: (OperationProgress) -> Unit,
     private val logLine: (String) -> String,
@@ -864,7 +866,7 @@ internal class DestructiveOperationCoordinator(
                     }
                 }
                 val isCooperative = action.cooperative
-                val handle = DiskController.get().submit(op, token)
+                val handle = disk.submit(op, token)
                 if (isCooperative) setActiveHandle(handle)
                 activeHandles.add(handle)
                 intents(

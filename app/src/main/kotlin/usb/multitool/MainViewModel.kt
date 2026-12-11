@@ -514,6 +514,7 @@ class MainViewModel(
     private val destructive by lazy {
         DestructiveOperationCoordinator(
             application = getApplication(),
+            disk = disk,
             scope = scope,
             state = { state },
             attachGeneration = { attachGeneration },
