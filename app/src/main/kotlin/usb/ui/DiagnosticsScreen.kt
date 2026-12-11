@@ -255,6 +255,7 @@ fun DiagnosticsScreen(
             }
             }
 
+            item(key = "exfat", contentType = "card") {
             val exfatPartitions = state.partitions
                 .filter { it.filesystemId == usb.fs.FilesystemId.EXFAT }
             var exfatPartitionId by rememberSaveable(state.device?.attachGeneration) {
@@ -266,7 +267,6 @@ fun DiagnosticsScreen(
                 ?: state.selectedPartition()
                     ?.takeIf { it.filesystemId == usb.fs.FilesystemId.EXFAT }
                 ?: exfatPartitions.firstOrNull()
-            item(key = "exfat", contentType = "card") {
             SectionCard(
                 title = stringResource(R.string.diagnostics_exfat_title),
                 subtitle = stringResource(R.string.diagnostics_exfat_subtitle),
