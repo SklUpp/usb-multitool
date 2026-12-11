@@ -25,10 +25,10 @@ data class BenchmarkReport(
 
 class UnsafeBenchmarkTargetException(message: String) : Exception(message)
 
-object Diagnostics {
-    /** Consecutive zero-byte reads tolerated before the stream is declared stalled. */
-    private const val ZERO_READ_LIMIT = 8
+/** Consecutive zero-byte reads tolerated before a restore stream is declared stalled. */
+private const val ZERO_READ_LIMIT = 8
 
+object Diagnostics {
     /** One SCSI-sized batch per iteration; per-sector reads only after a medium error. */
     internal const val SCAN_CHUNK_BYTES = 1024 * 1024
 

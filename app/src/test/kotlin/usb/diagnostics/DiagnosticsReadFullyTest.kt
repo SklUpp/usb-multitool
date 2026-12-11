@@ -22,7 +22,7 @@ class DiagnosticsReadFullyTest {
     @Test
     fun stalledStreamFailsInsteadOfHanging() {
         val stream = CountedInputStream(ScriptedStream(generateSequence { 0 }.iterator()))
-        val failure = runCatching { Diagnostics.readFully(stream, ByteArray(8), 8) }.exceptionOrNull()
+        val failure = runCatching { Rescue.readFully(stream, ByteArray(8), 8) }.exceptionOrNull()
         assertEquals(IOException::class.java, failure?.javaClass)
         assertEquals("stream made no progress during restore verify", failure?.message)
     }
@@ -31,13 +31,13 @@ class DiagnosticsReadFullyTest {
     fun zeroReadsBetweenProgressAreTolerated() {
         val stream = CountedInputStream(ScriptedStream(listOf(0, 3, 0, 0, 2, -1).iterator()))
         val buffer = ByteArray(8)
-        assertEquals(5, Diagnostics.readFully(stream, buffer, 8))
+        assertEquals(5, Rescue.readFully(stream, buffer, 8))
         assertArrayEquals(byteArrayOf(1, 2, 3, 1, 2, 0, 0, 0), buffer)
     }
 
     @Test
     fun eofBeforeLengthReturnsBytesRead() {
         val stream = CountedInputStream(ScriptedStream(listOf(2, -1).iterator()))
-        assertEquals(2, Diagnostics.readFully(stream, ByteArray(8), 8))
+        assertEquals(2, Rescue.readFully(stream, ByteArray(8), 8))
     }
 }
