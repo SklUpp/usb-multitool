@@ -1211,6 +1211,9 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        // A timed-out or invalidated picker never delivers a result; without this sweep
+        // its reserved lane would answer Busy to every later request on that contract.
+        safPicks.releaseRetired()
         val live = viewModel.state.device
         windowsImportCoordinator.onResume(
             identity = live?.identity,

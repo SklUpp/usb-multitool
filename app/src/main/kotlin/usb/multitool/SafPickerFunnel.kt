@@ -225,6 +225,10 @@ internal class SafPickerFunnel(caller: ActivityResultCaller) {
      * Retire an outstanding request without publishing a result. The lane stays reserved
      * until the system delivers that picker's result, so a late callback can never be
      * attributed to the next request on the same contract.
+     *
+     * Call [releaseRetired] once the Activity is visible again: a timeout or invalidation
+     * guarantees that no system result will arrive, and a permanently void lane would
+     * report [SafLaunchResult.Busy] forever.
      */
     fun cancel(kind: SafPickKind): Boolean {
         val slot = pending[kind.channel] ?: return false
@@ -232,6 +236,11 @@ internal class SafPickerFunnel(caller: ActivityResultCaller) {
         if (request.kind != kind) return false
         pending[kind.channel] = Pending(slot.generation, null)
         return true
+    }
+
+    /** Drop void lanes; only call when a pending system result can no longer arrive. */
+    fun releaseRetired() {
+        pending.entries.removeAll { it.value.request == null }
     }
 
     fun save(outState: Bundle) {
