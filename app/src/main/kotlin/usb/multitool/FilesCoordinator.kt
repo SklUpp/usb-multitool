@@ -22,7 +22,6 @@ import usb.files.UsbVolume
 import usb.fs.UsbFsDirEntry
 import usb.operation.DiskOperation
 import usb.saf.SafBackupFolder
-import usb.saf.SafDocument
 import usb.files.transfer.UploadCursor
 import usb.service.OperationHandle
 import usb.service.OperationSubmitter

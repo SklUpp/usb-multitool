@@ -445,7 +445,7 @@ object UploadService {
                         depth = depth + 1,
                         relativePath = relativePath + childName,
                         resumePath = childResume,
-                        resumeRemainingChildren = null,
+                        resumeRemainingChildren = resumeRemainingChildren,
                         park = park,
                         onCursor = onCursor,
                         topRoot = topRoot,
