@@ -611,19 +611,49 @@ object UiStateHostCheck {
         require(bypassKeep.vtoyBypassChecks == null)
         val localToggle = UiReducer.reduce(bypassKeep, UiIntent.SetVtoyLocalAccount(true)).state
         require(localToggle.vtoyLocalAccount == true)
-        val candidate = UiReducer.reduce(ready, UiIntent.LinkOverwriteAvailable("win.iso")).state
-        require(candidate.linkOverwriteCandidate == "win.iso")
-        require(candidate.linkOverwriteCandidateIdentity == device.identity)
-        val sameDiskOverwrite = UiReducer.reduce(candidate, UiIntent.RequestLinkOverwrite("win.iso")).state
-        require(sameDiskOverwrite.pendingConfirmation?.linkOverwrite == true)
-        val detached = UiReducer.reduce(candidate, UiIntent.DeviceChanged(DevicePresence.Disconnected)).state
-        require(detached.linkOverwriteCandidate == null)
-        require(detached.linkOverwriteCandidateIdentity == null)
-        require(UiReducer.reduce(detached, UiIntent.RequestLinkOverwrite("win.iso")).state.pendingConfirmation == null)
-        val otherDevice = device.copy(label = "Other USB", serialNumber = "other")
-        val deviceSwitched = UiReducer.reduce(candidate, UiIntent.DeviceChanged(DevicePresence.Ready, otherDevice)).state
-        require(deviceSwitched.linkOverwriteCandidate == null)
-        require(UiReducer.reduce(deviceSwitched, UiIntent.RequestLinkOverwrite("win.iso")).state.pendingConfirmation == null)
+        val overwriteIntent = UiIntent.LinkOverwriteAvailable(
+            fileName = "win.iso",
+            imagePaths = listOf("/ISO/win.iso"),
+            templatePath = "/ventoy/unattend.xml",
+            templateSha256 = "0f00",
+            allowDestructiveTemplate = true,
+            expectedIdentity = device.identity,
+            expectedAttachGeneration = device.attachGeneration,
+        )
+        val overwrite = UiReducer.reduce(ready, overwriteIntent).state
+        val overwriteConfirm = overwrite.pendingConfirmation
+        require(overwriteConfirm?.action == DestructiveAction.VENTOY_LINK_XML)
+        require(overwriteConfirm.linkOverwrite) { "overwrite flag missing" }
+        require(overwriteConfirm.isoName == "win.iso")
+        require(overwriteConfirm.imagePaths == listOf("/ISO/win.iso"))
+        require(overwriteConfirm.templatePath == "/ventoy/unattend.xml")
+        require(overwriteConfirm.templateSha256 == "0f00")
+        require(overwriteConfirm.allowDestructiveTemplate) { "destructive opt-in dropped" }
+        require(overwriteConfirm.identity == device)
+        val overwriteConfirmed = UiReducer.reduce(overwrite, UiIntent.ConfirmDestructive)
+        val overwriteEffect = overwriteConfirmed.effects.single() as UiEffect.LinkXml
+        require(overwriteEffect.linkOverwrite)
+        require(overwriteEffect.allowDestructiveTemplate) { "destructive opt-in lost on confirm" }
+        require(overwriteEffect.imagePaths == listOf("/ISO/win.iso"))
+        require(overwriteEffect.templatePath == "/ventoy/unattend.xml")
+        require(overwriteEffect.confirmation.templateSha256 == "0f00")
+        val plainOverwrite = UiReducer.reduce(
+            ready,
+            overwriteIntent.copy(allowDestructiveTemplate = false),
+        ).state
+        require(plainOverwrite.pendingConfirmation?.allowDestructiveTemplate == false)
+        val plainLink = UiReducer.reduce(plainOverwrite, UiIntent.ConfirmDestructive)
+            .effects.single() as UiEffect.LinkXml
+        require(!plainLink.allowDestructiveTemplate) { "plain overwrite must stay non-destructive" }
+        val overwriteCancelled = UiReducer.reduce(overwrite, UiIntent.DismissConfirmation)
+        require(overwriteCancelled.state.pendingConfirmation == null)
+        require(overwriteCancelled.effects.isEmpty()) { "cancel must not write" }
+        val staleOverwrite = UiReducer.reduce(
+            ready.copy(device = device.copy(attachGeneration = device.attachGeneration + 1L)),
+            overwriteIntent,
+        ).state
+        require(staleOverwrite.pendingConfirmation == null)
+        require(staleOverwrite.statusMessage == UiMessage.Key(UiMessageKey.LinkMismatch))
 
         val cancelEffect = UiReducer.reduce(ready, UiIntent.CancelOperation(token))
         require(cancelEffect.effects.isEmpty()) { "inactive token must not cancel" }

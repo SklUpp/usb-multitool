@@ -1277,9 +1277,13 @@ class MainViewModel(
                         ) {
                             onIntent(
                                 UiIntent.LinkOverwriteAvailable(
-                                    primaryImage,
-                                    imagePaths,
-                                    effect.templatePath,
+                                    fileName = primaryImage,
+                                    imagePaths = imagePaths,
+                                    templatePath = effect.templatePath,
+                                    templateSha256 = confirmed.templateSha256,
+                                    allowDestructiveTemplate = effect.allowDestructiveTemplate,
+                                    expectedIdentity = deviceIdentity,
+                                    expectedAttachGeneration = confirmed.identity.attachGeneration,
                                 ),
                             )
                         }

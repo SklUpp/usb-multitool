@@ -83,76 +83,36 @@ internal object VentoyReducer {
             }
         }
 
-        UiIntent.DismissLinkOverwrite ->
-            ReduceResult(
-                state.copy(
-                    linkOverwriteCandidate = null,
-                    linkOverwriteCandidateIdentity = null,
-                    linkOverwriteCandidateGeneration = null,
-                    linkOverwriteCandidatePaths = emptyList(),
-                    linkOverwriteCandidateTemplatePath = null,
-                    // Carried forward, not a new emission: no sequence bump.
-                    statusMessage = state.statusMessage.takeUnless {
-                        it == UiMessage.Key(UiMessageKey.LinkOverwriteNeeded)
-                    },
-                ),
-            )
-        is UiIntent.RequestLinkOverwrite -> {
-            val device = state.device
-            val candidateMatches =
-                state.linkOverwriteCandidate == intent.fileName &&
-                    state.linkOverwriteCandidateIdentity == device?.identity &&
-                    state.linkOverwriteCandidateGeneration == device?.attachGeneration
-            if (!state.actionsEnabled || device == null) {
-                ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.NoDeviceForLink)))
-            } else if (!candidateMatches) {
-                ReduceResult(state.copy(
-                    linkOverwriteCandidate = null,
-                    linkOverwriteCandidateIdentity = null,
-                    linkOverwriteCandidateGeneration = null,
-                    linkOverwriteCandidatePaths = emptyList(),
-                    linkOverwriteCandidateTemplatePath = null,
-                ).withStatus(UiMessage.Key(UiMessageKey.LinkMismatch)))
-            } else {
-                val paths =
-                    intent.imagePaths.takeIf { it.isNotEmpty() }
-                        ?: state.linkOverwriteCandidatePaths.takeIf { it.isNotEmpty() }
-                        ?: listOf(intent.fileName)
-                ReduceResult(state.copy(
-                    pendingConfirmation = DestructiveConfirmation.request(
-                        device,
-                        DestructiveAction.VENTOY_LINK_XML,
-                        isoName = intent.fileName,
-                        linkOverwrite = true,
-                        imagePaths = paths,
-                        templatePath = intent.templatePath ?: state.linkOverwriteCandidateTemplatePath,
-                    ),
-                    linkOverwriteCandidate = null,
-                    linkOverwriteCandidateIdentity = null,
-                    linkOverwriteCandidateGeneration = null,
-                    linkOverwriteCandidatePaths = emptyList(),
-                    linkOverwriteCandidateTemplatePath = null,
-                ).withStatus(null))
-            }
-        }
         is UiIntent.LinkOverwriteAvailable -> {
             val device = state.device
-            if (!state.actionsEnabled || device == null) {
-                ReduceResult(state.copy(
-                    linkOverwriteCandidate = null,
-                    linkOverwriteCandidateIdentity = null,
-                    linkOverwriteCandidateGeneration = null,
-                    linkOverwriteCandidatePaths = emptyList(),
-                    linkOverwriteCandidateTemplatePath = null,
-                ))
-            } else {
-                ReduceResult(state.copy(
-                    linkOverwriteCandidate = intent.fileName,
-                    linkOverwriteCandidateIdentity = device.identity,
-                    linkOverwriteCandidateGeneration = device.attachGeneration,
-                    linkOverwriteCandidatePaths = intent.imagePaths,
-                    linkOverwriteCandidateTemplatePath = intent.templatePath,
-                ).withStatus(UiMessage.Key(UiMessageKey.LinkOverwriteNeeded)))
+            val stalePin =
+                device != null &&
+                    ((intent.expectedIdentity != null && intent.expectedIdentity != device.identity) ||
+                        (intent.expectedAttachGeneration != null &&
+                            intent.expectedAttachGeneration != device.attachGeneration))
+            when {
+                !state.actionsEnabled || device == null ->
+                    ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.NoDeviceForLink)))
+                stalePin ->
+                    ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.LinkMismatch)))
+                else -> {
+                    val paths =
+                        intent.imagePaths.takeIf { it.isNotEmpty() } ?: listOf(intent.fileName)
+                    ReduceResult(
+                        state.copy(
+                            pendingConfirmation = DestructiveConfirmation.request(
+                                device = device,
+                                action = DestructiveAction.VENTOY_LINK_XML,
+                                isoName = intent.fileName,
+                                linkOverwrite = true,
+                                imagePaths = paths,
+                                templatePath = intent.templatePath,
+                                allowDestructiveTemplate = intent.allowDestructiveTemplate,
+                                templateSha256 = intent.templateSha256,
+                            ),
+                        ).withStatus(null),
+                    )
+                }
             }
         }
 

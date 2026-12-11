@@ -237,8 +237,6 @@ internal object OperationReducer {
             ventoyIsoSha256 = emptyMap(),
             ventoyIsoHashingPath = null,
 
-            linkOverwriteCandidatePaths = emptyList(),
-            linkOverwriteCandidateTemplatePath = null,
             pendingIsoImport = null,
             deferredIsoImport = null,
             isoImportError = null,

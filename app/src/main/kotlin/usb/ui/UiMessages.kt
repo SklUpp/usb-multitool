@@ -57,7 +57,6 @@ fun UiMessage.localized(): String =
             UiMessageKey.NoIsoForLink -> stringResource(R.string.msg_no_iso_for_link)
             UiMessageKey.NoDeviceForLink -> stringResource(R.string.msg_no_device_for_link)
             UiMessageKey.LinkMismatch -> stringResource(R.string.msg_link_mismatch)
-            UiMessageKey.LinkOverwriteNeeded -> stringResource(R.string.msg_link_overwrite_needed)
             UiMessageKey.EfiPartitionMissing ->
                 stringResource(R.string.msg_efi_partition_missing, *safeArgs.toTypedArray())
             UiMessageKey.EfiGeometryUnknown -> stringResource(R.string.msg_efi_geometry_unknown)

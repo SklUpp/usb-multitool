@@ -717,35 +717,6 @@ fun AppShell(
         }
 
 
-        state.linkOverwriteCandidate
-            ?.let { candidate ->
-                AppAlertDialog(
-                    onDismissRequest = { onIntent(UiIntent.DismissLinkOverwrite) },
-                    title = { Text(stringResource(R.string.status_overwrite_title)) },
-                    text = {
-                        Text(stringResource(R.string.status_link_exists, candidate.substringAfterLast('/')))
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                onIntent(
-                                    UiIntent.RequestLinkOverwrite(
-                                        fileName = candidate,
-                                        imagePaths = state.linkOverwriteCandidatePaths,
-                                        templatePath = state.linkOverwriteCandidateTemplatePath,
-                                    ),
-                                )
-                            },
-                        ) { Text(stringResource(R.string.status_overwrite)) }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { onIntent(UiIntent.DismissLinkOverwrite) }) {
-                            Text(stringResource(R.string.action_cancel))
-                        }
-                    },
-                )
-            }
-
         if (statusDialogOpen) {
             StatusDialog(
                 state = state,
@@ -767,7 +738,6 @@ fun AppShell(
         }
 
         state.pendingConfirmation
-            ?.takeIf { state.linkOverwriteCandidate == null }
             ?.let { confirmation ->
             // Explicit acknowledgement remains mandatory. Wipe also waits three seconds;
             // no hold gesture or text input can bypass this delay.

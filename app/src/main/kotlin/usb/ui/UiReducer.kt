@@ -199,18 +199,19 @@ sealed class UiIntent {
 
     data object DismissConfirmation : UiIntent()
 
-    data class RequestLinkOverwrite(
-        val fileName: String,
-        val imagePaths: List<String> = emptyList(),
-        val templatePath: String? = null,
-    ) : UiIntent()
-
-    data object DismissLinkOverwrite : UiIntent()
-
+    /**
+     * The link attempt hit an existing XML link. Post the overwrite confirmation
+     * directly; [expectedIdentity]/[expectedAttachGeneration] pin the stick the
+     * failed attempt ran against so a stale answer cannot target a new one.
+     */
     data class LinkOverwriteAvailable(
         val fileName: String,
         val imagePaths: List<String> = emptyList(),
         val templatePath: String? = null,
+        val templateSha256: String? = null,
+        val allowDestructiveTemplate: Boolean = false,
+        val expectedIdentity: String? = null,
+        val expectedAttachGeneration: Long? = null,
     ) : UiIntent()
 
     data class IsoActionRequested(
@@ -1918,13 +1919,6 @@ object UiReducer {
                     windowsImageLinksIdentity =
                         if (keepVentoy) state.windowsImageLinksIdentity else null,
                     pendingWindowsUnlink = null,
-                    // A refresh may change either file; never keep a half-populated
-                    // overwrite dialog that can retarget with fallback values.
-                    linkOverwriteCandidate = null,
-                    linkOverwriteCandidateIdentity = null,
-                    linkOverwriteCandidateGeneration = null,
-                    linkOverwriteCandidatePaths = emptyList(),
-                    linkOverwriteCandidateTemplatePath = null,
                     // A dropped stick pin must not keep reading another geometry's bytes:
                     // disown the pending document/candidate reads via a generation bump.
                     // Real write errors still surface via OperationUpdated, never here.
@@ -2834,7 +2828,6 @@ object UiReducer {
         -> callbackAccepted
         is UiIntent.ConfirmDestructive,
         UiIntent.DismissConfirmation,
-        UiIntent.DismissLinkOverwrite,
         UiIntent.DismissDiskLayout,
         is UiIntent.SelectTab,
         is UiIntent.DeviceChanged,

@@ -186,9 +186,6 @@
     <string name="usb_empty_bot_note">This app uses USB BOT (bulk-only transport). UAS-only bridges are not supported.</string>
     <string name="usb_empty_grant">Grant USB permission</string>
     <string name="usb_empty_open_settings">Open settings</string>
-    <string name="status_overwrite_title">Ventoy link overwrite</string>
-    <string name="status_link_exists">Link for %1$s already exists.</string>
-    <string name="status_overwrite">Overwrite link</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
     <string name="language_label">Language</string>
@@ -471,7 +468,6 @@
     <string name="msg_no_iso_for_link">Pick an ISO image to link</string>
     <string name="msg_no_device_for_link">Connect a drive to link an ISO.</string>
     <string name="msg_link_mismatch">The selected ISO does not match the current link.</string>
-    <string name="msg_link_overwrite_needed">Link exists. Overwrite required.</string>
     <string name="msg_efi_partition_missing">EFI partition %1$s is missing</string>
     <string name="msg_efi_geometry_unknown">EFI geometry is unknown; writes stay blocked.</string>
     <string name="msg_staging_file">Staged image: %1$s</string>

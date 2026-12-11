@@ -348,12 +348,10 @@ class AutounattendReloadUiTest {
     }
 
     @Test
-    fun detachAfterConsumeDropsUnlinkAndLinkCandidates() {
+    fun detachAfterConsumeDropsUnlinkCandidate() {
         val consumed = UiReducer.reduce(withConfirmedPick(), UiIntent.SelectWindowsTemplate).state
         val armed = consumed.copy(
             pendingWindowsUnlink = listOf("/ISO/win11.iso"),
-            linkOverwriteCandidatePaths = listOf("/ISO/win11.iso"),
-            linkOverwriteCandidateTemplatePath = template,
         )
         val result = UiReducer.reduce(
             armed,
@@ -361,8 +359,6 @@ class AutounattendReloadUiTest {
         )
 
         assertNull(result.state.pendingWindowsUnlink)
-        assertEquals(emptyList<String>(), result.state.linkOverwriteCandidatePaths)
-        assertNull(result.state.linkOverwriteCandidateTemplatePath)
         assertNull(result.state.windowsTemplatePath)
         assertNull(result.state.windowsTemplatePin)
     }

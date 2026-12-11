@@ -1069,27 +1069,34 @@ class UiStateMachineTest {
     }
 
     @Test
-    fun ventoyOverwriteCandidateRequiresSameAttachGeneration() {
-        val available =
-            UiReducer.reduce(ready(), UiIntent.LinkOverwriteAvailable("win11.iso")).state
-        val reattached = available.copy(
-            device = available.device!!.copy(attachGeneration = available.device!!.attachGeneration + 1L),
-        )
-        val refused = UiReducer.reduce(
-            reattached,
-            UiIntent.RequestLinkOverwrite("win11.iso"),
-        )
-        assertNull(refused.state.pendingConfirmation)
-        assertEquals(UiMessage.Key(UiMessageKey.LinkMismatch), refused.state.statusMessage)
-
+    fun ventoyOverwriteAvailableRequiresSameAttachGeneration() {
         val accepted = UiReducer.reduce(
-            available,
-            UiIntent.RequestLinkOverwrite("win11.iso"),
+            ready(),
+            UiIntent.LinkOverwriteAvailable(
+                "win11.iso",
+                expectedIdentity = device.identity,
+                expectedAttachGeneration = device.attachGeneration,
+            ),
         )
         assertEquals(
             DestructiveAction.VENTOY_LINK_XML,
             accepted.state.pendingConfirmation?.action,
         )
+        assertEquals(true, accepted.state.pendingConfirmation?.linkOverwrite)
+
+        val reattached = ready().copy(
+            device = device.copy(attachGeneration = device.attachGeneration + 1L),
+        )
+        val refused = UiReducer.reduce(
+            reattached,
+            UiIntent.LinkOverwriteAvailable(
+                "win11.iso",
+                expectedIdentity = device.identity,
+                expectedAttachGeneration = device.attachGeneration,
+            ),
+        )
+        assertNull(refused.state.pendingConfirmation)
+        assertEquals(UiMessage.Key(UiMessageKey.LinkMismatch), refused.state.statusMessage)
     }
 
     @Test

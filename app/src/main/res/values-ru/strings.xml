@@ -186,9 +186,6 @@
     <string name="usb_empty_bot_note">Приложение использует USB BOT (bulk-only transport). Мосты только с UAS не поддерживаются.</string>
     <string name="usb_empty_grant">Разрешить доступ к USB</string>
     <string name="usb_empty_open_settings">Открыть настройки</string>
-    <string name="status_overwrite_title">Перезапись связи Ventoy</string>
-    <string name="status_link_exists">Ссылка для %1$s уже существует.</string>
-    <string name="status_overwrite">Перезаписать связь</string>
     <string name="theme_dark">Тёмная</string>
     <string name="theme_light">Светлая</string>
     <string name="language_label">Язык</string>
@@ -472,7 +469,6 @@
     <string name="msg_no_iso_for_link">Выберите ISO-образ для связи</string>
     <string name="msg_no_device_for_link">Подключите накопитель, чтобы связать ISO.</string>
     <string name="msg_link_mismatch">Выбранный ISO не совпадает с текущей связью.</string>
-    <string name="msg_link_overwrite_needed">Связь существует. Требуется перезапись.</string>
     <string name="msg_efi_partition_missing">Раздел EFI %1$s отсутствует</string>
     <string name="msg_efi_geometry_unknown">Геометрия EFI неизвестна; запись заблокирована.</string>
     <string name="msg_staging_file">Подготовленный образ: %1$s</string>

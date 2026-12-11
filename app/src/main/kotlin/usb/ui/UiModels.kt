@@ -158,7 +158,6 @@ enum class UiMessageKey {
     NoIsoForLink,
     NoDeviceForLink,
     LinkMismatch,
-    LinkOverwriteNeeded,
     EfiPartitionMissing,
     EfiGeometryUnknown,
     StagingFile,
@@ -960,14 +959,6 @@ data class AppUiState(
     val pendingConfirmation: DestructiveConfirmation? = null,
     /** Exact EFI override target awaiting explicit UI confirmation. */
     val pendingEfiWriteBinding: PartitionBinding? = null,
-    val linkOverwriteCandidate: String? = null,
-    /** Device identity that produced [linkOverwriteCandidate]. */
-    val linkOverwriteCandidateIdentity: String? = null,
-    /** Attach generation that produced [linkOverwriteCandidate]. */
-    val linkOverwriteCandidateGeneration: Long? = null,
-    /** Full set of image paths whose link needs explicit overwrite. */
-    val linkOverwriteCandidatePaths: List<String> = emptyList(),
-    val linkOverwriteCandidateTemplatePath: String? = null,
     /**
      * True while an accepted eject runs on IO; blocks files/disk intents and the
      * overflow eject entry. Cleared only by [UiIntent.EjectResulted].
