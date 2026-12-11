@@ -289,10 +289,20 @@ fun OperationInfo(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val metric = if (operation.bytesTotal > 0L) "${(operation.fraction * 100).toInt()}%" else null
-            val speed = operation.takeIf { it.state == OperationState.Running && it.bytesPerSecond > 0L }
+            val metric = when {
+                operation.bytesTotal <= 0L -> null
+                operation.title.reportsCurrentFileBytes() ->
+                    stringResource(
+                        R.string.op_batch_current_file_pct,
+                        (operation.fraction * 100).toInt(),
+                    )
+                else -> "${(operation.fraction * 100).toInt()}%"
+            }
+            val active = operation.state == OperationState.Running ||
+                operation.state == OperationState.Queued
+            val speed = operation.takeIf { active && it.bytesPerSecond > 0L }
                 ?.let { formatBinaryBytesPerSecond(it.bytesPerSecond, LocalAppNumberLocale.current) }
-            val eta = if (operation.state == OperationState.Running) {
+            val eta = if (active) {
                 remainingSeconds(operation.bytesDone, operation.bytesTotal, operation.bytesPerSecond)
                     ?.let { stringResource(R.string.op_eta, formatEtaDuration(it)) }
             } else {
