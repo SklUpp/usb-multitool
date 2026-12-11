@@ -546,12 +546,15 @@ internal fun requiresExplicitAcknowledgement(action: DestructiveAction): Boolean
  * Help-sheet body blocks: blank lines separate blocks, `**term**` renders bold.
  * PROSE: `**Name** is the entry name.` → bold "Name", plain remainder.
  */
+private val HELP_BLOCK_BREAK = Regex("\\n\\s*\\n")
+private val HELP_BOLD = Regex("\\*\\*(.+?)\\*\\*")
+
 internal fun helpBlocks(text: String): List<AnnotatedString> =
-    text.split(Regex("\\n\\s*\\n")).mapNotNull { block ->
+    text.split(HELP_BLOCK_BREAK).mapNotNull { block ->
         block.takeIf { it.isNotBlank() }?.let {
             buildAnnotatedString {
                 var index = 0
-                Regex("\\*\\*(.+?)\\*\\*").findAll(it).forEach { match ->
+                HELP_BOLD.findAll(it).forEach { match ->
                     append(it.substring(index, match.range.first))
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
                         append(match.groupValues[1])

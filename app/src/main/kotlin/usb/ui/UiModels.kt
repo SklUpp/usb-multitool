@@ -590,7 +590,7 @@ data class DestructiveConfirmation(
                     if (action == DestructiveAction.RAW_WRITE) rawVerifyMode else null,
                 rawExpectedSha256 =
                     if (action == DestructiveAction.RAW_WRITE &&
-                        rawExpectedSha256?.matches(Regex("[0-9a-f]{64}")) == true
+                        rawExpectedSha256?.matches(SHA256_HEX) == true
                     ) {
                         rawExpectedSha256
                     } else {
@@ -1338,7 +1338,7 @@ data class AppUiState(
 
     /** True when [rawExpectedSha256] is a complete 64-hex digest. */
     val rawExpectedSha256Valid: Boolean
-        get() = rawExpectedSha256?.matches(Regex("[0-9a-f]{64}")) == true
+        get() = rawExpectedSha256?.matches(SHA256_HEX) == true
 
     /** Verified downloaded bytes, only when the store fact is trustworthy. */
     val downloadedVentoyRelease: VentoyReleaseProvenance?
@@ -1598,10 +1598,12 @@ fun AppUiState.needsFilesystemUsageBatch(
 internal fun typeKey(entry: FileEntry): String =
     entry.name.substringAfterLast('.', "").lowercase(Locale.US)
 
+private val SHA256_HEX = Regex("[0-9a-f]{64}")
+
 /** SHA-256 text normalizer for the raw-write expected-hash field; null unless 64 hex chars. */
 fun normalizeSha256(text: String): String? {
     val normalized = text.trim().lowercase(Locale.US)
-    return normalized.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+    return normalized.takeIf { it.matches(SHA256_HEX) }
 }
 
 /**

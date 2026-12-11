@@ -1331,11 +1331,15 @@ class MainViewModel(
         }
     }
     fun onSafImagePicked(uri: Uri) {
-        trace.log("picker.image", "uri" to uri.toString())
         val resolver = getApplication<Application>().contentResolver
-        val (name, size) = contentInfo(resolver, uri)
-        onIntent(UiIntent.AppendLog(logLine("Image picked: ${name ?: "unnamed"}")))
-        onIntent(UiIntent.SetImage(uri.toString(), name, size))
+        // The ActivityResult callback is main-thread; a provider query and the trace append
+        // must not block it, so both run off-main and return as intents.
+        scope.launch(Dispatchers.IO) {
+            trace.log("picker.image", "uri" to uri.toString())
+            val (name, size) = contentInfo(resolver, uri)
+            onIntentDeferred(UiIntent.AppendLog(logLine("Image picked: ${name ?: "unnamed"}")))
+            onIntentDeferred(UiIntent.SetImage(uri.toString(), name, size))
+        }
     }
 
     /**
