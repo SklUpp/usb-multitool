@@ -267,7 +267,7 @@ internal object VentoyReducer {
                         null
                     }
                 } else {
-                    val directory = safePickPath(intent.directory ?: state.currentPath)
+                    val directory = safePickPath(intent.directory ?: state.filesScreen.currentPath)
                     when {
                         pick.purpose != FilesPickPurpose.WindowsImage ||
                             intent.kind != WindowsImportKind.Image ->
@@ -275,7 +275,7 @@ internal object VentoyReducer {
                         intent.pickSessionId != pick.sessionId ->
                             UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)
                         !pick.matches(state) -> UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)
-                        directory == null || directory != safePickPath(state.currentPath) ->
+                        directory == null || directory != safePickPath(state.filesScreen.currentPath) ->
                             UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)
                         else -> null
                     }
@@ -287,7 +287,7 @@ internal object VentoyReducer {
                             state.device?.attachGeneration !=
                             intent.expectedAttachGeneration
                     )
-            val importDirectory = pick?.let { state.currentPath } ?: intent.directory
+            val importDirectory = pick?.let { state.filesScreen.currentPath } ?: intent.directory
             if (staleContext || pickProblem != null) {
                 ReduceResult(
                     state.withStatus(pickProblem
@@ -410,8 +410,8 @@ internal object VentoyReducer {
                         pick.purpose != FilesPickPurpose.WindowsImage ||
                         !pick.matches(state) ||
                         geometryMismatch ||
-                        safePickPath(intent.directory ?: state.currentPath) !=
-                        safePickPath(state.currentPath)
+                        safePickPath(intent.directory ?: state.filesScreen.currentPath) !=
+                        safePickPath(state.filesScreen.currentPath)
                 }
             if (device == null || intent.generation != state.isoImportGeneration) {
                 // Stale result for a cancelled/replaced inspection: keep the live guard.
@@ -523,7 +523,7 @@ internal object VentoyReducer {
                         !pick.matches(state) -> true
                         else ->
                             safePickPath(proposal.directory) !=
-                                safePickPath(state.currentPath)
+                                safePickPath(state.filesScreen.currentPath)
                     }
             when {
                 proposal == null || device == null ->
@@ -617,13 +617,15 @@ internal object VentoyReducer {
                     // root and keep the pin. No Ventoy folder cache is involved.
                     ReduceResult(
                         state.copy(
-                            currentPath = path,
-                            filesListGeneration = state.filesListGeneration + 1L,
-                            filesListingState =
-                                if (loadNow) FilesListingState.Loading else FilesListingState.Stale,
                             pendingImportFolderPick = if (loadNow) intent.kind else null,
                             deferredImportFolderPick = if (loadNow) null else intent.kind,
                             pendingImportFolderPickLoad = !loadNow,
+                            filesScreen = state.filesScreen.copy(
+                                currentPath = path,
+                                filesListGeneration = state.filesScreen.filesListGeneration + 1L,
+                                filesListingState =
+                                    if (loadNow) FilesListingState.Loading else FilesListingState.Stale,
+                            )
                         ),
                         effects =
                             if (loadNow) {

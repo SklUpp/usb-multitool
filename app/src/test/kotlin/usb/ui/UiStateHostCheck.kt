@@ -60,11 +60,6 @@ object UiStateHostCheck {
                 metadataFingerprint = "base",
                 initializationMetadataFingerprintGpt = "gpt-target",
                 initializationMetadataFingerprintMbr = "mbr-target",
-                files =
-                    listOf(
-                        FileEntry("win11.iso", isDirectory = false, sizeBytes = 5_000_000_000uL),
-                    ),
-                filesListingState = FilesListingState.Loaded,
                 imageUri = "content://test/win11.iso",
                 imageName = "win11.iso",
                 imageSizeBytes = 1024L,
@@ -77,11 +72,22 @@ object UiStateHostCheck {
                         sectorSize = 512,
                         trust = usb.partition.SchemeTrust.Confirmed(TableScheme.MBR),
                     ),
+                filesScreen = FilesUiState(
+                    files =
+                        listOf(
+                            FileEntry("win11.iso", isDirectory = false, sizeBytes = 5_000_000_000uL),
+                        ),
+                    filesListingState = FilesListingState.Loaded,
+                )
             )
         require(ready.actionsEnabled)
 
         // A result only lands while its listing is in flight; Loaded states ignore it.
-        val listing = ready.copy(filesListingState = FilesListingState.Loading)
+        val listing = ready.copy(
+            filesScreen = ready.filesScreen.copy(
+                filesListingState = FilesListingState.Loading,
+            )
+        )
         val listFailed =
             UiReducer.reduce(
                 listing,
@@ -89,13 +95,13 @@ object UiStateHostCheck {
                     path = "/",
                     failure = OperationFailure.SafIo,
                     diagnostic = "Read failed",
-                    generation = ready.filesListGeneration,
+                    generation = ready.filesScreen.filesListGeneration,
                     identity = device.identity,
                     partitionId = "1",
                     attachGeneration = device.attachGeneration,
                 ),
             )
-        require(listFailed.state.filesFailure == OperationFailure.SafIo)
+        require(listFailed.state.filesScreen.filesFailure == OperationFailure.SafIo)
         val retry = UiReducer.reduce(listFailed.state, UiIntent.RefreshFiles)
         val listRecovered =
             UiReducer.reduce(
@@ -103,18 +109,18 @@ object UiStateHostCheck {
                 UiIntent.FilesListed(
                     path = "/",
                     files = emptyList(),
-                    generation = retry.state.filesListGeneration,
+                    generation = retry.state.filesScreen.filesListGeneration,
                     identity = device.identity,
                     partitionId = "1",
                     attachGeneration = device.attachGeneration,
                 ),
             )
-        require(listRecovered.state.filesFailure == null) { "successful listing must clear filesFailure" }
+        require(listRecovered.state.filesScreen.filesFailure == null) { "successful listing must clear filesFailure" }
         require(
             UiReducer.reduce(
                 listFailed.state,
                 UiIntent.DeviceChanged(DevicePresence.Ready, device, partitions = ready.partitions),
-            ).state.filesFailure == null,
+            ).state.filesScreen.filesFailure == null,
         ) { "device change must clear filesFailure" }
 
         val maxMib = PartitionRangeMath.availableMib(16_777_219UL * 2048UL, 2048UL)
@@ -439,7 +445,12 @@ object UiStateHostCheck {
             )
         require(
             UiReducer.reduce(
-                efi.copy(currentPath = "/", files = listOf(FileEntry("win11.iso", false, 0uL))),
+                efi.copy(
+                    filesScreen = efi.filesScreen.copy(
+                        currentPath = "/",
+                        files = listOf(FileEntry("win11.iso", false, 0uL)),
+                    )
+                ),
                 UiIntent.DownloadFile(downloadBinding, "content://test/out"),
             ).effects.single() is UiEffect.DownloadFile,
         ) { "download is a read path and must stay allowed" }

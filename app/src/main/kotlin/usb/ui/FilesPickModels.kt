@@ -45,7 +45,7 @@ data class UiAttachmentPin(
         if (device.identity != identity || device.attachGeneration != attachGeneration) return false
         // The pin owns the target partition; the user's current selection is UI state and may
         // legitimately change while a SAF picker is in front. Geometry below is the fence.
-        if (directory != null && state.currentPath != directory) return false
+        if (directory != null && state.filesScreen.currentPath != directory) return false
         val partition = state.partitions.firstOrNull { it.id == partitionId } ?: return false
         return partition.startLba == startLba && partition.sectorCount == sectorCount
     }
@@ -76,10 +76,10 @@ fun FilesDownloadBinding.matchesAttachment(state: AppUiState): Boolean {
 
 /** True when binding still names exact visible file on current attachment/partition. */
 fun FilesDownloadBinding.matches(state: AppUiState): Boolean {
-    if (state.filesListingState != FilesListingState.Loaded) return false
+    if (state.filesScreen.filesListingState != FilesListingState.Loaded) return false
     if (!matchesAttachment(state)) return false
-    if (state.currentPath != directory) return false
-    val entry = state.files.singleOrNull { it.name == name && !it.isDirectory } ?: return false
+    if (state.filesScreen.currentPath != directory) return false
+    val entry = state.filesScreen.files.singleOrNull { it.name == name && !it.isDirectory } ?: return false
     return entry.sizeBytes == sizeBytes
 }
 
@@ -106,10 +106,10 @@ data class FilesBatchSelection(
 
 /** True when selection still names exact visible entries on current attachment/partition. */
 fun FilesBatchSelection.matches(state: AppUiState): Boolean {
-    if (state.filesListingState != FilesListingState.Loaded) return false
+    if (state.filesScreen.filesListingState != FilesListingState.Loaded) return false
     val device = state.device ?: return false
     if (device.identity != identity || device.attachGeneration != attachGeneration) return false
-    if (state.selectedPartitionId != partitionId || state.currentPath != directory) return false
+    if (state.selectedPartitionId != partitionId || state.filesScreen.currentPath != directory) return false
     val partition = state.filesVolumes.firstOrNull { it.id == partitionId } ?: return false
     if (partition.startLba != startLba || partition.sectorCount != sectorCount) return false
     if (items.isEmpty()) return false
@@ -120,7 +120,7 @@ fun FilesBatchSelection.matches(state: AppUiState): Boolean {
             return false
         }
         if (!seen.add(name)) return false
-        val entry = state.files.singleOrNull { it.name == name } ?: return false
+        val entry = state.filesScreen.files.singleOrNull { it.name == name } ?: return false
         if (entry.isDirectory != item.isDirectory || entry.sizeBytes != item.sizeBytes) return false
     }
     return true

@@ -818,6 +818,53 @@ enum class ShellTab {
 }
 
 
+/**
+ * Files-screen state: the directory listing, its selection, ordering and preview sheet.
+ * Kept apart from attachment/operation facts so Files-only updates stay cohesive.
+ */
+data class FilesUiState(
+    /** Absolute FAT path currently displayed; [files] are the entries of this directory. */
+    val currentPath: String = "/",
+    val files: List<FileEntry> = emptyList(),
+    /** Listing order for [files]; folders always stay first. */
+    val filesSortOrder: FilesSortOrder = FilesSortOrder.NameAsc,
+    /** Names ticked in the Files selection bar; cleared on navigation/attach change. */
+    val selectedFileNames: Set<String> = emptySet(),
+    /** Read-only info/preview target for the selected file; null closes the sheet. */
+    val filePreview: FilePreviewTarget? = null,
+    /**
+     * Id of newest directory-list request. Answers echo this value plus path, selected
+     * partition, identity and attach generation; anything else is dropped.
+     */
+    val filesListGeneration: Long = 0L,
+    /** Current directory listing lifecycle; Stale is deferred demand, Loading emitted LoadFiles. */
+    val filesListingState: FilesListingState = FilesListingState.Stale,
+    /** Real directory-list failure; non-null only after [FilesListingState.Failed]. */
+    val filesFailure: OperationFailure? = null,
+) {
+    /** Pure sorted view: folders first, then [filesSortOrder], never mutating [files]. */
+    fun sortedFiles(): List<FileEntry> {
+        val comparator: Comparator<FileEntry> = when (filesSortOrder) {
+            FilesSortOrder.NameAsc -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            FilesSortOrder.NameDesc ->
+                compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
+            FilesSortOrder.SizeDesc ->
+                compareByDescending<FileEntry> { it.sizeBytes }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            FilesSortOrder.Type ->
+                compareBy<FileEntry> { it.isDirectory.not() }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { typeKey(it) }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        }
+        val folders = files.filter { it.isDirectory }.sortedWith(comparator)
+        val regular = files.filterNot { it.isDirectory }.sortedWith(comparator)
+        return folders + regular
+    }
+
+    /** Selected entries resolved against the live listing; unknown names are dropped. */
+    fun selectedFileEntries(): List<FileEntry> =
+        files.filter { it.name in selectedFileNames }
+}
+
 data class AppUiState(
     val presence: DevicePresence = DevicePresence.Absent,
     val device: DeviceIdentity? = null,
@@ -877,26 +924,10 @@ data class AppUiState(
      * partition geometry it was read from; a different stick never reuses it.
      */
     val filesPickSelections: Map<FilesPickPurpose, FilesPickSelection> = emptyMap(),
-    /** Absolute FAT path currently displayed; [files] are the entries of this directory. */
-    val currentPath: String = "/",
-    val files: List<FileEntry> = emptyList(),
-    /** Listing order for [files]; folders always stay first. */
-    val filesSortOrder: FilesSortOrder = FilesSortOrder.NameAsc,
-    /** Names ticked in the Files selection bar; cleared on navigation/attach change. */
-    val selectedFileNames: Set<String> = emptySet(),
-    /** Read-only info/preview target for the selected file; null closes the sheet. */
-    val filePreview: FilePreviewTarget? = null,
+    /** Directory listing, selection, ordering and preview sheet for the Files screen. */
+    val filesScreen: FilesUiState = FilesUiState(),
     /** Extended ventoy.json plugin draft; never written without an explicit host action. */
     val ventoyPlugins: VentoyPluginSettings = VentoyPluginSettings(),
-    /**
-     * Id of newest directory-list request. Answers echo this value plus path, selected
-     * partition, identity and attach generation; anything else is dropped.
-     */
-    val filesListGeneration: Long = 0L,
-    /** Current directory listing lifecycle; Stale is deferred demand, Loading emitted LoadFiles. */
-    val filesListingState: FilesListingState = FilesListingState.Stale,
-    /** Real directory-list failure; non-null only after [FilesListingState.Failed]. */
-    val filesFailure: OperationFailure? = null,
     /**
      * Active batch name conflict awaiting Skip/ReplaceFile/Cancel. Cleared by
      * ResolveFilesBatchConflict; continuation parks outside AppUiState.
@@ -1319,27 +1350,9 @@ data class AppUiState(
     val darkTheme: Boolean
         get() = themeMode != AppThemeMode.Light
 
-    /** Pure sorted view: folders first, then [filesSortOrder], never mutating [files]. */
-    fun sortedFiles(): List<FileEntry> {
-        val comparator: Comparator<FileEntry> = when (filesSortOrder) {
-            FilesSortOrder.NameAsc -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FilesSortOrder.NameDesc ->
-                compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FilesSortOrder.SizeDesc ->
-                compareByDescending<FileEntry> { it.sizeBytes }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FilesSortOrder.Type ->
-                compareBy<FileEntry> { it.isDirectory.not() }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { typeKey(it) }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-        }
-        val folders = files.filter { it.isDirectory }.sortedWith(comparator)
-        val regular = files.filterNot { it.isDirectory }.sortedWith(comparator)
-        return folders + regular
-    }
+    fun sortedFiles(): List<FileEntry> = filesScreen.sortedFiles()
 
-    /** Selected entries resolved against the live listing; unknown names are dropped. */
-    fun selectedFileEntries(): List<FileEntry> =
-        files.filter { it.name in selectedFileNames }
+    fun selectedFileEntries(): List<FileEntry> = filesScreen.selectedFileEntries()
 
     /** Apply a verification mode while keeping [rawVerifyReadback] coherent. */
     fun withRawVerifyMode(mode: RawVerifyMode): AppUiState =

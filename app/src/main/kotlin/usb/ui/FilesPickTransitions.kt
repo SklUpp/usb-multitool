@@ -94,15 +94,17 @@ internal object FilesPickTransitions {
                         filesPickSession = session,
                         filesPickMode = mode,
                         selectedPartitionId = partition.id,
-                        currentPath = path,
-                        files = emptyList(),
-                        filesListingState = FilesListingState.Loading,
-                        filesFailure = null,
-                        filesListGeneration = state.filesListGeneration + 1L,
                         deferredIsoImport = null,
                         isoImportError = null,
                         isoImportSafInFlight = null,
                         isoImportGeneration = state.isoImportGeneration + 1,
+                        filesScreen = state.filesScreen.copy(
+                            currentPath = path,
+                            files = emptyList(),
+                            filesListingState = FilesListingState.Loading,
+                            filesFailure = null,
+                            filesListGeneration = state.filesScreen.filesListGeneration + 1L,
+                        )
                     ),
                     effects = buildList {
                         add(UiEffect.LoadFiles(path = path))
@@ -146,16 +148,18 @@ internal object FilesPickTransitions {
                 filesPickMode = mode.copy(sessionId = session, partitionId = partition.id,
                     startLba = partition.startLba, sectorCount = partition.sectorCount),
                 selectedPartitionId = partition.id,
-                currentPath = "/",
-                files = emptyList(),
-                filesFailure = null,
-                filesListGeneration = state.filesListGeneration + 1L,
-                filesListingState = FilesListingState.Loading,
                 pendingIsoImport = null,
                 deferredIsoImport = null,
                 isoImportError = null,
                 isoImportSafInFlight = null,
                 isoImportGeneration = state.isoImportGeneration + 1,
+                filesScreen = state.filesScreen.copy(
+                    currentPath = "/",
+                    files = emptyList(),
+                    filesFailure = null,
+                    filesListGeneration = state.filesScreen.filesListGeneration + 1L,
+                    filesListingState = FilesListingState.Loading,
+                )
             ).withStatus(null),
             effects = buildList {
                 add(UiEffect.CancelPendingWindowsImport(mode.sessionId))
@@ -240,12 +244,12 @@ internal object FilesPickTransitions {
             return ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
         }
         // A stale or failed listing cannot confirm a row; Loaded includes valid empty folders.
-        if (state.filesListingState != FilesListingState.Loaded) {
+        if (state.filesScreen.filesListingState != FilesListingState.Loaded) {
             return ReduceResult(
                 state.withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
             )
         }
-        val entry = state.files.firstOrNull { it.name == name && !it.isDirectory }
+        val entry = state.filesScreen.files.firstOrNull { it.name == name && !it.isDirectory }
         if (entry == null) {
             return ReduceResult(
                 state.withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
@@ -254,7 +258,7 @@ internal object FilesPickTransitions {
         if (mode.purpose != FilesPickPurpose.RawSource && mode.partitionId != "1") {
             return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.VentoyDataPartitionRequired)))
         }
-        val path = fatChildPath(state.currentPath, entry.name)
+        val path = fatChildPath(state.filesScreen.currentPath, entry.name)
         val selection = mode.selection(path, entry.name, entry.sizeBytes, isDirectory = false)
         if (mode.purpose == FilesPickPurpose.RawSource) {
             val device =
@@ -274,7 +278,7 @@ internal object FilesPickTransitions {
                 status = UiMessage.Key(UiMessageKey.StagingFile, listOf(entry.name)),
                 effect =
                     UiEffect.StageUsbImageForRawWrite(
-                        path = state.currentPath,
+                        path = state.filesScreen.currentPath,
                         name = entry.name,
                         binding = binding,
                     ),
@@ -296,8 +300,8 @@ internal object FilesPickTransitions {
         if (!state.actionsEnabled) {
             return ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
         }
-        val path = safePickPath(state.currentPath)
-        if (path == null || state.filesListingState != FilesListingState.Loaded) {
+        val path = safePickPath(state.filesScreen.currentPath)
+        if (path == null || state.filesScreen.filesListingState != FilesListingState.Loaded) {
             return ReduceResult(
                 state.withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
             )
@@ -340,7 +344,7 @@ internal object FilesPickTransitions {
         val leaf = path?.substringAfterLast('/').orEmpty()
         if (path == null ||
             leaf.isEmpty() ||
-            fatChildPath(state.currentPath, leaf) != path
+            fatChildPath(state.filesScreen.currentPath, leaf) != path
         ) {
             return ReduceResult(
                 state.withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),

@@ -1,6 +1,5 @@
 package usb.multitool
 
-import usb.saf.SafMetadata
 
 import usb.files.AttachmentChangedException
 import usb.files.AttachmentPin
@@ -21,7 +20,6 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
-import usb.ui.FilePreviewTarget
 import usb.ui.ShellTab
 import usb.ui.VentoyPluginAliasUi
 import usb.ui.VentoyPluginInjectionUi
@@ -523,6 +521,20 @@ class MainViewModel(
             claim = disk.usbClaim,
         )
     private val filesOperationRunner = FilesOperationRunner(filesSession)
+    /** SAF picker glue: image picks, cancellation, metadata and bounded preview reads. */
+    private val safPickerHost by lazy {
+        SafPickerHost(
+            scope = scope,
+            resolver = getApplication<Application>().contentResolver,
+            filesSession = filesSession,
+            currentAttachmentPin = ::currentAttachmentPin,
+            selectedPartitionId = { state.selectedPartitionId },
+            onIntent = ::onIntent,
+            onIntentDeferred = ::onIntentDeferred,
+            trace = { event, fields -> trace.log(event, *fields) },
+            logLine = ::logLine,
+        )
+    }
     private val usbOpenBoundary: UsbOpenBoundary by lazy {
         UsbOpenBoundary(
             currentAttachment = { attachment.snapshot() },
@@ -1366,37 +1378,13 @@ class MainViewModel(
             UiEffect.RecheckVentoyInstalledRelease -> refreshPartitions()
         }
     }
-    fun onSafImagePicked(uri: Uri) {
-        val resolver = getApplication<Application>().contentResolver
-        // The ActivityResult callback is main-thread; a provider query and the trace append
-        // must not block it, so both run off-main and return as intents.
-        scope.launch(Dispatchers.IO) {
-            trace.log("picker.image", "uri" to uri.toString())
-            val (name, size) = contentInfo(resolver, uri)
-            onIntentDeferred(UiIntent.AppendLog(logLine("Image picked: ${name ?: "unnamed"}")))
-            onIntentDeferred(UiIntent.SetImage(uri.toString(), name, size))
-        }
-    }
+    fun onSafImagePicked(uri: Uri) = safPickerHost.onSafImagePicked(uri)
 
-    /**
-     * Reads at most [FilePreviewTarget.PREVIEW_MAX_BYTES] under the files lock. The answer
-     * is dropped when the attachment changed or the sheet already shows another file.
-     */
-    private fun readFilePreview(effect: UiEffect.ReadFilePreview) {
-        val pin = currentAttachmentPin() ?: return
-        val partitionId = state.selectedPartitionId ?: return
-        val path = FilesOperationPolicy.resolveInsideTree(effect.path, effect.name)
-        scope.launch(Dispatchers.IO) {
-            val bytes = runCatching {
-                filesSession.withLock {
-                    filesSession.read(pin, partitionId)
-                        .read(path, 0L, FilePreviewTarget.PREVIEW_MAX_BYTES)
-                }
-            }.getOrNull() ?: return@launch
-            if (currentAttachmentPin() != pin) return@launch
-            onIntent(UiIntent.SetFilePreviewBytes(effect.name, bytes))
-        }
-    }
+    /** A canceled image picker leaves the current image and every derived fact untouched. */
+    fun onSafImagePickCancelled() = safPickerHost.onSafImagePickCancelled()
+
+    private fun readFilePreview(effect: UiEffect.ReadFilePreview) =
+        safPickerHost.readFilePreview(effect)
 
     /**
      * Read-only inspection of the picked GPT backup, then one Set intent carrying the
@@ -4940,27 +4928,10 @@ class MainViewModel(
         filesCoordinator.continueBatch(decision)
     }
     private fun contentLastModified(resolver: ContentResolver, uri: Uri): Long? =
-        runCatching {
-            resolver.query(
-                uri,
-                arrayOf(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED),
-                null,
-                null,
-                null,
-            )?.use { query ->
-                if (!query.moveToFirst()) {
-                    null
-                } else {
-                    val index = query.getColumnIndex(
-                        android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED,
-                    )
-                    if (index >= 0 && !query.isNull(index)) query.getLong(index) else null
-                }
-            }
-        }.getOrNull()
+        safPickerHost.contentLastModified(resolver, uri)
 
     private fun contentInfo(resolver: ContentResolver, uri: Uri): Pair<String?, Long?> =
-        SafMetadata.contentInfo(resolver, uri)
+        safPickerHost.contentInfo(resolver, uri)
 
     /**
      * Enqueue one real FAT operation on the shared disk thread. The mounted volume and

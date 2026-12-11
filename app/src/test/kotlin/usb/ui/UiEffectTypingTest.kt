@@ -50,16 +50,18 @@ class UiEffectTypingTest {
             device = device,
             partitions = partitions,
             selectedPartitionId = "1",
-            files =
-                listOf(
-                    FileEntry("ubuntu.iso", isDirectory = false, sizeBytes = 2_000_000_000uL),
-                    FileEntry("docs", isDirectory = true, sizeBytes = 0uL),
-                ),
             vtoyBypassChecks = true,
             diskSectorSize = 512,
             partitionScheme = TableScheme.GPT,
             tableValid = true,
             rawGeometry = geometry,
+            filesScreen = FilesUiState(
+                files =
+                    listOf(
+                        FileEntry("ubuntu.iso", isDirectory = false, sizeBytes = 2_000_000_000uL),
+                        FileEntry("docs", isDirectory = true, sizeBytes = 0uL),
+                    ),
+            )
         )
 
     @Test

@@ -752,16 +752,16 @@ sealed class UiIntent {
     data class CancelOperation(val token: OperationToken) : UiIntent()
 
     /**
-     * Enter the absolute FAT directory [path]. Clears [AppUiState.files] and emits a
+     * Enter the absolute FAT directory [path]. Clears [FilesUiState.files] and emits a
      * [UiEffect.LoadFiles] effect, so nothing is displayed for an unlisted path.
      */
     data class OpenDirectory(val path: String) : UiIntent()
 
-    /** Go to the parent of [AppUiState.currentPath]; no-op at the root. */
+    /** Go to the parent of [FilesUiState.currentPath]; no-op at the root. */
     data object NavigateUp : UiIntent()
 
     /**
-     * Manual re-list of [AppUiState.currentPath]. Always starts a new request, so an older
+     * Manual re-list of [FilesUiState.currentPath]. Always starts a new request, so an older
      * in-flight list answer is dropped instead of painting the screen after this one.
      */
     data object RefreshFiles : UiIntent()
@@ -773,7 +773,7 @@ sealed class UiIntent {
         val binding: PartitionBinding,
     ) : UiIntent()
 
-    /** Delete entry [name] from [AppUiState.currentPath] on the volume. */
+    /** Delete entry [name] from [FilesUiState.currentPath] on the volume. */
     data class DeleteEntry(val name: String) : UiIntent()
 
     /** Rename entry [from] to [to] on exactly the captured device/partition. */
@@ -795,7 +795,7 @@ sealed class UiIntent {
         val target: PartitionBinding? = null,
     ) : UiIntent()
 
-    /** Stream the SAF [uri] into [AppUiState.currentPath] in chunks. */
+    /** Stream the SAF [uri] into [FilesUiState.currentPath] in chunks. */
     data class UploadFile(val uri: String) : UiIntent()
 
     /** Copy exact [binding] from the pinned directory to SAF destination [uri]. */
@@ -1438,13 +1438,14 @@ object UiReducer {
                         it is UiMessage.Key && it.key == UiMessageKey.VolumeSyncUnconfirmed
                     },
                 )
+
             }
         // Entering Files re-reads the open folder: changes may have happened while
         // another tab owned the screen. One request per entry, none while one is
         // already outstanding.
         val base =
             if (enteringFiles &&
-                switched.filesListingState != FilesListingState.Loading &&
+                switched.filesScreen.filesListingState != FilesListingState.Loading &&
                 switched.presence == DevicePresence.Ready &&
                 switched.actionsEnabled
             ) {
@@ -1495,11 +1496,6 @@ object UiReducer {
                 ReduceResult(
                     state.copy(
                         selectedPartitionId = intent.partitionId,
-                        currentPath = "/",
-                        files = emptyList(),
-                        filesFailure = null,
-                        filesListGeneration = state.filesListGeneration + 1L,
-                        filesListingState = FilesListingState.Loading,
                         filesystemUsage = null,
                         // Drop parked phases so an explicit reselect can resume missing keys.
                         partitionUsagePhases = emptyMap(),
@@ -1511,6 +1507,14 @@ object UiReducer {
                         // Stale conflict belongs to previous partition pin — drop dialog.
                         pendingFilesBatchConflict = null,
                         // Ventoy/XML catalogs are stick-scoped, not partition-scoped.
+
+                        filesScreen = state.filesScreen.copy(
+                            currentPath = "/",
+                            files = emptyList(),
+                            filesFailure = null,
+                            filesListGeneration = state.filesScreen.filesListGeneration + 1L,
+                            filesListingState = FilesListingState.Loading,
+                        )
                     ),
                     effects =
                         buildList {
@@ -1626,7 +1630,7 @@ object UiReducer {
                     state.selectedPartitionId != null &&
                     selected == state.selectedPartitionId &&
                     !isUsbDetached(intent.presence)
-            val path = if (keepPath) state.currentPath else "/"
+            val path = if (keepPath) state.filesScreen.currentPath else "/"
             val reloadFiles =
                 intent.presence == DevicePresence.Ready && selected != null
             // Gate on the state this intent produces, not on the pre-probe one:
@@ -1659,9 +1663,9 @@ object UiReducer {
             // Probe keeps the request id so a late list still binds; Ready/detach bump.
             val filesGeneration =
                 if (probingRetain) {
-                    state.filesListGeneration
+                    state.filesScreen.filesListGeneration
                 } else {
-                    state.filesListGeneration + 1L
+                    state.filesScreen.filesListGeneration + 1L
                 }
             // Busy probe often reports capacity 0 before geometry is known — keep the
             // last confirmed capacity on the same attachment so identity stays honest.
@@ -1801,12 +1805,7 @@ object UiReducer {
                     rangeProbeRequestedRange =
                         if (probingRetain) state.rangeProbeRequestedRange else null,
                     smartResult = if (sameStick) state.smartResult else null,
-
                     selectedPartitionId = selected,
-                    currentPath = path,
-                    // Selection/preview are path- and attachment-scoped.
-                    selectedFileNames = if (keepPath) state.selectedFileNames else emptySet(),
-                    filePreview = if (keepPath) state.filePreview else null,
                     filesPickSession =
                         if (pickLost) {
                             newFilesPickSession()
@@ -1815,24 +1814,8 @@ object UiReducer {
                         },
                     filesPickMode = retainedPickMode,
                     filesPickSelections = retainedSelections,
-                    // Probe keeps the last listing; Ready clears until FilesListed lands.
-                    files = when {
-                        ejectStillPinned -> emptyList()
-                        reloadFiles -> emptyList()
-                        probingRetain -> state.files
-                        else -> emptyList()
-                    },
-                    filesFailure = if (probingRetain && !ejectStillPinned) state.filesFailure else null,
                     pendingFilesBatchConflict =
                         if (keepVentoy && !pickLost && !ejectStillPinned) state.pendingFilesBatchConflict else null,
-                    filesListGeneration = filesGeneration,
-                    filesListingState = when {
-                        ejectStillPinned -> FilesListingState.Stale
-                        loadFilesNow -> FilesListingState.Loading
-                        reloadFiles -> FilesListingState.Stale
-                        probingRetain -> state.filesListingState
-                        else -> FilesListingState.Stale
-                    },
                     // A refresh may describe another attachment or geometry.
                     filesystemUsage = if (probingRetain && !ejectStillPinned) {
                         state.filesystemUsage?.takeIf { snapshot ->
@@ -2031,6 +2014,28 @@ object UiReducer {
                     ventoyUpstreamRequest = state.ventoyUpstreamRequest,
                     ventoyDownloadError =
                         if (keepVentoy) state.ventoyDownloadError else null,
+                    filesScreen = state.filesScreen.copy(
+                        currentPath = path,
+                        // Selection/preview are path- and attachment-scoped.
+                        selectedFileNames = if (keepPath) state.filesScreen.selectedFileNames else emptySet(),
+                        filePreview = if (keepPath) state.filesScreen.filePreview else null,
+                        // Probe keeps the last listing; Ready clears until FilesListed lands.
+                        files = when {
+                            ejectStillPinned -> emptyList()
+                            reloadFiles -> emptyList()
+                            probingRetain -> state.filesScreen.files
+                            else -> emptyList()
+                        },
+                        filesFailure = if (probingRetain && !ejectStillPinned) state.filesScreen.filesFailure else null,
+                        filesListGeneration = filesGeneration,
+                        filesListingState = when {
+                            ejectStillPinned -> FilesListingState.Stale
+                            loadFilesNow -> FilesListingState.Loading
+                            reloadFiles -> FilesListingState.Stale
+                            probingRetain -> state.filesScreen.filesListingState
+                            else -> FilesListingState.Stale
+                        },
+                    )
                 ).let { next ->
                     if (intent.presence == DevicePresence.Ready) {
                         // Probe posts Probing before Ready; keep other statuses (errors),
@@ -2598,7 +2603,7 @@ object UiReducer {
                         state.withStatus(message(UiMessageKey.StagingFile, name)),
                         listOf(
                             UiEffect.StageUsbImageForRawWrite(
-                                path = state.currentPath,
+                                path = state.filesScreen.currentPath,
                                 name = name,
                             ),
                         ),
@@ -2645,45 +2650,68 @@ object UiReducer {
                 ),
             )
 
-        is UiIntent.SetFilesSort -> ReduceResult(state.copy(filesSortOrder = intent.order))
+        is UiIntent.SetFilesSort -> ReduceResult(state.copy(
+            filesScreen = state.filesScreen.copy(
+                filesSortOrder = intent.order,
+            )
+        ))
 
         is UiIntent.ToggleFileSelection -> {
             val name = intent.name
-            val regular = state.files.firstOrNull { it.name == name && !it.isDirectory }
+            val regular = state.filesScreen.files.firstOrNull { it.name == name && !it.isDirectory }
             when {
                 regular == null -> ReduceResult(state)
-                name in state.selectedFileNames ->
-                    ReduceResult(state.copy(selectedFileNames = state.selectedFileNames - name))
+                name in state.filesScreen.selectedFileNames ->
+                    ReduceResult(state.copy(
+                        filesScreen = state.filesScreen.copy(
+                            selectedFileNames = state.filesScreen.selectedFileNames - name,
+                        )
+                    ))
                 else ->
-                    ReduceResult(state.copy(selectedFileNames = state.selectedFileNames + name))
+                    ReduceResult(state.copy(
+                        filesScreen = state.filesScreen.copy(
+                            selectedFileNames = state.filesScreen.selectedFileNames + name,
+                        )
+                    ))
             }
         }
 
         UiIntent.SelectAllFiles ->
             ReduceResult(
                 state.copy(
-                    selectedFileNames =
-                        state.files.filterNot { it.isDirectory }.map { it.name }.toSet(),
+                    filesScreen = state.filesScreen.copy(
+                        selectedFileNames =
+                            state.filesScreen.files.filterNot { it.isDirectory }.map { it.name }.toSet(),
+                    )
                 ),
             )
 
         UiIntent.ClearFilesSelection ->
-            ReduceResult(state.copy(selectedFileNames = emptySet(), filePreview = null))
+            ReduceResult(state.copy(
+                filesScreen = state.filesScreen.copy(
+                    selectedFileNames = emptySet(),
+                    filePreview = null,
+                )
+            ))
 
         is UiIntent.PreviewFile -> {
             val target = intent.name?.let { name ->
-                state.files.firstOrNull { it.name == name }
+                state.filesScreen.files.firstOrNull { it.name == name }
             }
             val preview = target?.let { entry ->
                 FilePreviewTarget(
                     name = entry.name,
                     isDirectory = entry.isDirectory,
                     sizeBytes = entry.sizeBytes,
-                    directory = state.currentPath,
+                    directory = state.filesScreen.currentPath,
                 )
             }
             ReduceResult(
-                state.copy(filePreview = preview),
+                state.copy(
+                    filesScreen = state.filesScreen.copy(
+                        filePreview = preview,
+                    )
+                ),
                 effects = if (preview != null && !preview.isDirectory &&
                     preview.sizeBytes <= FilePreviewTarget.PREVIEW_MAX_BYTES.toULong()
                 ) {
@@ -2695,17 +2723,19 @@ object UiReducer {
         }
 
         is UiIntent.SetFilePreviewBytes -> {
-            val current = state.filePreview
+            val current = state.filesScreen.filePreview
             if (current == null || current.name != intent.name) {
                 ReduceResult(state)
             } else {
                 ReduceResult(
                     state.copy(
-                        filePreview = current.copy(
-                            bytes = intent.bytes,
-                            truncated = current.sizeBytes >
-                                FilePreviewTarget.PREVIEW_MAX_BYTES.toULong(),
-                        ),
+                        filesScreen = state.filesScreen.copy(
+                            filePreview = current.copy(
+                                bytes = intent.bytes,
+                                truncated = current.sizeBytes >
+                                    FilePreviewTarget.PREVIEW_MAX_BYTES.toULong(),
+                            ),
+                        )
                     ),
                 )
             }
@@ -2856,7 +2886,7 @@ object UiReducer {
             } else {
                 null
             }
-        if (state.filesListingState != FilesListingState.Stale ||
+        if (state.filesScreen.filesListingState != FilesListingState.Stale ||
             state.tab != ShellTab.Files ||
             state.presence != DevicePresence.Ready ||
             !state.actionsEnabled ||
@@ -2932,13 +2962,15 @@ object UiReducer {
                 state.copy(
                     ejectInFlight = false,
                     ejected = true,
-                    files = emptyList(),
-                    filesFailure = null,
-                    filesListingState = FilesListingState.Stale,
                     filesystemUsage = null,
                     partitionUsage = emptyMap(),
                     partitionUsagePhases = emptyMap(),
                     filesystemUsageBatchGeneration = state.filesystemUsageBatchGeneration + 1L,
+                    filesScreen = state.filesScreen.copy(
+                        files = emptyList(),
+                        filesFailure = null,
+                        filesListingState = FilesListingState.Stale,
+                    )
                 ).withStatus(UiMessage.Key(
                         UiMessageKey.EjectSucceeded,
                         listOf(live.label),
@@ -2985,7 +3017,6 @@ object UiReducer {
                         ejectIdentity = null,
                         ejectAttachGeneration = null,
                         volumeSyncUnconfirmed = null,
-                        filesListingState = FilesListingState.Stale,
                         filesystemUsage = null,
                         partitionUsage = emptyMap(),
                         partitionUsagePhases = emptyMap(),
@@ -2995,6 +3026,9 @@ object UiReducer {
                         statusMessage = state.statusMessage.takeUnless {
                             it is UiMessage.Key && it.key == UiMessageKey.VolumeSyncUnconfirmed
                         },
+                        filesScreen = state.filesScreen.copy(
+                            filesListingState = FilesListingState.Stale,
+                        )
                     ),
                     effects = listOf(UiEffect.RescanAfterEject(state.ejectGeneration)),
                 )
@@ -3072,7 +3106,7 @@ object UiReducer {
         if (!allowRelease) return result
         val next = result.state
         if (next.filesPickMode != null) {
-            if (!next.actionsEnabled || next.filesListingState != FilesListingState.Loaded) return result
+            if (!next.actionsEnabled || next.filesScreen.filesListingState != FilesListingState.Loaded) return result
             val pickerKind = next.pendingImportFolderPick ?: next.deferredImportFolderPick
             return result.copy(
                 state = next.copy(
@@ -3143,7 +3177,7 @@ object UiReducer {
         val state = result.state
         val proposal = state.deferredIsoImport ?: return result
         if (!state.actionsEnabled || state.isoImportUsbInFlight != null) return result
-        if (state.filesListingState == FilesListingState.Loading) return result
+        if (state.filesScreen.filesListingState == FilesListingState.Loading) return result
         if (result.effects.isNotEmpty()) return result
         val device = state.device
         if (device == null ||

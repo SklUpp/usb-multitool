@@ -43,6 +43,7 @@ import usb.ui.DevicePresence
 import usb.ui.FilesBatchItem
 import usb.ui.FilesBatchSelection
 import usb.ui.FilesListingState
+import usb.ui.FilesUiState
 import usb.ui.PartitionTab
 import usb.ui.UiIntent
 import usb.ui.UiMessage
@@ -238,7 +239,9 @@ class FilesCoordinatorTest {
             presence = DevicePresence.Ready,
             device = testIdentity,
             selectedPartitionId = "part-1",
-            filesListGeneration = 5L,
+            filesScreen = FilesUiState(
+                filesListGeneration = 5L,
+            )
         )
 
         val coord = coordinator(
@@ -275,9 +278,12 @@ class FilesCoordinatorTest {
             presence = DevicePresence.Ready,
             device = testIdentity,
             selectedPartitionId = "part-1",
-            filesListingState = FilesListingState.Loaded,
-            files = emptyList(), // item not in files -> matches() returns false
-            currentPath = "/",
+            filesScreen = FilesUiState(
+                filesListingState = FilesListingState.Loaded,
+                files = emptyList(),
+                // item not in files -> matches() returns false
+                           currentPath = "/",
+            )
         )
 
         val coord = coordinator(

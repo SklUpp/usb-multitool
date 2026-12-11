@@ -191,7 +191,7 @@ internal object OperationReducer {
             }
         return when {
             invalidatesFiles -> filesReload(invalidated)
-            invalidated.filesListingState == FilesListingState.Stale -> filesStart(invalidated)
+            invalidated.filesScreen.filesListingState == FilesListingState.Stale -> filesStart(invalidated)
             invalidatesCaches -> ReduceResult(invalidated)
             else -> ReduceResult(state)
         }
@@ -247,10 +247,12 @@ internal object OperationReducer {
 
     internal fun filesInvalidate(state: AppUiState): AppUiState =
         state.copy(
-            files = emptyList(),
-            filesFailure = null,
-            filesListGeneration = state.filesListGeneration + 1L,
-            filesListingState = FilesListingState.Stale,
+            filesScreen = state.filesScreen.copy(
+                files = emptyList(),
+                filesFailure = null,
+                filesListGeneration = state.filesScreen.filesListGeneration + 1L,
+                filesListingState = FilesListingState.Stale,
+            )
         )
 
     internal fun filesStart(state: AppUiState): ReduceResult {
@@ -259,12 +261,16 @@ internal object OperationReducer {
                 state.actionsEnabled &&
                 state.tab == ShellTab.Files &&
                 state.selectedFilesVolume() != null
-        return if (!canStart || state.filesListingState == FilesListingState.Loading) {
+        return if (!canStart || state.filesScreen.filesListingState == FilesListingState.Loading) {
             ReduceResult(state)
         } else {
             ReduceResult(
-                state.copy(filesListingState = FilesListingState.Loading),
-                effects = listOf(UiEffect.LoadFiles(path = state.currentPath)),
+                state.copy(
+                    filesScreen = state.filesScreen.copy(
+                        filesListingState = FilesListingState.Loading,
+                    )
+                ),
+                effects = listOf(UiEffect.LoadFiles(path = state.filesScreen.currentPath)),
             )
         }
     }

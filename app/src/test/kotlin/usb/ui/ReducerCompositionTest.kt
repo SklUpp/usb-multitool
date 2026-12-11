@@ -45,14 +45,16 @@ class ReducerCompositionTest {
             tab = ShellTab.Files,
             partitions = listOf(data),
             selectedPartitionId = data.id,
-            currentPath = "/",
-            files = emptyList(),
-            filesListGeneration = generation,
-            filesListingState = listing,
             pendingImportFolderPickLoad = pendingImportLoad,
             deferredImportFolderPick = if (pendingImportLoad) WindowsImportKind.Image else null,
             filesPickMode = pickMode,
             diskSectorSize = 512,
+            filesScreen = FilesUiState(
+                currentPath = "/",
+                files = emptyList(),
+                filesListGeneration = generation,
+                filesListingState = listing,
+            )
         )
 
     @Test
@@ -94,7 +96,7 @@ class ReducerCompositionTest {
                 UiIntent.FilesListed(
                     path = "/",
                     files = listOf(FileEntry("x.bin", isDirectory = false, sizeBytes = 1uL)),
-                    generation = state.filesListGeneration - 1L,
+                    generation = state.filesScreen.filesListGeneration - 1L,
                     identity = device.identity,
                     partitionId = data.id,
                     attachGeneration = device.attachGeneration,
@@ -136,6 +138,6 @@ class ReducerCompositionTest {
         assertEquals(1, result.effects.size)
         assertEquals(UiEffect.LoadFiles(path = "/"), result.effects.single())
         assertFalse(result.state.pendingImportFolderPickLoad)
-        assertEquals(FilesListingState.Loading, result.state.filesListingState)
+        assertEquals(FilesListingState.Loading, result.state.filesScreen.filesListingState)
     }
 }

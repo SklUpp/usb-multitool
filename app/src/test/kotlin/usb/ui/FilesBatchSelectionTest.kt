@@ -27,9 +27,11 @@ class FilesBatchSelectionTest {
         device = deviceOverride,
         partitions = listOf(partitionOverride),
         selectedPartitionId = partitionOverride.id,
-        currentPath = path,
-        files = files,
-        filesListingState = FilesListingState.Loaded,
+        filesScreen = FilesUiState(
+            currentPath = path,
+            files = files,
+            filesListingState = FilesListingState.Loaded,
+        )
     )
 
     private fun selection(
@@ -60,7 +62,11 @@ class FilesBatchSelectionTest {
     @Test
     fun matchesRejectsStaleListingGeometryOrTypeDrift() {
         val sel = selection(FilesBatchItem("a.bin", false, 10uL))
-        assertFalse(sel.matches(loaded(listOf(FileEntry("a.bin", false, 10uL))).copy(filesListingState = FilesListingState.Loading)))
+        assertFalse(sel.matches(loaded(listOf(FileEntry("a.bin", false, 10uL))).copy(
+            filesScreen = loaded(listOf(FileEntry("a.bin", false, 10uL))).filesScreen.copy(
+                filesListingState = FilesListingState.Loading,
+            )
+        )))
         assertFalse(sel.matches(loaded(listOf(FileEntry("a.bin", false, 11uL)))))
         assertFalse(sel.matches(loaded(listOf(FileEntry("a.bin", true, 10uL)))))
         assertFalse(sel.matches(loaded(listOf(FileEntry("a.bin", false, 10uL)), path = "/other")))

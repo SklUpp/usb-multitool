@@ -20,6 +20,7 @@ import usb.ui.DevicePresence
 import usb.ui.FileEntry
 import usb.ui.FilesDownloadBinding
 import usb.ui.FilesListingState
+import usb.ui.FilesUiState
 import usb.ui.PartitionTab
 import usb.ui.UiAttachmentPin
 import usb.ui.UiIntent
@@ -60,12 +61,14 @@ class SafPickerCoordinatorTest {
                 ),
             ),
             selectedPartitionId = "p1",
-            currentPath = "/",
-            files = listOf(
-                FileEntry("a.bin", false, 10UL),
-                FileEntry("other.bin", false, 10UL),
-            ),
-            filesListingState = FilesListingState.Loaded,
+            filesScreen = FilesUiState(
+                currentPath = "/",
+                files = listOf(
+                    FileEntry("a.bin", false, 10UL),
+                    FileEntry("other.bin", false, 10UL),
+                ),
+                filesListingState = FilesListingState.Loaded,
+            )
         )
 
     private fun coordinator(): SafPickerCoordinator =

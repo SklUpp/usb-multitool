@@ -117,33 +117,51 @@ class NavigationStateBehaviorTest {
             FileEntry("a.bin", false, 30uL),
             FileEntry("a", true, 0uL),
         )
-        val base = ready().copy(files = files)
-        val byName = base.copy(filesSortOrder = FilesSortOrder.NameAsc).sortedFiles()
+        val base = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                files = files,
+            )
+        )
+        val byName = base.copy(
+            filesScreen = base.filesScreen.copy(
+                filesSortOrder = FilesSortOrder.NameAsc,
+            )
+        ).sortedFiles()
         assertEquals(listOf("a", "B", "a.bin", "z.iso"), byName.map { it.name })
-        val bySize = base.copy(filesSortOrder = FilesSortOrder.SizeDesc).sortedFiles()
+        val bySize = base.copy(
+            filesScreen = base.filesScreen.copy(
+                filesSortOrder = FilesSortOrder.SizeDesc,
+            )
+        ).sortedFiles()
         assertEquals(listOf("a", "B", "a.bin", "z.iso"), bySize.map { it.name })
-        val byType = base.copy(filesSortOrder = FilesSortOrder.Type).sortedFiles()
+        val byType = base.copy(
+            filesScreen = base.filesScreen.copy(
+                filesSortOrder = FilesSortOrder.Type,
+            )
+        ).sortedFiles()
         assertEquals(listOf("a", "B", "a.bin", "z.iso"), byType.map { it.name })
     }
 
     @Test
     fun selectionTracksRegularFilesOnly() {
         val state = ready().copy(
-            files = listOf(
-                FileEntry("dir", true, 0uL),
-                FileEntry("one.iso", false, 1uL),
-                FileEntry("two.iso", false, 2uL),
-            ),
+            filesScreen = ready().filesScreen.copy(
+                files = listOf(
+                    FileEntry("dir", true, 0uL),
+                    FileEntry("one.iso", false, 1uL),
+                    FileEntry("two.iso", false, 2uL),
+                ),
+            )
         )
         val selected = UiReducer.reduce(state, UiIntent.ToggleFileSelection("one.iso")).state
-        assertEquals(setOf("one.iso"), selected.selectedFileNames)
+        assertEquals(setOf("one.iso"), selected.filesScreen.selectedFileNames)
         val folderIgnored =
             UiReducer.reduce(selected, UiIntent.ToggleFileSelection("dir")).state
-        assertEquals(setOf("one.iso"), folderIgnored.selectedFileNames)
+        assertEquals(setOf("one.iso"), folderIgnored.filesScreen.selectedFileNames)
         val all = UiReducer.reduce(folderIgnored, UiIntent.SelectAllFiles).state
-        assertEquals(setOf("one.iso", "two.iso"), all.selectedFileNames)
+        assertEquals(setOf("one.iso", "two.iso"), all.filesScreen.selectedFileNames)
         val cleared = UiReducer.reduce(all, UiIntent.ClearFilesSelection).state
-        assertTrue(cleared.selectedFileNames.isEmpty())
+        assertTrue(cleared.filesScreen.selectedFileNames.isEmpty())
     }
 
     @Test

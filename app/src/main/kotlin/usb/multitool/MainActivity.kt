@@ -82,7 +82,10 @@ class MainActivity : ComponentActivity() {
     private val imagePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
+        if (uri == null) {
+            viewModel.onSafImagePickCancelled()
+            return@registerForActivityResult
+        }
         // One-off pick: the transient read grant is enough; do not retain it.
         viewModel.onSafImagePicked(uri)
     }
@@ -478,7 +481,7 @@ class MainActivity : ComponentActivity() {
             return mode.sessionId == effect.pickSessionId &&
                 mode.purpose == usb.ui.FilesPickPurpose.WindowsImage &&
                 mode.matches(current) &&
-                current.currentPath == safePickPath(effect.directory) &&
+                current.filesScreen.currentPath == safePickPath(effect.directory) &&
                 device.identity == effect.identity &&
                 device.attachGeneration == effect.attachGeneration &&
                 partition.startLba == effect.startLba &&
@@ -691,7 +694,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val target = UploadTarget(
-            directory = live.currentPath,
+            directory = live.filesScreen.currentPath,
             attachment = UiAttachmentPin(device, partition),
         )
         batchUploadPicker.clear()
@@ -712,7 +715,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val target = UploadTarget(
-            directory = live.currentPath,
+            directory = live.filesScreen.currentPath,
             attachment = UiAttachmentPin(device, partition),
         )
         batchUploadPicker.clear()

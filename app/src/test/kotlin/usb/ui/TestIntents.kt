@@ -6,7 +6,7 @@ internal fun createFolderIntent(state: AppUiState, name: String): UiIntent.Creat
     val partition = requireNotNull(state.selectedPartition()) { "folder intent needs a partition" }
     return UiIntent.CreateFolder(
         name = name,
-        path = state.currentPath,
+        path = state.filesScreen.currentPath,
         binding = PartitionBinding(
             device = device,
             partitionId = partition.id,

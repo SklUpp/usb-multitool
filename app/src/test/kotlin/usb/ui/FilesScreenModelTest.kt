@@ -192,7 +192,9 @@ class FilesScreenModelTest {
             device = device,
             partitions = listOf(partition),
             selectedPartitionId = partition.id,
-            currentPath = "/work",
+            filesScreen = FilesUiState(
+                currentPath = "/work",
+            )
         )
         val pinned = filesBatchSelectionOrNull(ready, entries)
         assertEquals(

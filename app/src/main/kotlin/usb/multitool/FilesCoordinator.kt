@@ -138,7 +138,7 @@ class FilesCoordinator(
         }
 
     fun list(path: String) = withPartitionId { partitionId ->
-        val generation = state().filesListGeneration
+        val generation = state().filesScreen.filesListGeneration
         val identity = state().device?.identity
         val attachGen = state().device?.attachGeneration ?: 0L
         val pin = pin()

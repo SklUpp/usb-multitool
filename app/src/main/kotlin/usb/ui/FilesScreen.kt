@@ -126,17 +126,17 @@ internal data class DirectoryContentTarget(
 
 internal fun directoryContentKey(
     state: AppUiState,
-    visibleFiles: List<FileEntry> = state.files,
+    visibleFiles: List<FileEntry> = state.filesScreen.files,
 ): DirectoryContentTarget =
     DirectoryContentTarget(
         partitionId = state.selectedPartitionId.orEmpty(),
-        path = normalizeFatPath(state.currentPath),
+        path = normalizeFatPath(state.filesScreen.currentPath),
         identity = state.device?.identity.orEmpty(),
         attachGeneration = state.device?.attachGeneration?.toString().orEmpty(),
-        listGeneration = state.filesListGeneration.toString(),
-        listingState = state.filesListingState.name,
-        error = state.filesFailure?.toString().orEmpty(),
-        files = state.files,
+        listGeneration = state.filesScreen.filesListGeneration.toString(),
+        listingState = state.filesScreen.filesListingState.name,
+        error = state.filesScreen.filesFailure?.toString().orEmpty(),
+        files = state.filesScreen.files,
         visibleFiles = visibleFiles,
     )
 
@@ -226,22 +226,22 @@ fun FilesScreen(
     // stick must not keep a highlighted entry or a captured rename target.
     var showNewFolderDialog by remember(
         state.selectedPartitionId,
-        state.currentPath,
+        state.filesScreen.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
     ) { mutableStateOf(false) }
-    var newFolderName by remember(state.currentPath) { mutableStateOf("") }
-    var newFolderPath by remember(state.currentPath) { mutableStateOf<String?>(null) }
+    var newFolderName by remember(state.filesScreen.currentPath) { mutableStateOf("") }
+    var newFolderPath by remember(state.filesScreen.currentPath) { mutableStateOf<String?>(null) }
     var newFolderBinding by remember(
         state.selectedPartitionId,
-        state.currentPath,
+        state.filesScreen.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
     ) { mutableStateOf<PartitionBinding?>(null) }
     // Capture the exact batch pin at confirm-open time so refresh/navigation cannot retarget.
     var pendingDeleteSelection by remember(
         state.selectedPartitionId,
-        state.currentPath,
+        state.filesScreen.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
     ) {
@@ -249,7 +249,7 @@ fun FilesScreen(
     }
     var renameTarget by remember(
         state.selectedPartitionId,
-        state.currentPath,
+        state.filesScreen.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
     ) {
@@ -257,7 +257,7 @@ fun FilesScreen(
     }
     var renameBinding by remember(
         state.selectedPartitionId,
-        state.currentPath,
+        state.filesScreen.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
     ) {
@@ -269,7 +269,7 @@ fun FilesScreen(
     var uploadChoiceOpen by remember { mutableStateOf(false) }
     var actionEntry by remember(
         state.selectedPartitionId,
-        state.currentPath,
+        state.filesScreen.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
     ) { mutableStateOf<FileEntry?>(null) }
@@ -382,7 +382,7 @@ fun FilesScreen(
                     )
                 }
             }
-            val currentPath = state.currentPath
+            val currentPath = state.filesScreen.currentPath
             FolderCard(
                 state = state,
                 canAct = canAct,
@@ -398,7 +398,7 @@ fun FilesScreen(
                     val device = state.device
                     val partition = state.selectedFilesVolume()
                     if (device != null && partition != null) {
-                        newFolderPath = state.currentPath
+                        newFolderPath = state.filesScreen.currentPath
                         newFolderBinding = PartitionBinding(
                             device = device,
                             partitionId = partition.id,
@@ -415,7 +415,7 @@ fun FilesScreen(
                     if (device != null && partition != null && entries.isNotEmpty()) {
                         onRequestBatchDownload(
                             FilesBatchSelection(
-                                directory = state.currentPath,
+                                directory = state.filesScreen.currentPath,
                                 items = entries.map { it.toBatchItem() },
                                 identity = device.identity,
                                 attachGeneration = device.attachGeneration,
@@ -493,7 +493,7 @@ fun FilesScreen(
             entry = entry,
             canWrite = canWrite,
             canDownload = filesBatchDownloadEnabled(canAct, listOf(entry.toBatchItem())),
-            isSelected = entry.name in state.selectedFileNames,
+            isSelected = entry.name in state.filesScreen.selectedFileNames,
             onDismiss = { actionEntry = null },
             onDownload = {
                 actionEntry = null
@@ -503,7 +503,7 @@ fun FilesScreen(
                     if (entry.isDirectory) {
                         onRequestBatchDownload(
                             FilesBatchSelection(
-                                directory = state.currentPath,
+                                directory = state.filesScreen.currentPath,
                                 items = listOf(entry.toBatchItem()),
                                 identity = device.identity,
                                 attachGeneration = device.attachGeneration,
@@ -515,7 +515,7 @@ fun FilesScreen(
                     } else {
                         onRequestDownload(
                             FilesDownloadBinding(
-                                directory = state.currentPath,
+                                directory = state.filesScreen.currentPath,
                                 name = entry.name,
                                 sizeBytes = entry.sizeBytes,
                                 attachment = UiAttachmentPin(device, partition),
@@ -548,7 +548,7 @@ fun FilesScreen(
         )
     }
 
-    state.filePreview?.let { preview ->
+    state.filesScreen.filePreview?.let { preview ->
         FilePreviewSheet(
             preview = preview,
             onDismiss = { onIntent(UiIntent.PreviewFile(null)) },
@@ -583,7 +583,7 @@ fun FilesScreen(
     }
 
     val liveRenameTarget = renameTarget?.let { target ->
-        state.files.firstOrNull { it.name == target.name && it.isDirectory == target.isDirectory }
+        state.filesScreen.files.firstOrNull { it.name == target.name && it.isDirectory == target.isDirectory }
     }
     LaunchedEffect(renameTarget, liveRenameTarget) {
         if (renameTarget != null && liveRenameTarget == null) {
@@ -760,19 +760,19 @@ private fun FilesPickScreen(
         }
     }
 
-    // One filtered snapshot per listing: directory mode would otherwise rescan state.files
+    // One filtered snapshot per listing: directory mode would otherwise rescan state.filesScreen.files
     // on every progress tick, and the AnimatedContent target repeats the same scan.
-    val entries = remember(state.files, mode.target) {
+    val entries = remember(state.filesScreen.files, mode.target) {
         if (mode.target == FilesPickTarget.Folder) {
-            state.files.filter { it.isDirectory }
+            state.filesScreen.files.filter { it.isDirectory }
         } else {
-            state.files
+            state.filesScreen.files
         }
     }
     // Two-step file choice: a tap only marks the row; the explicit button confirms it.
     // Path or attachment changes make the old row meaningless, so they reset the mark.
     val selectsFile = mode.target == FilesPickTarget.File
-    val listingUsable = state.filesListingState == FilesListingState.Loaded
+    val listingUsable = state.filesScreen.filesListingState == FilesListingState.Loaded
     // Folder mode never owns a selected file row; only file picks allocate this state.
     // Geometry is a key too: a pin that no longer names this partition cannot keep a row.
     val selectedPickState =
@@ -782,7 +782,7 @@ private fun FilesPickScreen(
                 mode.partitionId,
                 mode.startLba,
                 mode.sectorCount,
-                state.currentPath,
+                state.filesScreen.currentPath,
                 state.device?.identity,
                 state.device?.attachGeneration,
             ) {
@@ -828,7 +828,7 @@ private fun FilesPickScreen(
     val deviceImageDescription = stringResource(R.string.files_pick_device)
     Column(modifier = modifier.fillMaxSize()) {
         FilesPickHeader(
-            path = state.currentPath,
+            path = state.filesScreen.currentPath,
             enabled = pathEnabled,
             onOpen = { path -> onIntent(UiIntent.OpenDirectory(path)) },
             onCancel = { onIntent(UiIntent.CancelFilesPick) },
@@ -869,15 +869,15 @@ private fun FilesPickScreen(
             // Keyed on the facts the slot carries: a progress tick must not rebuild the
             // target and rescan both lists in equality checks against the previous slot.
             targetState = remember(
-                state.files,
+                state.filesScreen.files,
                 entries,
                 state.selectedPartitionId,
-                state.currentPath,
+                state.filesScreen.currentPath,
                 state.device?.identity,
                 state.device?.attachGeneration,
-                state.filesListGeneration,
-                state.filesListingState,
-                state.filesFailure,
+                state.filesScreen.filesListGeneration,
+                state.filesScreen.filesListingState,
+                state.filesScreen.filesFailure,
             ) { directoryContentKey(state, entries) },
             transitionSpec = {
                 directoryContentTransform(reducedMotion = reducedMotion)
@@ -1053,7 +1053,7 @@ private fun FilesPickScreen(
                         val selected = selectedPickEntry
                         Text(
                             text = selected?.let {
-                                folderPathLabel(state.currentPath) + it.name
+                                folderPathLabel(state.filesScreen.currentPath) + it.name
                             } ?: stringResource(R.string.wave4_file_not_selected),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontFamily = FontFamily.Monospace,
@@ -1066,7 +1066,7 @@ private fun FilesPickScreen(
                 }
                 if (showDeviceImage) {
                     IconButton(
-                        onClick = { onRequestDeviceImage(state.currentPath, mode.sessionId) },
+                        onClick = { onRequestDeviceImage(state.filesScreen.currentPath, mode.sessionId) },
                         enabled = deviceImageEnabled,
                         modifier = Modifier
                             .size(48.dp)
@@ -1133,13 +1133,13 @@ private fun FolderCard(
     val listState = rememberLazyListState()
     val scrollKey = remember(
         state.selectedPartitionId,
-        state.currentPath,
+        state.filesScreen.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
     ) {
         listOf(
             state.selectedPartitionId,
-            state.currentPath,
+            state.filesScreen.currentPath,
             state.device?.identity,
             state.device?.attachGeneration,
         ).joinToString("|")
@@ -1151,16 +1151,16 @@ private fun FolderCard(
             listState.scrollToItem(0)
         }
     }
-    val rows = remember(state.files, state.filesSortOrder) { state.sortedFiles() }
+    val rows = remember(state.filesScreen.files, state.filesScreen.filesSortOrder) { state.sortedFiles() }
     var fileFilter by remember(
         state.selectedPartitionId,
-        state.currentPath,
+        state.filesScreen.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
     ) { mutableStateOf("") }
     var searchOpen by remember(
         state.selectedPartitionId,
-        state.currentPath,
+        state.filesScreen.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
     ) { mutableStateOf(false) }
@@ -1177,8 +1177,8 @@ private fun FolderCard(
             rows.filter { it.name.contains(filterQuery, ignoreCase = true) }
         }
     }
-    val rowsState = state.filesListingState.name
-    val rowsFailure = state.filesFailure
+    val rowsState = state.filesScreen.filesListingState.name
+    val rowsFailure = state.filesScreen.filesFailure
     val locked = state.deviceBusy
     val rowEnabled = canAct && !locked
     val baseRowColors = ListItemDefaults.colors()
@@ -1198,7 +1198,7 @@ private fun FolderCard(
     val selectedRowColors = normalRowColors.copy(
         containerColor = MaterialTheme.colorScheme.secondaryContainer,
     )
-    val selectedEntries = remember(state.files, state.selectedFileNames) {
+    val selectedEntries = remember(state.filesScreen.files, state.filesScreen.selectedFileNames) {
         state.selectedFileEntries()
     }
     Column(modifier = modifier.fillMaxSize()) {
@@ -1230,8 +1230,8 @@ private fun FolderCard(
             ) {
                 item(key = "folder-subblock", contentType = "folder-subblock") {
                     FolderSubblock(
-                        path = state.currentPath,
-                        pathLabel = folderPathLabel(state.currentPath),
+                        path = state.filesScreen.currentPath,
+                        pathLabel = folderPathLabel(state.filesScreen.currentPath),
                         canAct = canAct && !locked,
                         canWrite = canWrite && !locked,
                         onOpenPath = onOpenPath,
@@ -1248,7 +1248,7 @@ private fun FolderCard(
                                 searchOpen = true
                             }
                         },
-                        sortOrder = state.filesSortOrder,
+                        sortOrder = state.filesScreen.filesSortOrder,
                         onSort = onSort,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                     )
@@ -1299,7 +1299,7 @@ private fun FolderCard(
                         )
                     }
                     else -> {
-                        val selectedNames = state.selectedFileNames
+                        val selectedNames = state.filesScreen.selectedFileNames
                         items(
                             visibleRows,
                             key = { it.name },
@@ -2244,7 +2244,7 @@ internal fun filesBatchSelectionOrNull(
     } ?: return null
     if (entries.isEmpty()) return null
     return FilesBatchSelection(
-        directory = state.currentPath,
+        directory = state.filesScreen.currentPath,
         items = entries.map { it.toBatchItem() },
         identity = device.identity,
         attachGeneration = device.attachGeneration,

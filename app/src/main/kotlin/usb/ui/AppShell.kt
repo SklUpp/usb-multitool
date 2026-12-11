@@ -353,7 +353,7 @@ fun AppShell(
         }
         BackHandler(
             enabled = shellRouteActive && !pickOpen && activeTab == ShellTab.Files &&
-                state.currentPath != "/" && !operationLocked,
+                state.filesScreen.currentPath != "/" && !operationLocked,
         ) {
             onIntent(UiIntent.NavigateUp)
         }

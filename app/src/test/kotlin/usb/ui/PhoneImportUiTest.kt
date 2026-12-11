@@ -33,14 +33,19 @@ class PhoneImportUiTest {
     )
 
     private fun imagePick(): Pair<AppUiState, String> {
-        val opened = UiReducer.reduce(
+        val picked = UiReducer.reduce(
             ready(),
             UiIntent.BeginFilesPick(
                 purpose = FilesPickPurpose.WindowsImage,
                 returnTab = ShellTab.Ventoy,
                 initialPath = "/ISO",
             ),
-        ).state.copy(filesListingState = FilesListingState.Loaded)
+        ).state
+        val opened = picked.copy(
+            filesScreen = picked.filesScreen.copy(
+                filesListingState = FilesListingState.Loaded,
+            )
+        )
         return opened to requireNotNull(opened.filesPickMode).sessionId
     }
 

@@ -201,7 +201,7 @@ class VentoyUiStateTest {
         assertNotNull(next.windowsIsoCandidates)
         assertEquals(listOf(pathA), next.windowsSelectedImages)
         // Partition-scoped file browser still resets.
-        assertTrue(next.files.isEmpty())
+        assertTrue(next.filesScreen.files.isEmpty())
     }
 
     // --- ToggleWindowsImage ---
@@ -924,7 +924,6 @@ class VentoyUiStateTest {
         val base =
             withVentoy().copy(
                 tab = ShellTab.Ventoy,
-                filesListingState = FilesListingState.Loaded,
                 ventoyFolders = null,
                 deferredImportFolderPick = WindowsImportKind.Image,
                 pendingImportFolderPickLoad = true,
@@ -935,6 +934,9 @@ class VentoyUiStateTest {
                         state = OperationState.Running,
                         title = OperationTitle.ReadScan,
                     ),
+                filesScreen = withVentoy().filesScreen.copy(
+                    filesListingState = FilesListingState.Loaded,
+                )
             )
         val progressed =
             UiReducer.reduce(
@@ -957,7 +959,7 @@ class VentoyUiStateTest {
                     state = OperationState.Completed,
                 ),
             )
-        assertEquals(FilesListingState.Loaded, released.state.filesListingState)
+        assertEquals(FilesListingState.Loaded, released.state.filesScreen.filesListingState)
         assertFalse(released.state.pendingImportFolderPickLoad)
         assertNull(released.state.deferredImportFolderPick)
         assertEquals(WindowsImportKind.Image, released.state.pendingImportFolderPick)
@@ -1091,9 +1093,9 @@ class VentoyUiStateTest {
         val quiet = UiReducer.reduce(
             mutated.state,
             UiIntent.FilesListed(
-                path = mutated.state.currentPath,
+                path = mutated.state.filesScreen.currentPath,
                 files = emptyList(),
-                generation = mutated.state.filesListGeneration,
+                generation = mutated.state.filesScreen.filesListGeneration,
                 identity = device.identity,
                 partitionId = mutated.state.selectedPartitionId!!,
                 attachGeneration = device.attachGeneration,
@@ -1584,15 +1586,15 @@ class VentoyUiStateTest {
             UiReducer.reduce(
                 ready.state,
                 UiIntent.FilesListed(
-                    path = ready.state.currentPath,
+                    path = ready.state.filesScreen.currentPath,
                     files = emptyList(),
-                    generation = ready.state.filesListGeneration,
+                    generation = ready.state.filesScreen.filesListGeneration,
                     identity = requireNotNull(ready.state.device).identity,
                     partitionId = requireNotNull(ready.state.selectedPartitionId),
                     attachGeneration = requireNotNull(ready.state.device).attachGeneration,
                 ),
             )
-        assertEquals(FilesListingState.Loaded, listed.state.filesListingState)
+        assertEquals(FilesListingState.Loaded, listed.state.filesScreen.filesListingState)
         assertNotNull(listed.state.deferredIsoImport)
         assertTrue(listed.effects.none { it is UiEffect.ImportIso })
 

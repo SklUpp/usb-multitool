@@ -58,13 +58,15 @@ class UiStateMachineTest {
             device = device,
             partitions = partitions,
             selectedPartitionId = "1",
-            files =
-                listOf(
-                    FileEntry("ubuntu.iso", isDirectory = false, sizeBytes = 2_000_000_000uL),
-                    FileEntry("docs", isDirectory = true, sizeBytes = 0uL),
-                ),
-            filesListingState = FilesListingState.Loaded,
             vtoyBypassChecks = true,
+            filesScreen = FilesUiState(
+                files =
+                    listOf(
+                        FileEntry("ubuntu.iso", isDirectory = false, sizeBytes = 2_000_000_000uL),
+                        FileEntry("docs", isDirectory = true, sizeBytes = 0uL),
+                    ),
+                filesListingState = FilesListingState.Loaded,
+            )
         )
     private fun terminal(base: AppUiState, progress: OperationProgress): ReduceResult {
         val begun = UiReducer.reduce(
@@ -269,8 +271,8 @@ class UiStateMachineTest {
     fun openDirectoryClearsStaleEntriesAndRequestsListing() {
         val state = ready()
         val result = UiReducer.reduce(state, UiIntent.OpenDirectory("/docs"))
-        assertEquals("/docs", result.state.currentPath)
-        assertTrue(result.state.files.isEmpty())
+        assertEquals("/docs", result.state.filesScreen.currentPath)
+        assertTrue(result.state.filesScreen.files.isEmpty())
         assertEquals(1, result.effects.size)
         val load = result.effects.single() as UiEffect.LoadFiles
         assertEquals("/docs", load.path)
@@ -278,13 +280,22 @@ class UiStateMachineTest {
 
     @Test
     fun navigateUpMovesToParentAndRequestsListing() {
-        val nested = ready().copy(currentPath = "/docs/manuals", files = emptyList())
+        val nested = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs/manuals",
+                files = emptyList(),
+            )
+        )
         val result = UiReducer.reduce(nested, UiIntent.NavigateUp)
-        assertEquals("/docs", result.state.currentPath)
+        assertEquals("/docs", result.state.filesScreen.currentPath)
         assertTrue(result.effects.single() is UiEffect.LoadFiles)
 
-        val root = UiReducer.reduce(result.state.copy(currentPath = "/"), UiIntent.NavigateUp)
-        assertEquals("/", root.state.currentPath)
+        val root = UiReducer.reduce(result.state.copy(
+            filesScreen = result.state.filesScreen.copy(
+                currentPath = "/",
+            )
+        ), UiIntent.NavigateUp)
+        assertEquals("/", root.state.filesScreen.currentPath)
         assertTrue(root.effects.isEmpty())
     }
 
@@ -292,10 +303,12 @@ class UiStateMachineTest {
     fun listedFilesApplyOnlyToTheDisplayedPath() {
         val entries = listOf(FileEntry("manual.pdf", isDirectory = false, sizeBytes = 10uL))
         val state = ready().copy(
-            currentPath = "/docs",
-            files = emptyList(),
-            filesListGeneration = 4L,
-            filesListingState = FilesListingState.Loading,
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+                files = emptyList(),
+                filesListGeneration = 4L,
+                filesListingState = FilesListingState.Loading,
+            )
         )
         val listed =
             UiIntent.FilesListed(
@@ -307,20 +320,25 @@ class UiStateMachineTest {
                 attachGeneration = state.device?.attachGeneration ?: 0L,
             )
         val applied = UiReducer.reduce(state, listed)
-        assertEquals(entries, applied.state.files)
-        assertEquals(FilesListingState.Loaded, applied.state.filesListingState)
+        assertEquals(entries, applied.state.filesScreen.files)
+        assertEquals(FilesListingState.Loaded, applied.state.filesScreen.filesListingState)
 
         val stale =
             UiReducer.reduce(
                 state,
                 listed.copy(path = "/"),
             )
-        assertTrue(stale.state.files.isEmpty())
+        assertTrue(stale.state.filesScreen.files.isEmpty())
     }
 
     @Test
     fun createFolderAndDeleteEmitRealDiskEffects() {
-        val state = ready().copy(currentPath = "/docs", files = emptyList())
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+                files = emptyList(),
+            )
+        )
         val mkdir = UiReducer.reduce(state, createFolderIntent(state, "reports"))
         val mkdirEffect = mkdir.effects.single() as UiEffect.CreateFolder
         assertEquals("/docs", mkdirEffect.path)
@@ -337,7 +355,12 @@ class UiStateMachineTest {
 
     @Test
     fun uploadAndDownloadCarrySafUrisAndExactBinding() {
-        val state = ready().copy(currentPath = "/docs", files = listOf(FileEntry("manual.pdf", false, 42uL)))
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+                files = listOf(FileEntry("manual.pdf", false, 42uL)),
+            )
+        )
         val binding = FilesDownloadBinding(
             directory = "/docs",
             name = "manual.pdf",
@@ -366,9 +389,11 @@ class UiStateMachineTest {
             )
         val restarted =
             ready().copy(
-                currentPath = "/",
-                files = emptyList(),
-                filesListingState = FilesListingState.Loading,
+                filesScreen = ready().filesScreen.copy(
+                    currentPath = "/",
+                    files = emptyList(),
+                    filesListingState = FilesListingState.Loading,
+                )
             )
         val resumed = UiReducer.reduce(restarted, UiIntent.DownloadFile(binding, "content://out/7", fromPicker = true))
         assertEquals(binding, (resumed.effects.single() as UiEffect.DownloadFile).binding)
@@ -376,8 +401,10 @@ class UiStateMachineTest {
         // A refreshed listing may report another size while SAF is open. The service
         // re-stats the exact path; the reducer must not reject a valid pick here.
         val resized = ready().copy(
-            currentPath = "/docs",
-            files = listOf(FileEntry("manual.pdf", false, 99uL)),
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+                files = listOf(FileEntry("manual.pdf", false, 99uL)),
+            )
         )
         val afterRefresh = UiReducer.reduce(
             resized,
@@ -396,7 +423,12 @@ class UiStateMachineTest {
 
     @Test
     fun attachmentPinMatchesGeometryAndOptionalDirectory() {
-        val state = ready().copy(currentPath = "/docs", files = emptyList())
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+                files = emptyList(),
+            )
+        )
         val pin = UiAttachmentPin(device.identity, device.attachGeneration, "1", 0uL, 2048uL)
         assertTrue(pin.matches(state, "/docs"))
         assertTrue(pin.matches(state))
@@ -415,7 +447,12 @@ class UiStateMachineTest {
 
     @Test
     fun attachmentPinTableDrivenMatching() {
-        val baseState = ready().copy(currentPath = "/docs", files = emptyList())
+        val baseState = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+                files = emptyList(),
+            )
+        )
         val validPin = UiAttachmentPin(device.identity, device.attachGeneration, "1", 0uL, 2048uL)
 
         val cases = listOf(
@@ -499,14 +536,23 @@ class UiStateMachineTest {
 
     @Test
     fun staleDownloadBindingFailsClosedAfterDirectoryOrAttachmentChange() {
-        val state = ready().copy(currentPath = "/docs", files = listOf(FileEntry("manual.pdf", false, 42uL)))
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+                files = listOf(FileEntry("manual.pdf", false, 42uL)),
+            )
+        )
         val binding = FilesDownloadBinding(
             "/docs",
             "manual.pdf",
             42uL,
             UiAttachmentPin(device.identity, device.attachGeneration, "1", 0uL, 2048uL),
         )
-        val moved = UiReducer.reduce(state.copy(currentPath = "/other"), UiIntent.DownloadFile(binding, "content://out/7"))
+        val moved = UiReducer.reduce(state.copy(
+            filesScreen = state.filesScreen.copy(
+                currentPath = "/other",
+            )
+        ), UiIntent.DownloadFile(binding, "content://out/7"))
         assertTrue(moved.effects.isEmpty())
         assertEquals(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid), moved.state.statusMessage)
         val swapped = UiReducer.reduce(state.copy(device = device.copy(attachGeneration = 1L)), UiIntent.DownloadFile(binding, "content://out/7"))
@@ -515,7 +561,12 @@ class UiStateMachineTest {
     }
     @Test
     fun changedFileSizeFailsClosedEvenWhenNameStaysSame() {
-        val state = ready().copy(currentPath = "/docs", files = listOf(FileEntry("manual.pdf", false, 42uL)))
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+                files = listOf(FileEntry("manual.pdf", false, 42uL)),
+            )
+        )
         val binding = FilesDownloadBinding(
             "/docs",
             "manual.pdf",
@@ -530,10 +581,12 @@ class UiStateMachineTest {
     fun partitionRoundTripRejectsLateOldListingAndDownloadBinding() {
         val original =
             ready().copy(
-                files = listOf(FileEntry("manual.pdf", false, 42uL)),
-                filesListingState = FilesListingState.Loaded,
+                filesScreen = ready().filesScreen.copy(
+                    files = listOf(FileEntry("manual.pdf", false, 42uL)),
+                    filesListingState = FilesListingState.Loaded,
+                )
             )
-        val oldGeneration = original.filesListGeneration
+        val oldGeneration = original.filesScreen.filesListGeneration
         val switchedAway = UiReducer.reduce(original, UiIntent.SelectPartition("2"))
         val switchedBack = UiReducer.reduce(switchedAway.state, UiIntent.SelectPartition("1"))
         val late =
@@ -541,15 +594,15 @@ class UiStateMachineTest {
                 switchedBack.state,
                 UiIntent.FilesListed(
                     path = "/",
-                    files = original.files,
+                    files = original.filesScreen.files,
                     generation = oldGeneration,
                     identity = device.identity,
                     partitionId = "1",
                     attachGeneration = device.attachGeneration,
                 ),
             )
-        assertTrue(late.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, late.state.filesListingState)
+        assertTrue(late.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, late.state.filesScreen.filesListingState)
 
         val binding =
             FilesDownloadBinding(
@@ -565,9 +618,17 @@ class UiStateMachineTest {
 
     @Test
     fun createFolderRejectsDifferentDirectory() {
-        val state = ready().copy(currentPath = "/docs")
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+            )
+        )
         val intent = createFolderIntent(state, "reports")
-        val navigated = state.copy(currentPath = "/other")
+        val navigated = state.copy(
+            filesScreen = state.filesScreen.copy(
+                currentPath = "/other",
+            )
+        )
         val result = UiReducer.reduce(navigated, intent)
         assertTrue(result.effects.isEmpty())
         assertEquals(UiMessage.Key(UiMessageKey.TargetChanged), result.state.statusMessage)
@@ -575,7 +636,11 @@ class UiStateMachineTest {
 
     @Test
     fun createFolderRejectsStaleDeviceOrGeometry() {
-        val state = ready().copy(currentPath = "/docs")
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+            )
+        )
         val intent = createFolderIntent(state, "reports")
 
         val newDevice = state.copy(
@@ -597,7 +662,11 @@ class UiStateMachineTest {
 
     @Test
     fun paddedFolderAndRenameNamesAreRejected() {
-        val state = ready().copy(currentPath = "/docs")
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+            )
+        )
         val folder = UiReducer.reduce(state, createFolderIntent(state, " reports "))
         assertTrue(folder.effects.isEmpty())
         assertEquals(UiMessage.Key(UiMessageKey.InvalidFolderName), folder.state.statusMessage)
@@ -644,7 +713,13 @@ class UiStateMachineTest {
 
     @Test
     fun readOnlyPartitionStillAllowsBoundReads() {
-        val efi = ready().copy(selectedPartitionId = "2", currentPath = "/docs", files = listOf(FileEntry("ubuntu.iso", false, 9uL)))
+        val efi = ready().copy(
+            selectedPartitionId = "2",
+            filesScreen = ready().filesScreen.copy(
+                currentPath = "/docs",
+                files = listOf(FileEntry("ubuntu.iso", false, 9uL)),
+            )
+        )
         val binding = FilesDownloadBinding(
             "/docs",
             "ubuntu.iso",
@@ -1234,7 +1309,11 @@ class UiStateMachineTest {
         val state = ready()
         val selection = batchSelection()
         val moved = UiReducer.reduce(
-            state.copy(currentPath = "/other"),
+            state.copy(
+                filesScreen = state.filesScreen.copy(
+                    currentPath = "/other",
+                )
+            ),
             UiIntent.DeleteBatch(selection),
         )
         assertTrue(moved.effects.isEmpty())
@@ -1323,7 +1402,7 @@ class UiStateMachineTest {
     fun uploadBatchDocsStaleGeometryRejected() {
         val state = ready()
         val intent = UiIntent.UploadBatchDocs(
-            directory = state.currentPath,
+            directory = state.filesScreen.currentPath,
             uris = listOf("content://doc/a"),
             attachment = UiAttachmentPin(
                 state.device!!.identity,
@@ -1343,7 +1422,7 @@ class UiStateMachineTest {
         val state = ready()
         val part = state.partitions.first { it.id == state.selectedPartitionId }
         val intent = UiIntent.UploadBatchDocs(
-            directory = state.currentPath,
+            directory = state.filesScreen.currentPath,
             uris = listOf("content://doc/a"),
             attachment = UiAttachmentPin(
                 state.device!!.identity,

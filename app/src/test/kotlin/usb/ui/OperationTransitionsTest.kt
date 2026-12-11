@@ -15,8 +15,10 @@ class OperationTransitionsTest {
         partitions = listOf(partition),
         selectedPartitionId = partition.id,
         tab = ShellTab.Files,
-        files = listOf(FileEntry("old.bin", isDirectory = false, sizeBytes = 1uL)),
-        filesListingState = FilesListingState.Loaded,
+        filesScreen = FilesUiState(
+            files = listOf(FileEntry("old.bin", isDirectory = false, sizeBytes = 1uL)),
+            filesListingState = FilesListingState.Loaded,
+        )
     )
 
     @Test
@@ -55,8 +57,8 @@ class OperationTransitionsTest {
             newerStandaloneStatusMessage(rejected.state),
         )
         assertEquals(null, newerStandaloneStatusMessage(completedUpdate.state))
-        assertEquals(FilesListingState.Loading, completed.state.filesListingState)
-        assertTrue(completed.state.files.isEmpty())
+        assertEquals(FilesListingState.Loading, completed.state.filesScreen.filesListingState)
+        assertTrue(completed.state.filesScreen.files.isEmpty())
         assertEquals(listOf(UiEffect.LoadFiles("/")), completed.effects)
     }
 

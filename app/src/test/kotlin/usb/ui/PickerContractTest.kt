@@ -48,9 +48,11 @@ class PickerContractTest {
             device = deviceOverride,
             partitions = partitionsOverride,
             selectedPartitionId = selectedId,
-            currentPath = path,
-            files = listing,
-            filesListingState = listingState,
+            filesScreen = FilesUiState(
+                currentPath = path,
+                files = listing,
+                filesListingState = listingState,
+            )
         )
 
     private fun binding(

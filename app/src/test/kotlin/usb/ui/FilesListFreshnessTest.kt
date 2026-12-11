@@ -37,17 +37,19 @@ class FilesListFreshnessTest {
             device = device,
             partitions = listOf(data, other),
             selectedPartitionId = data.id,
-            currentPath = path,
-            files = files,
-            filesListGeneration = generation,
-            filesListingState =
-                if (pending) FilesListingState.Loading else FilesListingState.Loaded,
+            filesScreen = FilesUiState(
+                currentPath = path,
+                files = files,
+                filesListGeneration = generation,
+                filesListingState =
+                    if (pending) FilesListingState.Loading else FilesListingState.Loaded,
+            )
         )
 
     private fun AppUiState.listed(
-        path: String = currentPath,
+        path: String = filesScreen.currentPath,
         files: List<FileEntry> = emptyList(),
-        generation: Long = filesListGeneration,
+        generation: Long = filesScreen.filesListGeneration,
         identity: String? = device?.identity,
         partitionId: String = selectedPartitionId ?: "",
         attachGeneration: Long = device?.attachGeneration ?: 0L,
@@ -62,10 +64,10 @@ class FilesListFreshnessTest {
         )
 
     private fun AppUiState.listFailed(
-        path: String = currentPath,
+        path: String = filesScreen.currentPath,
         failure: OperationFailure? = null,
         diagnostic: String? = null,
-        generation: Long = filesListGeneration,
+        generation: Long = filesScreen.filesListGeneration,
         identity: String? = device?.identity,
         partitionId: String = selectedPartitionId ?: "",
         attachGeneration: Long = device?.attachGeneration ?: 0L,
@@ -94,11 +96,11 @@ class FilesListFreshnessTest {
                 ),
             )
 
-        assertEquals("/ISO", refreshed.state.currentPath)
-        assertTrue(refreshed.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, refreshed.state.filesListingState)
-        assertNull(refreshed.state.filesFailure)
-        assertEquals(base.filesListGeneration + 1L, refreshed.state.filesListGeneration)
+        assertEquals("/ISO", refreshed.state.filesScreen.currentPath)
+        assertTrue(refreshed.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, refreshed.state.filesScreen.filesListingState)
+        assertNull(refreshed.state.filesScreen.filesFailure)
+        assertEquals(base.filesScreen.filesListGeneration + 1L, refreshed.state.filesScreen.filesListGeneration)
         val refreshedFiles = refreshed.effects.single() as UiEffect.LoadFiles
         assertEquals("/ISO", refreshedFiles.path)
     }
@@ -118,8 +120,8 @@ class FilesListFreshnessTest {
 
         // Missing selected partition falls back to the first live one, not an empty pane.
         assertEquals(other.id, onlyOther.state.selectedPartitionId)
-        assertEquals("/", onlyOther.state.currentPath)
-        assertEquals(FilesListingState.Loading, onlyOther.state.filesListingState)
+        assertEquals("/", onlyOther.state.filesScreen.currentPath)
+        assertEquals(FilesListingState.Loading, onlyOther.state.filesScreen.filesListingState)
         assertTrue(onlyOther.effects.any { it is UiEffect.LoadFiles })
     }
     @Test
@@ -134,7 +136,7 @@ class FilesListFreshnessTest {
             ),
         )
         assertEquals(data.id, changed.state.selectedPartitionId)
-        assertEquals(FilesListingState.Loading, changed.state.filesListingState)
+        assertEquals(FilesListingState.Loading, changed.state.filesScreen.filesListingState)
         assertTrue(changed.effects.any { it is UiEffect.LoadFiles })
     }
 
@@ -153,7 +155,7 @@ class FilesListFreshnessTest {
             )
 
         assertNull(empty.state.selectedPartitionId)
-        assertEquals(FilesListingState.Stale, empty.state.filesListingState)
+        assertEquals(FilesListingState.Stale, empty.state.filesScreen.filesListingState)
         assertTrue(empty.effects.none { it is UiEffect.LoadFiles })
     }
 
@@ -161,8 +163,8 @@ class FilesListFreshnessTest {
     fun detachClearsPendingAndDoesNotLoad() {
         val base = ready(pending = true)
         val detached = UiReducer.reduce(base, UiIntent.DeviceChanged(DevicePresence.Disconnected))
-        assertEquals(FilesListingState.Stale, detached.state.filesListingState)
-        assertTrue(detached.state.files.isEmpty())
+        assertEquals(FilesListingState.Stale, detached.state.filesScreen.filesListingState)
+        assertTrue(detached.state.filesScreen.files.isEmpty())
         assertTrue(detached.effects.isEmpty())
     }
 
@@ -171,10 +173,10 @@ class FilesListFreshnessTest {
         val base = ready(path = "/ISO", generation = 4L)
         val switched = UiReducer.reduce(base, UiIntent.SelectPartition(other.id))
         assertEquals(other.id, switched.state.selectedPartitionId)
-        assertEquals("/", switched.state.currentPath)
-        assertTrue(switched.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, switched.state.filesListingState)
-        assertEquals(5L, switched.state.filesListGeneration)
+        assertEquals("/", switched.state.filesScreen.currentPath)
+        assertTrue(switched.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, switched.state.filesScreen.filesListingState)
+        assertEquals(5L, switched.state.filesScreen.filesListGeneration)
         val switchedFiles = switched.effects.single() as UiEffect.LoadFiles
         assertEquals("/", switchedFiles.path)
     }
@@ -184,26 +186,26 @@ class FilesListFreshnessTest {
         val pending = ready(files = emptyList(), pending = true, generation = 9L)
         val entries = listOf(FileEntry("a.txt", isDirectory = false, sizeBytes = 3uL))
         val applied = UiReducer.reduce(pending, pending.listed(files = entries))
-        assertEquals(entries, applied.state.files)
-        assertEquals(FilesListingState.Loaded, applied.state.filesListingState)
-        assertNull(applied.state.filesFailure)
+        assertEquals(entries, applied.state.filesScreen.files)
+        assertEquals(FilesListingState.Loaded, applied.state.filesScreen.filesListingState)
+        assertNull(applied.state.filesScreen.filesFailure)
     }
 
     @Test
     fun emptyMatchingListIsRealEmptyNotPending() {
         val pending = ready(files = emptyList(), pending = true)
         val applied = UiReducer.reduce(pending, pending.listed(files = emptyList()))
-        assertTrue(applied.state.files.isEmpty())
-        assertEquals(FilesListingState.Loaded, applied.state.filesListingState)
-        assertNull(applied.state.filesFailure)
+        assertTrue(applied.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loaded, applied.state.filesScreen.filesListingState)
+        assertNull(applied.state.filesScreen.filesFailure)
     }
 
     @Test
     fun staleListAfterPartitionSwitchIsIgnored() {
         val onData = ready(files = emptyList(), pending = true, generation = 2L)
         val switched = UiReducer.reduce(onData, UiIntent.SelectPartition(other.id)).state
-        assertEquals(3L, switched.filesListGeneration)
-        assertEquals(FilesListingState.Loading, switched.filesListingState)
+        assertEquals(3L, switched.filesScreen.filesListGeneration)
+        assertEquals(FilesListingState.Loading, switched.filesScreen.filesListingState)
 
         val foreign =
             listOf(FileEntry("from-data.bin", isDirectory = false, sizeBytes = 9uL))
@@ -213,15 +215,15 @@ class FilesListFreshnessTest {
                 switched,
                 onData.listed(path = "/", files = foreign, generation = 2L, partitionId = data.id),
             )
-        assertTrue(stale.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, stale.state.filesListingState)
-        assertNull(stale.state.filesFailure)
+        assertTrue(stale.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, stale.state.filesScreen.filesListingState)
+        assertNull(stale.state.filesScreen.filesFailure)
 
         val live =
             listOf(FileEntry("from-other.bin", isDirectory = false, sizeBytes = 4uL))
         val fresh = UiReducer.reduce(stale.state, stale.state.listed(files = live))
-        assertEquals(live, fresh.state.files)
-        assertEquals(FilesListingState.Loaded, fresh.state.filesListingState)
+        assertEquals(live, fresh.state.filesScreen.files)
+        assertEquals(FilesListingState.Loaded, fresh.state.filesScreen.filesListingState)
     }
 
     @Test
@@ -236,7 +238,7 @@ class FilesListFreshnessTest {
                     partitions = listOf(data, other),
                 ),
             ).state
-        assertEquals(6L, reattached.filesListGeneration)
+        assertEquals(6L, reattached.filesScreen.filesListGeneration)
         assertEquals(99L, reattached.device?.attachGeneration)
 
         val staleEntries =
@@ -250,13 +252,13 @@ class FilesListFreshnessTest {
                     attachGeneration = 3L,
                 ),
             )
-        assertTrue(stale.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, stale.state.filesListingState)
+        assertTrue(stale.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, stale.state.filesScreen.filesListingState)
 
         val live = listOf(FileEntry("post-reattach.bin", isDirectory = false, sizeBytes = 2uL))
         val applied = UiReducer.reduce(stale.state, stale.state.listed(files = live))
-        assertEquals(live, applied.state.files)
-        assertEquals(FilesListingState.Loaded, applied.state.filesListingState)
+        assertEquals(live, applied.state.filesScreen.files)
+        assertEquals(FilesListingState.Loaded, applied.state.filesScreen.filesListingState)
     }
 
     @Test
@@ -282,17 +284,17 @@ class FilesListFreshnessTest {
                     identity = device.identity,
                 ),
             )
-        assertTrue(stale.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, stale.state.filesListingState)
+        assertTrue(stale.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, stale.state.filesScreen.filesListingState)
     }
 
     @Test
     fun matchingFailureClearsPendingAndSetsError() {
         val pending = ready(files = emptyList(), pending = true, generation = 8L)
         val failed = UiReducer.reduce(pending, pending.listFailed(failure = OperationFailure.SafIo))
-        assertEquals(OperationFailure.SafIo, failed.state.filesFailure)
-        assertEquals(FilesListingState.Failed, failed.state.filesListingState)
-        assertTrue(failed.state.files.isEmpty())
+        assertEquals(OperationFailure.SafIo, failed.state.filesScreen.filesFailure)
+        assertEquals(FilesListingState.Failed, failed.state.filesScreen.filesListingState)
+        assertTrue(failed.state.filesScreen.files.isEmpty())
     }
 
     @Test
@@ -304,18 +306,18 @@ class FilesListFreshnessTest {
                 switched,
                 onData.listFailed(failure = OperationFailure.SafIo, diagnostic = "late fail", generation = 2L, partitionId = data.id),
             )
-        assertNull(stale.state.filesFailure)
-        assertEquals(FilesListingState.Loading, stale.state.filesListingState)
+        assertNull(stale.state.filesScreen.filesFailure)
+        assertEquals(FilesListingState.Loading, stale.state.filesScreen.filesListingState)
     }
 
     @Test
     fun openDirectoryMarksPendingAndBumpsGeneration() {
         val base = ready(generation = 10L)
         val opened = UiReducer.reduce(base, UiIntent.OpenDirectory("/docs"))
-        assertEquals("/docs", opened.state.currentPath)
-        assertTrue(opened.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, opened.state.filesListingState)
-        assertEquals(11L, opened.state.filesListGeneration)
+        assertEquals("/docs", opened.state.filesScreen.currentPath)
+        assertTrue(opened.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, opened.state.filesScreen.filesListingState)
+        assertEquals(11L, opened.state.filesScreen.filesListGeneration)
         assertTrue(opened.effects.single() is UiEffect.LoadFiles)
     }
 
@@ -332,11 +334,11 @@ class FilesListFreshnessTest {
                     files = emptyList(),
                 ),
             )
-        assertEquals("/ISO", busy.state.currentPath)
+        assertEquals("/ISO", busy.state.filesScreen.currentPath)
         assertEquals(data.id, busy.state.selectedPartitionId)
-        assertEquals(base.files, busy.state.files)
-        assertEquals(FilesListingState.Loaded, busy.state.filesListingState)
-        assertEquals(4L, busy.state.filesListGeneration)
+        assertEquals(base.filesScreen.files, busy.state.filesScreen.files)
+        assertEquals(FilesListingState.Loaded, busy.state.filesScreen.filesListingState)
+        assertEquals(4L, busy.state.filesScreen.filesListGeneration)
         assertTrue(busy.effects.none { it is UiEffect.LoadFiles })
 
         val readyAgain =
@@ -348,10 +350,10 @@ class FilesListFreshnessTest {
                     partitions = listOf(data, other),
                 ),
             )
-        assertEquals("/ISO", readyAgain.state.currentPath)
-        assertTrue(readyAgain.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, readyAgain.state.filesListingState)
-        assertEquals(5L, readyAgain.state.filesListGeneration)
+        assertEquals("/ISO", readyAgain.state.filesScreen.currentPath)
+        assertTrue(readyAgain.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, readyAgain.state.filesScreen.filesListingState)
+        assertEquals(5L, readyAgain.state.filesScreen.filesListGeneration)
         val readyAgainFiles = readyAgain.effects.single() as UiEffect.LoadFiles
         assertEquals("/ISO", readyAgainFiles.path)
     }
@@ -370,9 +372,9 @@ class FilesListFreshnessTest {
                     partitions = emptyList(),
                 ),
             )
-        assertEquals("/", busy.state.currentPath)
+        assertEquals("/", busy.state.filesScreen.currentPath)
         assertNull(busy.state.selectedPartitionId)
-        assertTrue(busy.state.files.isEmpty())
+        assertTrue(busy.state.filesScreen.files.isEmpty())
     }
 
     @Test
@@ -388,7 +390,7 @@ class FilesListFreshnessTest {
                     partitions = emptyList(),
                 ),
             )
-        assertEquals("/", busy.state.currentPath)
+        assertEquals("/", busy.state.filesScreen.currentPath)
         assertNull(busy.state.selectedPartitionId)
     }
 
@@ -397,10 +399,10 @@ class FilesListFreshnessTest {
         val pending =
             ready(path = "/gone/after/format", files = emptyList(), pending = true, generation = 6L)
         val failed = UiReducer.reduce(pending, pending.listFailed(diagnostic = "Path not found: /gone/after/format"))
-        assertEquals("/", failed.state.currentPath)
-        assertEquals(FilesListingState.Loading, failed.state.filesListingState)
-        assertNull(failed.state.filesFailure)
-        assertEquals(7L, failed.state.filesListGeneration)
+        assertEquals("/", failed.state.filesScreen.currentPath)
+        assertEquals(FilesListingState.Loading, failed.state.filesScreen.filesListingState)
+        assertNull(failed.state.filesScreen.filesFailure)
+        assertEquals(7L, failed.state.filesScreen.filesListGeneration)
         val failedFiles = failed.effects.single() as UiEffect.LoadFiles
         assertEquals("/", failedFiles.path)
 
@@ -410,8 +412,8 @@ class FilesListFreshnessTest {
                 failed.state,
                 failed.state.listFailed(failure = OperationFailure.SafIo),
             )
-        assertEquals(OperationFailure.SafIo, rootFail.state.filesFailure)
-        assertEquals(FilesListingState.Failed, rootFail.state.filesListingState)
+        assertEquals(OperationFailure.SafIo, rootFail.state.filesScreen.filesFailure)
+        assertEquals(FilesListingState.Failed, rootFail.state.filesScreen.filesListingState)
         assertTrue(rootFail.effects.isEmpty())
     }
 
@@ -420,9 +422,9 @@ class FilesListFreshnessTest {
         val pending =
             ready(path = "/ISO", files = emptyList(), pending = true, generation = 6L)
         val failed = UiReducer.reduce(pending, pending.listFailed(failure = OperationFailure.SafIo, diagnostic = "disk read failed"))
-        assertEquals("/ISO", failed.state.currentPath)
-        assertEquals(OperationFailure.SafIo, failed.state.filesFailure)
-        assertEquals(FilesListingState.Failed, failed.state.filesListingState)
+        assertEquals("/ISO", failed.state.filesScreen.currentPath)
+        assertEquals(OperationFailure.SafIo, failed.state.filesScreen.filesFailure)
+        assertEquals(FilesListingState.Failed, failed.state.filesScreen.filesListingState)
         assertTrue(failed.effects.isEmpty())
     }
 
@@ -430,16 +432,16 @@ class FilesListFreshnessTest {
     fun staleDeepFailAfterPathChangeIsIgnored() {
         val deep = ready(path = "/ISO", files = emptyList(), pending = true, generation = 2L)
         val atRoot = UiReducer.reduce(deep, UiIntent.NavigateUp).state
-        assertEquals("/", atRoot.currentPath)
-        assertEquals(FilesListingState.Loading, atRoot.filesListingState)
+        assertEquals("/", atRoot.filesScreen.currentPath)
+        assertEquals(FilesListingState.Loading, atRoot.filesScreen.filesListingState)
         val stale =
             UiReducer.reduce(
                 atRoot,
                 deep.listFailed(path = "/ISO", diagnostic = "Path not found: /ISO", generation = 2L),
             )
-        assertEquals("/", stale.state.currentPath)
-        assertNull(stale.state.filesFailure)
-        assertEquals(FilesListingState.Loading, stale.state.filesListingState)
+        assertEquals("/", stale.state.filesScreen.currentPath)
+        assertNull(stale.state.filesScreen.filesFailure)
+        assertEquals(FilesListingState.Loading, stale.state.filesScreen.filesListingState)
     }
 
     @Test
@@ -454,8 +456,8 @@ class FilesListFreshnessTest {
                     partitionId = other.id,
                 ),
             )
-        assertTrue(foreign.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, foreign.state.filesListingState)
+        assertTrue(foreign.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, foreign.state.filesScreen.filesListingState)
     }
 
     @Test
@@ -470,10 +472,10 @@ class FilesListFreshnessTest {
                     partitions = emptyList(),
                 ),
             )
-        assertEquals("/ISO", permission.state.currentPath)
+        assertEquals("/ISO", permission.state.filesScreen.currentPath)
         assertEquals(data.id, permission.state.selectedPartitionId)
         assertEquals(device.capacityBytes, permission.state.device?.capacityBytes)
-        assertEquals(FilesListingState.Loaded, permission.state.filesListingState)
+        assertEquals(FilesListingState.Loaded, permission.state.filesScreen.filesListingState)
         assertTrue(permission.effects.none { it is UiEffect.LoadFiles })
     }
 
@@ -531,9 +533,6 @@ class FilesListFreshnessTest {
                 device = labelOnly,
                 partitions = listOf(data, efi),
                 selectedPartitionId = data.id,
-                currentPath = "/ISO",
-                files = listOf(FileEntry("keep.iso", isDirectory = false, sizeBytes = 1uL)),
-                filesListGeneration = 4L,
                 vtoyEfiWritePartitionId = efi.id,
                 vtoyEfiWriteStartLba = efi.startLba,
                 vtoyEfiWriteSectorCount = efi.sectorCount,
@@ -543,6 +542,11 @@ class FilesListFreshnessTest {
                         identity = labelOnly,
                         partitionId = data.id,
                     ),
+                filesScreen = FilesUiState(
+                    currentPath = "/ISO",
+                    files = listOf(FileEntry("keep.iso", isDirectory = false, sizeBytes = 1uL)),
+                    filesListGeneration = 4L,
+                )
             )
         val busy =
             UiReducer.reduce(
@@ -555,7 +559,7 @@ class FilesListFreshnessTest {
                 ),
             )
         // Path still retained via sameStick+gen; privileged EFI/confirmation must drop.
-        assertEquals("/ISO", busy.state.currentPath)
+        assertEquals("/ISO", busy.state.filesScreen.currentPath)
         assertNull(busy.state.vtoyEfiWritePartitionId)
         assertNull(busy.state.pendingConfirmation)
     }
@@ -584,7 +588,6 @@ class FilesListFreshnessTest {
                 device = noSerial,
                 partitions = listOf(data, efi),
                 selectedPartitionId = data.id,
-                currentPath = "/",
                 vtoyEfiWritePartitionId = efi.id,
                 vtoyEfiWriteStartLba = efi.startLba,
                 vtoyEfiWriteSectorCount = efi.sectorCount,
@@ -594,6 +597,9 @@ class FilesListFreshnessTest {
                         identity = noSerial,
                         partitionId = data.id,
                     ),
+                filesScreen = FilesUiState(
+                    currentPath = "/",
+                )
             )
         val readyAgain =
             UiReducer.reduce(
@@ -653,9 +659,9 @@ class FilesListFreshnessTest {
         // Message from fixed ext_jni ENOENT branch (same as NTFS list).
         val failed =
             UiReducer.reduce(pending, pending.listFailed(diagnostic = "Path not found"))
-        assertEquals("/", failed.state.currentPath)
-        assertEquals(FilesListingState.Loading, failed.state.filesListingState)
-        assertNull(failed.state.filesFailure)
+        assertEquals("/", failed.state.filesScreen.currentPath)
+        assertEquals(FilesListingState.Loading, failed.state.filesScreen.filesListingState)
+        assertNull(failed.state.filesScreen.filesFailure)
         assertTrue(failed.effects.single() is UiEffect.LoadFiles)
     }
 
@@ -668,9 +674,9 @@ class FilesListFreshnessTest {
                 pending,
                 pending.listFailed(failure = null, diagnostic = "directory listing failed"),
             )
-        assertEquals("/ISO", failed.state.currentPath)
-        assertNull(failed.state.filesFailure)
-        assertEquals(FilesListingState.Failed, failed.state.filesListingState)
+        assertEquals("/ISO", failed.state.filesScreen.currentPath)
+        assertNull(failed.state.filesScreen.filesFailure)
+        assertEquals(FilesListingState.Failed, failed.state.filesScreen.filesListingState)
         assertTrue(failed.effects.isEmpty())
     }
 
@@ -686,10 +692,10 @@ class FilesListFreshnessTest {
 
         assertEquals(ShellTab.Files, entered.state.tab)
         // The folder is kept; only its listing is re-read.
-        assertEquals("/ISO", entered.state.currentPath)
-        assertTrue(entered.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, entered.state.filesListingState)
-        assertEquals(base.filesListGeneration + 1L, entered.state.filesListGeneration)
+        assertEquals("/ISO", entered.state.filesScreen.currentPath)
+        assertTrue(entered.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, entered.state.filesScreen.filesListingState)
+        assertEquals(base.filesScreen.filesListGeneration + 1L, entered.state.filesScreen.filesListGeneration)
         assertEquals("/ISO", (entered.effects.single() as UiEffect.LoadFiles).path)
     }
 
@@ -700,8 +706,8 @@ class FilesListFreshnessTest {
         val again = UiReducer.reduce(pending, UiIntent.SelectTab(ShellTab.Files))
 
         assertTrue(again.effects.isEmpty())
-        assertEquals(pending.filesListGeneration, again.state.filesListGeneration)
-        assertEquals(FilesListingState.Loading, again.state.filesListingState)
+        assertEquals(pending.filesScreen.filesListGeneration, again.state.filesScreen.filesListGeneration)
+        assertEquals(FilesListingState.Loading, again.state.filesScreen.filesListingState)
     }
 
     @Test
@@ -709,13 +715,13 @@ class FilesListFreshnessTest {
         val staleEntry = FileEntry("stale.bin", isDirectory = false, sizeBytes = 1uL)
         val freshEntry = FileEntry("fresh.bin", isDirectory = false, sizeBytes = 2uL)
         val pending = ready(path = "/ISO", files = listOf(staleEntry), pending = true)
-        val staleGeneration = pending.filesListGeneration
+        val staleGeneration = pending.filesScreen.filesListGeneration
 
         val refreshed = UiReducer.reduce(pending, UiIntent.RefreshFiles)
 
-        assertTrue(refreshed.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, refreshed.state.filesListingState)
-        assertEquals(staleGeneration + 1L, refreshed.state.filesListGeneration)
+        assertTrue(refreshed.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, refreshed.state.filesScreen.filesListingState)
+        assertEquals(staleGeneration + 1L, refreshed.state.filesScreen.filesListGeneration)
         assertEquals("/ISO", (refreshed.effects.single() as UiEffect.LoadFiles).path)
 
         val late =
@@ -723,16 +729,16 @@ class FilesListFreshnessTest {
                 refreshed.state,
                 refreshed.state.listed(files = listOf(staleEntry), generation = staleGeneration),
             )
-        assertTrue(late.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, late.state.filesListingState)
+        assertTrue(late.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, late.state.filesScreen.filesListingState)
 
         val applied =
             UiReducer.reduce(
                 late.state,
                 late.state.listed(files = listOf(freshEntry)),
             )
-        assertEquals(listOf(freshEntry), applied.state.files)
-        assertEquals(FilesListingState.Loaded, applied.state.filesListingState)
+        assertEquals(listOf(freshEntry), applied.state.filesScreen.files)
+        assertEquals(FilesListingState.Loaded, applied.state.filesScreen.filesListingState)
     }
 
     @Test
@@ -751,8 +757,8 @@ class FilesListFreshnessTest {
 
         val refused = UiReducer.reduce(busy, UiIntent.RefreshFiles)
 
-        assertEquals(listOf(keep), refused.state.files)
-        assertEquals(FilesListingState.Loading, refused.state.filesListingState)
+        assertEquals(listOf(keep), refused.state.filesScreen.files)
+        assertEquals(FilesListingState.Loading, refused.state.filesScreen.filesListingState)
         assertTrue(refused.effects.isEmpty())
         assertEquals(UiMessage.Key(UiMessageKey.DeviceBusy), refused.state.statusMessage)
     }
@@ -778,13 +784,13 @@ class FilesListFreshnessTest {
 
         // No off-tab mount, but the listing is already invalid.
         assertTrue(changed.effects.isEmpty())
-        assertTrue(changed.state.files.isEmpty())
-        assertEquals(FilesListingState.Stale, changed.state.filesListingState)
-        assertEquals(base.filesListGeneration + 1L, changed.state.filesListGeneration)
+        assertTrue(changed.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Stale, changed.state.filesScreen.filesListingState)
+        assertEquals(base.filesScreen.filesListGeneration + 1L, changed.state.filesScreen.filesListGeneration)
 
         val entered = UiReducer.reduce(changed.state, UiIntent.SelectTab(ShellTab.Files))
         assertEquals("/ISO", (entered.effects.single() as UiEffect.LoadFiles).path)
-        assertEquals(FilesListingState.Loading, entered.state.filesListingState)
+        assertEquals(FilesListingState.Loading, entered.state.filesScreen.filesListingState)
     }
 
     @Test
@@ -814,7 +820,7 @@ class FilesListFreshnessTest {
                     ),
                 ),
             )
-        assertEquals(FilesListingState.Loaded, progressed.state.filesListingState)
+        assertEquals(FilesListingState.Loaded, progressed.state.filesScreen.filesListingState)
         val done = UiReducer.reduce(
             progressed.state,
             UiIntent.OperationCompletionEffects(
@@ -824,9 +830,9 @@ class FilesListFreshnessTest {
                 state = OperationState.Completed,
             ),
         )
-        assertTrue(done.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, done.state.filesListingState)
-        assertEquals(running.filesListGeneration + 1L, done.state.filesListGeneration)
+        assertTrue(done.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, done.state.filesScreen.filesListingState)
+        assertEquals(running.filesScreen.filesListGeneration + 1L, done.state.filesScreen.filesListGeneration)
         assertEquals("/ISO", (done.effects.single() as UiEffect.LoadFiles).path)
     }
 
@@ -862,8 +868,8 @@ class FilesListFreshnessTest {
                 state = OperationState.Completed,
             ),
         )
-        assertTrue(done.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, done.state.filesListingState)
+        assertTrue(done.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, done.state.filesScreen.filesListingState)
         assertEquals("/ISO", (done.effects.single() as UiEffect.LoadFiles).path)
     }
 
@@ -897,8 +903,8 @@ class FilesListFreshnessTest {
             ),
         )
         assertTrue(staleCompletion.effects.isEmpty())
-        assertTrue(staleCompletion.state.files.isEmpty())
-        assertEquals(FilesListingState.Stale, staleCompletion.state.filesListingState)
+        assertTrue(staleCompletion.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Stale, staleCompletion.state.filesScreen.filesListingState)
         assertEquals(takeover, staleCompletion.state.operation?.token)
 
         val takeoverProgressed = UiReducer.reduce(
@@ -920,7 +926,7 @@ class FilesListFreshnessTest {
                 state = OperationState.Completed,
             ),
         )
-        assertEquals(FilesListingState.Loading, takeoverDone.state.filesListingState)
+        assertEquals(FilesListingState.Loading, takeoverDone.state.filesScreen.filesListingState)
         assertEquals("/ISO", (takeoverDone.effects.single() as UiEffect.LoadFiles).path)
     }
 
@@ -958,9 +964,9 @@ class FilesListFreshnessTest {
                 state = OperationState.Failed,
             ),
         )
-        assertTrue(failed.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, failed.state.filesListingState)
-        assertEquals(running.filesListGeneration + 1L, failed.state.filesListGeneration)
+        assertTrue(failed.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, failed.state.filesScreen.filesListingState)
+        assertEquals(running.filesScreen.filesListGeneration + 1L, failed.state.filesScreen.filesListGeneration)
         assertEquals("/ISO", (failed.effects.single() as UiEffect.LoadFiles).path)
     }
 
@@ -1001,9 +1007,9 @@ class FilesListFreshnessTest {
             ),
         )
         assertTrue(failed.effects.isEmpty())
-        assertTrue(failed.state.files.isEmpty())
-        assertEquals(FilesListingState.Stale, failed.state.filesListingState)
-        assertEquals(running.filesListGeneration + 1L, failed.state.filesListGeneration)
+        assertTrue(failed.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Stale, failed.state.filesScreen.filesListingState)
+        assertEquals(running.filesScreen.filesListGeneration + 1L, failed.state.filesScreen.filesListGeneration)
     }
 
     @Test
@@ -1039,9 +1045,9 @@ class FilesListFreshnessTest {
                 state = OperationState.Completed,
             ),
         )
-        assertTrue(done.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, done.state.filesListingState)
-        assertEquals(running.filesListGeneration + 1L, done.state.filesListGeneration)
+        assertTrue(done.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, done.state.filesScreen.filesListingState)
+        assertEquals(running.filesScreen.filesListGeneration + 1L, done.state.filesScreen.filesListGeneration)
         assertEquals("/ISO", (done.effects.single() as UiEffect.LoadFiles).path)
     }
 
@@ -1079,9 +1085,9 @@ class FilesListFreshnessTest {
                 state = OperationState.Partial,
             ),
         )
-        assertTrue(done.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, done.state.filesListingState)
-        assertEquals(running.filesListGeneration + 1L, done.state.filesListGeneration)
+        assertTrue(done.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, done.state.filesScreen.filesListingState)
+        assertEquals(running.filesScreen.filesListGeneration + 1L, done.state.filesScreen.filesListGeneration)
         assertEquals("/ISO", (done.effects.single() as UiEffect.LoadFiles).path)
     }
 
@@ -1108,9 +1114,9 @@ class FilesListFreshnessTest {
 
             // The old state could not act; the state produced by this intent can, so the
             // list must be requested instead of showing "empty folder" after attach.
-        assertEquals(FilesListingState.Loading, readyState.state.filesListingState)
+        assertEquals(FilesListingState.Loading, readyState.state.filesScreen.filesListingState)
             assertEquals("/ISO", (readyState.effects.single() as UiEffect.LoadFiles).path)
-            assertEquals(probe.filesListGeneration + 1L, readyState.state.filesListGeneration)
+            assertEquals(probe.filesScreen.filesListGeneration + 1L, readyState.state.filesScreen.filesListGeneration)
         }
     }
 
@@ -1152,7 +1158,7 @@ class FilesListFreshnessTest {
         )
         assertTrue(done.state.ejected)
         assertFalse(done.state.actionsEnabled)
-        assertTrue(done.state.files.isEmpty())
+        assertTrue(done.state.filesScreen.files.isEmpty())
         val reannounced = UiReducer.reduce(
             done.state,
             UiIntent.DeviceChanged(
@@ -1164,7 +1170,7 @@ class FilesListFreshnessTest {
         )
         assertTrue(reannounced.state.ejected)
         assertTrue(reannounced.effects.none { it is UiEffect.LoadFiles })
-        assertEquals(FilesListingState.Stale, reannounced.state.filesListingState)
+        assertEquals(FilesListingState.Stale, reannounced.state.filesScreen.filesListingState)
     }
 
     @Test
@@ -1277,6 +1283,6 @@ class FilesListFreshnessTest {
             )
 
         assertTrue(readyState.effects.isEmpty())
-        assertEquals(FilesListingState.Stale, readyState.state.filesListingState)
+        assertEquals(FilesListingState.Stale, readyState.state.filesScreen.filesListingState)
     }
 }

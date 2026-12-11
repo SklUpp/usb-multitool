@@ -58,9 +58,11 @@ class FilesPickUiTest {
             device = device,
             partitions = partitions,
             selectedPartitionId = "1",
-            currentPath = path,
-            files = files,
             tab = tab,
+            filesScreen = FilesUiState(
+                currentPath = path,
+                files = files,
+            )
         )
 
     private fun begun(
@@ -79,9 +81,11 @@ class FilesPickUiTest {
                 ),
             ).state
         return opened.copy(
-            files = ready().files,
-            filesListingState = FilesListingState.Loaded,
-            filesFailure = null,
+            filesScreen = opened.filesScreen.copy(
+                files = ready().filesScreen.files,
+                filesListingState = FilesListingState.Loaded,
+                filesFailure = null,
+            )
         )
     }
 
@@ -99,7 +103,7 @@ class FilesPickUiTest {
         val mode = requireNotNull(result.state.filesPickMode)
         assertEquals(ShellTab.Files, result.state.tab)
         assertEquals("1", result.state.selectedPartitionId)
-        assertEquals("/", result.state.currentPath)
+        assertEquals("/", result.state.filesScreen.currentPath)
         assertEquals(device.identity, mode.identity)
         assertEquals(device.attachGeneration, mode.attachGeneration)
         assertEquals("1", mode.partitionId)
@@ -325,7 +329,7 @@ class FilesPickUiTest {
         val state = begun()
         val traversal = UiReducer.reduce(state, UiIntent.OpenDirectory("/../EFI"))
 
-        assertEquals("/ISO", traversal.state.currentPath)
+        assertEquals("/ISO", traversal.state.filesScreen.currentPath)
         assertTrue(traversal.effects.isEmpty())
         assertEquals(
             UiMessage.Key(UiMessageKey.FilesPickTargetInvalid),
@@ -345,11 +349,16 @@ class FilesPickUiTest {
         assertEquals("2", mode.partitionId)
         assertEquals(efi.startLba, mode.startLba)
         assertTrue(mode.sessionId != before.filesPickMode?.sessionId)
-        assertEquals("/", result.state.currentPath)
-        assertTrue(result.state.files.isEmpty())
-        assertEquals(FilesListingState.Loading, result.state.filesListingState)
+        assertEquals("/", result.state.filesScreen.currentPath)
+        assertTrue(result.state.filesScreen.files.isEmpty())
+        assertEquals(FilesListingState.Loading, result.state.filesScreen.filesListingState)
         assertTrue(result.effects.any { it == UiEffect.LoadFiles(path = "/") })
-        val listed = result.state.copy(files = ready().files, filesListingState = FilesListingState.Loaded)
+        val listed = result.state.copy(
+            filesScreen = result.state.filesScreen.copy(
+                files = ready().filesScreen.files,
+                filesListingState = FilesListingState.Loaded,
+            )
+        )
         val confirmed = UiReducer.reduce(listed, UiIntent.ConfirmFilesPickFile("win11.iso"))
         assertNotNull(confirmed.state.filesPickMode)
         assertNull(confirmed.state.filesPickSelection(FilesPickPurpose.WindowsImage))
@@ -359,10 +368,16 @@ class FilesPickUiTest {
 
     @Test
     fun rawPickerStagesSelectedPartitionWithoutWriting() {
-        val switched = UiReducer.reduce(
+        val picked = UiReducer.reduce(
             begun(purpose = FilesPickPurpose.RawSource, returnTab = ShellTab.Partitions),
             UiIntent.SelectFilesPickPartition("2"),
-        ).state.copy(files = ready().files, filesListingState = FilesListingState.Loaded)
+        ).state
+        val switched = picked.copy(
+            filesScreen = picked.filesScreen.copy(
+                files = ready().filesScreen.files,
+                filesListingState = FilesListingState.Loaded,
+            )
+        )
         val result = UiReducer.reduce(switched, UiIntent.ConfirmFilesPickFile("win11.iso"))
         val effect = result.effects.single() as UiEffect.StageUsbImageForRawWrite
         val binding = requireNotNull(effect.binding)
@@ -404,7 +419,11 @@ class FilesPickUiTest {
     fun confirmationIsRejectedWhileListingIsPendingOrFailed() {
         val loading =
             UiReducer.reduce(
-                begun().copy(filesListingState = FilesListingState.Loading),
+                begun().copy(
+                    filesScreen = begun().filesScreen.copy(
+                        filesListingState = FilesListingState.Loading,
+                    )
+                ),
                 UiIntent.ConfirmFilesPickFile("win11.iso"),
             )
         assertNotNull(loading.state.filesPickMode)
@@ -416,7 +435,12 @@ class FilesPickUiTest {
 
         val failed =
             UiReducer.reduce(
-                begun().copy(filesListingState = FilesListingState.Failed, filesFailure = OperationFailure.SafIo),
+                begun().copy(
+                    filesScreen = begun().filesScreen.copy(
+                        filesListingState = FilesListingState.Failed,
+                        filesFailure = OperationFailure.SafIo,
+                    )
+                ),
                 UiIntent.ConfirmFilesPickFile("win11.iso"),
             )
         assertNotNull(failed.state.filesPickMode)
@@ -1049,7 +1073,7 @@ class FilesPickUiTest {
         assertEquals(FilesPickPurpose.WindowsTemplate, mode.purpose)
         assertEquals(ShellTab.Files, result.state.tab)
         assertEquals("1", result.state.selectedPartitionId)
-        assertEquals("/ventoy", result.state.currentPath)
+        assertEquals("/ventoy", result.state.filesScreen.currentPath)
         assertEquals(device.identity, mode.identity)
         assertEquals(device.attachGeneration, mode.attachGeneration)
         assertEquals("1", mode.partitionId)
@@ -1070,12 +1094,14 @@ class FilesPickUiTest {
             ),
         ).state
         val listed = opened.copy(
-            files = listOf(
-                FileEntry("custom.xml", isDirectory = false, sizeBytes = 1_024uL),
-                FileEntry("notes.txt", isDirectory = false, sizeBytes = 512uL),
-                FileEntry("sub", isDirectory = true, sizeBytes = 0uL),
-            ),
-            filesListingState = FilesListingState.Loaded,
+            filesScreen = opened.filesScreen.copy(
+                files = listOf(
+                    FileEntry("custom.xml", isDirectory = false, sizeBytes = 1_024uL),
+                    FileEntry("notes.txt", isDirectory = false, sizeBytes = 512uL),
+                    FileEntry("sub", isDirectory = true, sizeBytes = 0uL),
+                ),
+                filesListingState = FilesListingState.Loaded,
+            )
         )
         // No extension filter: a non-XML name from the same live listing confirms too.
         val result = UiReducer.reduce(listed, UiIntent.ConfirmFilesPickFile("notes.txt"))
@@ -1106,10 +1132,12 @@ class FilesPickUiTest {
             ),
         ).state
         val listed = opened.copy(
-            files = listOf(
-                FileEntry("custom.xml", isDirectory = false, sizeBytes = 1_024uL),
-            ),
-            filesListingState = FilesListingState.Loaded,
+            filesScreen = opened.filesScreen.copy(
+                files = listOf(
+                    FileEntry("custom.xml", isDirectory = false, sizeBytes = 1_024uL),
+                ),
+                filesListingState = FilesListingState.Loaded,
+            )
         )
         val confirmed = UiReducer.reduce(listed, UiIntent.ConfirmFilesPickFile("custom.xml")).state
         requireNotNull(confirmed.filesPickSelection(FilesPickPurpose.WindowsTemplate))
@@ -1152,7 +1180,12 @@ class FilesPickUiTest {
                 ),
             ).state
         val configState =
-            openedConfig.copy(files = ready().files, filesListingState = FilesListingState.Loaded)
+            openedConfig.copy(
+                filesScreen = openedConfig.filesScreen.copy(
+                    files = ready().filesScreen.files,
+                    filesListingState = FilesListingState.Loaded,
+                )
+            )
         val config =
             UiReducer.reduce(configState, UiIntent.ConfirmFilesPickFile("ventoy.json")).state
 

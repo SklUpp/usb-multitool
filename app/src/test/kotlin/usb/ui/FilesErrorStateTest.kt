@@ -12,15 +12,17 @@ class FilesErrorStateTest {
             device = DeviceIdentity("USB", 100uL, attachGeneration = 1L),
             partitions = listOf(PartitionTab("1", "DATA", readOnly = false)),
             selectedPartitionId = "1",
-            currentPath = "/",
-            filesListGeneration = 3L,
-            filesListingState = FilesListingState.Loading,
+            filesScreen = FilesUiState(
+                currentPath = "/",
+                filesListGeneration = 3L,
+                filesListingState = FilesListingState.Loading,
+            )
         )
 
     private fun AppUiState.listed(
-        path: String = currentPath,
+        path: String = filesScreen.currentPath,
         files: List<FileEntry> = emptyList(),
-        generation: Long = filesListGeneration,
+        generation: Long = filesScreen.filesListGeneration,
         identity: String? = device?.identity,
         partitionId: String = selectedPartitionId ?: "",
         attachGeneration: Long = device?.attachGeneration ?: 0L,
@@ -28,10 +30,10 @@ class FilesErrorStateTest {
         UiIntent.FilesListed(path, files, generation, identity, partitionId, attachGeneration)
 
     private fun AppUiState.listFailed(
-        path: String = currentPath,
+        path: String = filesScreen.currentPath,
         failure: OperationFailure? = null,
         diagnostic: String? = null,
-        generation: Long = filesListGeneration,
+        generation: Long = filesScreen.filesListGeneration,
         identity: String? = device?.identity,
         partitionId: String = selectedPartitionId ?: "",
         attachGeneration: Long = device?.attachGeneration ?: 0L,
@@ -52,14 +54,14 @@ class FilesErrorStateTest {
             ready,
             ready.listFailed(failure = OperationFailure.SafIo),
         ).state
-        assertEquals(OperationFailure.SafIo, failed.filesFailure)
+        assertEquals(OperationFailure.SafIo, failed.filesScreen.filesFailure)
         assertEquals(UiMessage.Failure(OperationFailure.SafIo), failed.statusMessage)
 
         val failedAgain = UiReducer.reduce(
             ready,
             ready.listFailed(failure = OperationFailure.SafIo, diagnostic = "Read failed"),
         ).state
-        assertEquals(OperationFailure.SafIo, failedAgain.filesFailure)
+        assertEquals(OperationFailure.SafIo, failedAgain.filesScreen.filesFailure)
     }
 
     @Test
@@ -68,14 +70,19 @@ class FilesErrorStateTest {
             ready,
             ready.listFailed(failure = null, diagnostic = "engine boom"),
         ).state
-        assertNull(failed.filesFailure)
-        assertEquals(FilesListingState.Failed, failed.filesListingState)
+        assertNull(failed.filesScreen.filesFailure)
+        assertEquals(FilesListingState.Failed, failed.filesScreen.filesListingState)
         assertEquals(UiMessage.Key(UiMessageKey.FailedStatus), failed.statusMessage)
     }
 
     @Test
     fun deepPathFailureFallsBackToRootReload() {
-        val deep = ready.copy(currentPath = "/docs", filesListingState = FilesListingState.Loading)
+        val deep = ready.copy(
+            filesScreen = ready.filesScreen.copy(
+                currentPath = "/docs",
+                filesListingState = FilesListingState.Loading,
+            )
+        )
         val fallback =
             UiReducer.reduce(
                 deep,
@@ -84,52 +91,63 @@ class FilesErrorStateTest {
                     diagnostic = "Path not found: /docs",
                 ),
             )
-        assertEquals("/", fallback.state.currentPath)
-        assertEquals(FilesListingState.Loading, fallback.state.filesListingState)
-        assertNull(fallback.state.filesFailure)
+        assertEquals("/", fallback.state.filesScreen.currentPath)
+        assertEquals(FilesListingState.Loading, fallback.state.filesScreen.filesListingState)
+        assertNull(fallback.state.filesScreen.filesFailure)
         val load = fallback.effects.single() as UiEffect.LoadFiles
         assertEquals("/", load.path)
     }
 
     @Test
     fun deepPathIoErrorDoesNotFallback() {
-        val deep = ready.copy(currentPath = "/docs", filesListingState = FilesListingState.Loading)
+        val deep = ready.copy(
+            filesScreen = ready.filesScreen.copy(
+                currentPath = "/docs",
+                filesListingState = FilesListingState.Loading,
+            )
+        )
         val failed = UiReducer.reduce(
             deep,
             deep.listFailed(failure = OperationFailure.SafIo, diagnostic = "Read failed"),
         )
-        assertEquals("/docs", failed.state.currentPath)
-        assertEquals(OperationFailure.SafIo, failed.state.filesFailure)
-        assertEquals(FilesListingState.Failed, failed.state.filesListingState)
+        assertEquals("/docs", failed.state.filesScreen.currentPath)
+        assertEquals(OperationFailure.SafIo, failed.state.filesScreen.filesFailure)
+        assertEquals(FilesListingState.Failed, failed.state.filesScreen.filesListingState)
         assertTrue(failed.effects.isEmpty())
     }
 
     @Test
     fun successAndNavigationClearTheError() {
         val failed = ready.copy(
-            filesListingState = FilesListingState.Failed,
-            filesFailure = OperationFailure.SafIo,
+            filesScreen = ready.filesScreen.copy(
+                filesListingState = FilesListingState.Failed,
+                filesFailure = OperationFailure.SafIo,
+            )
         )
         val listedState = UiReducer.reduce(failed, UiIntent.RefreshFiles).state
         assertNull(
-            UiReducer.reduce(listedState, listedState.listed(files = emptyList())).state.filesFailure,
+            UiReducer.reduce(listedState, listedState.listed(files = emptyList())).state.filesScreen.filesFailure,
         )
         assertNull(
-            UiReducer.reduce(failed, UiIntent.OpenDirectory("/other")).state.filesFailure,
+            UiReducer.reduce(failed, UiIntent.OpenDirectory("/other")).state.filesScreen.filesFailure,
         )
         assertNull(
-            UiReducer.reduce(failed, UiIntent.DeviceChanged(DevicePresence.Disconnected)).state.filesFailure,
+            UiReducer.reduce(failed, UiIntent.DeviceChanged(DevicePresence.Disconnected)).state.filesScreen.filesFailure,
         )
     }
 
     @Test
     fun staleResultForAnotherPathIsIgnored() {
-        val failed = ready.copy(filesFailure = OperationFailure.SafIo)
+        val failed = ready.copy(
+            filesScreen = ready.filesScreen.copy(
+                filesFailure = OperationFailure.SafIo,
+            )
+        )
         assertEquals(
             OperationFailure.SafIo,
             UiReducer.reduce(failed, failed.listed(path = "/elsewhere", files = emptyList()))
                 .state
-                .filesFailure,
+                .filesScreen.filesFailure,
         )
         assertEquals(
             OperationFailure.SafIo,
@@ -138,7 +156,7 @@ class FilesErrorStateTest {
                 failed.listFailed(path = "/elsewhere", failure = OperationFailure.ProviderRejected),
             )
                 .state
-                .filesFailure,
+                .filesScreen.filesFailure,
         )
     }
 }

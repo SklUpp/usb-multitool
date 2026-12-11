@@ -45,10 +45,6 @@ class ShellTabLifecycleTest {
             partitions = listOf(data, efi),
             selectedPartitionId = data.id,
             partitionSelectionInitialized = true,
-            currentPath = "/ISO",
-            files = listOf(FileEntry("win.iso", isDirectory = false, sizeBytes = 10uL)),
-            filesListingState = FilesListingState.Loaded,
-            filesListGeneration = 7L,
             vtoyEfiWritePartitionId = efi.id,
             vtoyEfiWriteStartLba = efi.startLba,
             vtoyEfiWriteSectorCount = efi.sectorCount,
@@ -56,6 +52,12 @@ class ShellTabLifecycleTest {
             windowsSelectedImages = listOf("/ISO/win.iso"),
             pendingConfirmation =
                 DestructiveConfirmation.request(device, DestructiveAction.WIPE),
+            filesScreen = FilesUiState(
+                currentPath = "/ISO",
+                files = listOf(FileEntry("win.iso", isDirectory = false, sizeBytes = 10uL)),
+                filesListingState = FilesListingState.Loaded,
+                filesListGeneration = 7L,
+            )
         )
 
     @Test
@@ -70,9 +72,9 @@ class ShellTabLifecycleTest {
             assertNull(detached.device)
             assertTrue(detached.partitions.isEmpty())
             assertNull(detached.selectedPartitionId)
-            assertEquals("/", detached.currentPath)
-            assertTrue(detached.files.isEmpty())
-            assertEquals(FilesListingState.Stale, detached.filesListingState)
+            assertEquals("/", detached.filesScreen.currentPath)
+            assertTrue(detached.filesScreen.files.isEmpty())
+            assertEquals(FilesListingState.Stale, detached.filesScreen.filesListingState)
             assertNull(detached.vtoyEfiWritePartitionId)
             assertNull(detached.windowsTemplatePath)
             assertTrue(detached.windowsSelectedImages.isEmpty())
@@ -96,7 +98,7 @@ class ShellTabLifecycleTest {
                 )
             assertEquals(tab, permission.state.tab)
             assertEquals(listOf(data, efi), permission.state.partitions)
-            assertEquals("/ISO", permission.state.currentPath)
+            assertEquals("/ISO", permission.state.filesScreen.currentPath)
             assertTrue(permission.effects.none { it is UiEffect.LoadFiles })
 
             val busy =
@@ -138,7 +140,7 @@ class ShellTabLifecycleTest {
                 "non-Files tab must not mount on Ready",
                 ready.effects.none { it is UiEffect.LoadFiles },
             )
-            assertEquals(FilesListingState.Stale, ready.state.filesListingState)
+            assertEquals(FilesListingState.Stale, ready.state.filesScreen.filesListingState)
         }
     }
 
@@ -148,8 +150,10 @@ class ShellTabLifecycleTest {
             ready(ShellTab.Files).copy(
                 presence = DevicePresence.Busy,
                 pendingConfirmation = null,
-                files = emptyList(),
-                filesListingState = FilesListingState.Stale,
+                filesScreen = ready(ShellTab.Files).filesScreen.copy(
+                    files = emptyList(),
+                    filesListingState = FilesListingState.Stale,
+                )
             )
         val ready =
             UiReducer.reduce(
@@ -163,7 +167,7 @@ class ShellTabLifecycleTest {
             )
         assertEquals(ShellTab.Files, ready.state.tab)
         assertTrue(ready.effects.any { it is UiEffect.LoadFiles })
-        assertEquals(FilesListingState.Loading, ready.state.filesListingState)
+        assertEquals(FilesListingState.Loading, ready.state.filesScreen.filesListingState)
     }
 
     @Test
@@ -181,7 +185,7 @@ class ShellTabLifecycleTest {
             ).state
         assertEquals(ShellTab.Diagnostics, next.tab)
         assertEquals(otherDevice, next.device)
-        assertEquals("/", next.currentPath)
+        assertEquals("/", next.filesScreen.currentPath)
         assertNull(next.vtoyEfiWritePartitionId)
         assertNull(next.windowsTemplatePath)
         assertTrue(next.windowsSelectedImages.isEmpty())
@@ -212,6 +216,6 @@ class ShellTabLifecycleTest {
                 ),
             ).state
         assertEquals(ShellTab.Partitions, afterReattach.tab)
-        assertFalse(afterReattach.files.any())
+        assertFalse(afterReattach.filesScreen.files.any())
     }
 }

@@ -64,12 +64,15 @@ internal object FilesReducer {
                         state.withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
                     )
                 else -> {
-                    val invalidated = OperationReducer.filesInvalidate(state).copy(
-                        currentPath = target,
-                        filesListingState = FilesListingState.Loading,
+                    val invalidated = OperationReducer.filesInvalidate(state)
+                    val loading = invalidated.copy(
+                        filesScreen = invalidated.filesScreen.copy(
+                            currentPath = target,
+                            filesListingState = FilesListingState.Loading,
+                        )
                     )
                     ReduceResult(
-                        invalidated,
+                        loading,
                         effects = listOf(UiEffect.LoadFiles(path = target)),
                     )
                 }
@@ -81,16 +84,19 @@ internal object FilesReducer {
             if (mode != null && !mode.matches(state)) {
                 FilesPickTransitions.abortPinLost(state)
             } else {
-                val target = fatParentPath(state.currentPath)
-                if (target == state.currentPath) {
+                val target = fatParentPath(state.filesScreen.currentPath)
+                if (target == state.filesScreen.currentPath) {
                     ReduceResult(state)
                 } else {
-                    val invalidated = OperationReducer.filesInvalidate(state).copy(
-                        currentPath = target,
-                        filesListingState = FilesListingState.Loading,
+                    val invalidated = OperationReducer.filesInvalidate(state)
+                    val loading = invalidated.copy(
+                        filesScreen = invalidated.filesScreen.copy(
+                            currentPath = target,
+                            filesListingState = FilesListingState.Loading,
+                        )
                     )
                     ReduceResult(
-                        invalidated,
+                        loading,
                         effects = listOf(UiEffect.LoadFiles(path = target)),
                     )
                 }
@@ -123,7 +129,7 @@ internal object FilesReducer {
                     ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
                 pinProblem != null ->
                     ReduceResult(state.withStatus(pinProblem))
-                state.currentPath != intent.path ->
+                state.filesScreen.currentPath != intent.path ->
                     ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.TargetChanged)))
                 block != null ->
                     ReduceResult(state.withStatus(block))
@@ -162,7 +168,7 @@ internal object FilesReducer {
                         effects =
                             listOf(
                                 UiEffect.DeleteEntry(
-                                    path = state.currentPath,
+                                    path = state.filesScreen.currentPath,
                                     name = intent.name,
                                 ),
                             ),
@@ -193,7 +199,7 @@ internal object FilesReducer {
                         effects =
                             listOf(
                                 UiEffect.RenameEntry(
-                                    path = state.currentPath,
+                                    path = state.filesScreen.currentPath,
                                     name = intent.from,
                                     newName = intent.to,
                                     binding = intent.binding,
@@ -220,7 +226,7 @@ internal object FilesReducer {
                         effects =
                             listOf(
                                 UiEffect.UploadFile(
-                                    path = state.currentPath,
+                                    path = state.filesScreen.currentPath,
                                     uri = intent.uri,
                                 ),
                             ),
@@ -399,9 +405,11 @@ internal object FilesReducer {
             } else {
                 ReduceResult(
                     state.copy(
-                        files = intent.files,
-                        filesFailure = null,
-                        filesListingState = FilesListingState.Loaded,
+                        filesScreen = state.filesScreen.copy(
+                            files = intent.files,
+                            filesFailure = null,
+                            filesListingState = FilesListingState.Loaded,
+                        )
                     ),
                 )
             }
@@ -424,14 +432,16 @@ internal object FilesReducer {
             ) {
                 // Only a proven absent directory falls back to root. Unknown I/O
                 // stays visible so a disk error is never painted as "empty folder".
-                val generation = state.filesListGeneration + 1L
+                val generation = state.filesScreen.filesListGeneration + 1L
                 ReduceResult(
                     state.copy(
-                        currentPath = "/",
-                        files = emptyList(),
-                        filesFailure = null,
-                        filesListGeneration = generation,
-                        filesListingState = FilesListingState.Loading,
+                        filesScreen = state.filesScreen.copy(
+                            currentPath = "/",
+                            files = emptyList(),
+                            filesFailure = null,
+                            filesListGeneration = generation,
+                            filesListingState = FilesListingState.Loading,
+                        )
                     ).withStatus(
                         intent.failure?.let(UiMessage::Failure)
                             ?: UiMessage.Key(UiMessageKey.FailedStatus),
@@ -441,9 +451,11 @@ internal object FilesReducer {
             } else {
                 ReduceResult(
                     state.copy(
-                        files = emptyList(),
-                        filesFailure = intent.failure,
-                        filesListingState = FilesListingState.Failed,
+                        filesScreen = state.filesScreen.copy(
+                            files = emptyList(),
+                            filesFailure = intent.failure,
+                            filesListingState = FilesListingState.Failed,
+                        )
                     ).withStatus(
                         intent.failure?.let(UiMessage::Failure)
                             ?: UiMessage.Key(UiMessageKey.FailedStatus),
@@ -645,9 +657,9 @@ internal object FilesReducer {
         attachGeneration: Long,
     ): Boolean {
         val device = state.device ?: return false
-        return state.filesListingState == FilesListingState.Loading &&
-            path == state.currentPath &&
-            generation == state.filesListGeneration &&
+        return state.filesScreen.filesListingState == FilesListingState.Loading &&
+            path == state.filesScreen.currentPath &&
+            generation == state.filesScreen.filesListGeneration &&
             identity == device.identity &&
             attachGeneration == device.attachGeneration &&
             partitionId == state.selectedPartitionId
@@ -658,7 +670,7 @@ internal object FilesReducer {
      * FatFs absence is the exact nativeList shape `list failed: FR_NO_FILE|FR_NO_PATH`
      * from fat_jni — never a bare trailing ": 5" from an unrelated I/O exception.
      * EXT/NTFS absence is the exact jni message `Path not found` (ENOENT only).
-     * Generic `directory listing failed` / EIO stay as [AppUiState.filesFailure].
+     * Generic `directory listing failed` / EIO stay as [FilesUiState.filesFailure].
      */
     internal fun isMissingDirectoryListError(message: String): Boolean {
         val m = message
