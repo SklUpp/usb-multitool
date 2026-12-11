@@ -396,11 +396,6 @@ internal fun VentoyPluginsRoute(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    state.presence != DevicePresence.Ready || pluginDevice == null -> Text(
-                        text = stringResource(R.string.vd_plugins_not_ready),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     sections != null -> {
                         Text(
                             text = stringResource(
@@ -419,6 +414,15 @@ internal fun VentoyPluginsRoute(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    // Busy keeps the summary above and re-reads after the operation
+                    // bumps the epoch; only a stick that cannot be read says so.
+                    isUsbDetached(state.presence) ||
+                        pluginDevice == null ||
+                        state.presence == DevicePresence.PermissionRequired -> Text(
+                        text = stringResource(R.string.vd_plugins_not_ready),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     else -> Text(
                         text = stringResource(R.string.vd_plugins_read_loading),
                         style = MaterialTheme.typography.bodySmall,
