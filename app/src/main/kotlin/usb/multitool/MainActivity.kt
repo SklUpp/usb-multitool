@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import usb.device.MassStorageDiscovery
 import usb.device.UsbPermissionPolicy
+import usb.service.DiskController
 import usb.ui.AppShell
 import usb.ui.BackupFolderAction
 import usb.ui.BackupFolderLaunch
