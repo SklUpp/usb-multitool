@@ -59,6 +59,10 @@ internal object PartitionTransitions {
                 ReduceResult(
                     state.withStatus(UiMessage.Key(UiMessageKey.GptPrimaryDamaged)),
                 )
+            !state.partitionTableRecognized ->
+                ReduceResult(
+                    state.withStatus(UiMessage.Key(UiMessageKey.SchemeUnknown)),
+                )
             device == null || !state.actionsEnabled || !state.tableValid || !valid ->
                 ReduceResult(
                     state.withStatus(UiMessage.Key(UiMessageKey.InvalidFreeRegion)),

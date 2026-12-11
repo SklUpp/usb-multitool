@@ -159,6 +159,14 @@ object UiStateHostCheck {
         require(create?.createStartLba == 16384UL && create.createSectorCount == 1024UL)
         require(UiReducer.reduce(withFree, UiIntent.RequestCreatePartition(16385UL, 1024UL)).state.confirmation() == null)
         require(UiReducer.reduce(withFree, UiIntent.RequestCreatePartition(16384UL, 4097UL)).state.confirmation() == null)
+        val unrecognizedCreate = UiReducer.reduce(
+            withFree.copy(partitionTableRecognized = false),
+            UiIntent.RequestCreatePartition(16384UL, 1024UL),
+        )
+        require(unrecognizedCreate.state.confirmation() == null) {
+            "an unrecognized table must not open a create confirmation"
+        }
+        require(unrecognizedCreate.state.statusMessage == UiMessage.Key(UiMessageKey.SchemeUnknown))
         require(create != null) { "create confirmation missing" }
         require(create.createName == null && create.createFormatId == null && create.volumeLabel == "")
 

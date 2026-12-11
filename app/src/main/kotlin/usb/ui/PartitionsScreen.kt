@@ -87,10 +87,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -1064,11 +1066,13 @@ fun PartitionsScreen(
                     val canCreateFree = remember(
                         state.actionsEnabled,
                         state.tableValid,
+                        state.partitionTableRecognized,
                         state.partitionTableDamaged,
                         creatableRegions,
                     ) {
                         { region: FreeRegionUi ->
                             state.actionsEnabled && state.tableValid &&
+                                state.partitionTableRecognized &&
                                 !state.partitionTableDamaged &&
                                 creatableRegions.any { it.first == region }
                         }
@@ -1130,10 +1134,19 @@ fun PartitionsScreen(
                         }
                     },
                     enabled = state.actionsEnabled && state.tableValid &&
+                        state.partitionTableRecognized &&
                         !state.partitionTableDamaged && creatableRegions.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.partitions_create_action))
+                }
+                if (state.tableValid && !state.partitionTableRecognized) {
+                    Text(
+                        text = stringResource(R.string.partitions_create_unrecognized),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
             }
             }
@@ -1750,7 +1763,14 @@ private fun RawWriteSection(
                         stringResource(R.string.raw_write_help_examples),
                     ).joinToString("\n\n"),
                 )
-                IconButton(onClick = { expanded = !expanded }) {
+                val toggleLabel = stringResource(
+                    if (expanded) R.string.partitions_raw_write_collapse
+                    else R.string.partitions_raw_write_expand,
+                )
+                IconButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.semantics { contentDescription = toggleLabel },
+                ) {
                     GlyphIcon(
                         glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
                         size = 20.dp,

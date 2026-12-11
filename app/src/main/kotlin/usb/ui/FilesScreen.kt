@@ -1098,7 +1098,9 @@ private fun FolderCard(
                     else -> {
                         items(
                             visibleRows,
-                            key = { it.name },
+                            // Status/folder items use bare fixed keys; a FAT name equal
+                            // to one of them must not collide inside this LazyColumn.
+                            key = { "file:" + it.name },
                             contentType = { "file-row" },
                         ) { entry ->
                             val rowSelected = selection.selects(

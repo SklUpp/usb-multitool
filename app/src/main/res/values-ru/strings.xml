@@ -66,6 +66,9 @@
     <string name="partitions_efi_toggle_action">Изменить роль EFI</string>
     <string name="partitions_region_label">Регион</string>
     <string name="partitions_create_action">Создать раздел…</string>
+    <string name="partitions_create_unrecognized">Таблица разделов не распознана; сначала подготовьте диск в разделе «Диагностика».</string>
+    <string name="partitions_raw_write_expand">Показать параметры прямой записи</string>
+    <string name="partitions_raw_write_collapse">Скрыть параметры прямой записи</string>
     <string name="partitions_capacity_unknown">Ёмкость неизвестна</string>
     <string name="partitions_disk_usage">Используется %1$s из %2$s (%3$.1f%%)</string>
     <string name="partitions_disk_sectors">Используется %1$d из %2$d секторов</string>
