@@ -160,9 +160,11 @@ object FilesOperations {
         conflict: (TransferConflict) -> TransferDecision,
         onCleanupFailure: (Throwable) -> Unit = {},
         onProgress: ((String) -> Unit)? = null,
+        resume: UploadCursor? = null,
+        onCursor: (UploadCursor) -> Unit = {},
     ) = UploadService.uploadTree(
         resolver, sources, sourceTree, destDir, volume, operation, chunkBytes, conflict,
-        onCleanupFailure, onProgress,
+        onCleanupFailure, onProgress, resume, onCursor,
     )
 
     fun uploadDocuments(
