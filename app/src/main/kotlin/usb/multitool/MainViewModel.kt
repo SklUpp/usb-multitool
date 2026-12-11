@@ -780,7 +780,7 @@ class MainViewModel(
                 ownedStagedPath = staleStaged
             } else {
                 ownedStagedPath = null
-                state =
+                stateFlow.value =
                     state.copy(
                         stagedRawImagePath = null,
                         stagedRawImageLabel = null,
@@ -830,7 +830,7 @@ class MainViewModel(
         var adjustedResult =
             if (preserveNoDeviceOperation && result.state.operation == null) {
                 result.copy(
-                    stateFlow.value = result.state.copy(
+                    state = result.state.copy(
                         operation = state.operation,
                         // The same attachment blipped: keep the scoped log with the
                         // carried operation, not only the journal.
@@ -902,7 +902,7 @@ class MainViewModel(
                     // operationLogLines receive this first line instead of being
                     // overwritten by the pre-begin lists in the merge below.
                     adjustedResult = adjustedResult.copy(
-                        stateFlow.value = UiReducer.reduce(
+                        state = UiReducer.reduce(
                             adjustedResult.state,
                             UiIntent.AppendLog(logLine(message)),
                         ).state,
@@ -942,12 +942,14 @@ class MainViewModel(
                                 token = terminalIntent.progress.token,
                                 attachmentGeneration = generation,
                                 title = terminalIntent.progress.title,
-                                stateFlow.value = terminalIntent.progress.state,
+                                state = terminalIntent.progress.state,
                             ),
                         )
                     }
                 }
-        if (completionResult != null && completionGenerationAccepted) state = completionResult.state
+        if (completionResult != null && completionGenerationAccepted) {
+            stateFlow.value = completionResult.state
+        }
         // Lifecycle-coarse mirror: Queued, first Running, terminal, DeviceChanged clear,
         // and operation-completion effects. Same-token/same-state samples are left alone so
         // an unrelated intent never rolls the 120 ms flow back to stale bytes.
