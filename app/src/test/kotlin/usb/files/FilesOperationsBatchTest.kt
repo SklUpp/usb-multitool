@@ -431,6 +431,47 @@ class FilesOperationsBatchTest {
     }
 
     @Test
+    fun uploadTreeResumeSkipsSettledSiblingsAndReusesCreatedDirs() {
+        val volume = MemoryVolume()
+        volume.mkdir("/dest")
+        volume.mkdir("/dest/docs")
+        volume.mkdir("/dest/docs/nested")
+        volume.write("/dest/docs/nested/a.bin", byteArrayOf(7), create = true)
+        // The parked conflict target already exists; resume must ask about it and replace it.
+        volume.write("/dest/docs/nested/b.bin", byteArrayOf(1), create = true)
+        val saf = MemorySafFolder()
+        val docs = saf.createExclusiveSubfolder(saf.root, "docs")
+        val nested = saf.createExclusiveSubfolder(docs, "nested")
+        saf.createExclusiveFile(nested, "a.bin", "application/octet-stream")
+        val pending = saf.createExclusiveFile(nested, "b.bin", "application/octet-stream")
+        val resolver = RecordingResolver.inputsOnly(mapOf(pending to byteArrayOf(9)))
+        val conflicts = mutableListOf<String>()
+        FilesOperations.uploadTree(
+            resolver = resolver.resolver,
+            sources = listOf(SafDocument(docs, "docs", true, null)),
+            sourceTree = saf,
+            destDir = "/dest",
+            volume = volume,
+            operation = DiskOperation("up-tree-resume"),
+            chunkBytes = 16,
+            conflict = { conflict ->
+                conflicts += conflict.pathLabel
+                usb.files.transfer.TransferDecision.ReplaceFile
+            },
+            resume = usb.files.transfer.UploadCursor(
+                remainingRoots = listOf("docs"),
+                activeRoot = "docs",
+                remainingRelative = listOf("nested", "b.bin"),
+                ancestorUris = listOf(docs.toString()),
+            ),
+        )
+        // The created directory is reused silently and the settled sibling is not revisited.
+        assertEquals(listOf("/dest/docs/nested/b.bin"), conflicts)
+        assertEquals(byteArrayOf(9).toList(), volume.read("/dest/docs/nested/b.bin", 0, 1).toList())
+        assertEquals(byteArrayOf(7).toList(), volume.read("/dest/docs/nested/a.bin", 0, 1).toList())
+    }
+
+    @Test
     fun uploadNonemptyUsbDirectoryRefusesReplace() {
         val volume = MemoryVolume()
         volume.mkdir("/docs")
