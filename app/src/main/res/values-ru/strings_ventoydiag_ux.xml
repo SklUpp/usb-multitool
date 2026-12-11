@@ -49,4 +49,5 @@
     <string name="vd_plugins_existing">На носителе: тема %1$s, псевдонимов меню %2$d, auto memdisk %3$d, внедрений %4$d</string>
     <string name="vd_plugins_prefill_note">Поля показывают первую существующую запись каждой группы; остальные при сохранении не меняются.</string>
     <string name="vd_plugins_reload">Перечитать ventoy.json</string>
+    <string name="vd_plugins_not_ready">Подключите USB-накопитель, чтобы прочитать ventoy.json.</string>
 </resources>

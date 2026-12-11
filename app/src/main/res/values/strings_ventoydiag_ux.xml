@@ -49,4 +49,5 @@
     <string name="vd_plugins_existing">On the stick: theme %1$s, menu aliases %2$d, auto memdisk %3$d, injection %4$d</string>
     <string name="vd_plugins_prefill_note">Fields show the first existing entry of each group; saving keeps the others untouched.</string>
     <string name="vd_plugins_reload">Re-read ventoy.json</string>
+    <string name="vd_plugins_not_ready">Connect the USB stick to read ventoy.json.</string>
 </resources>

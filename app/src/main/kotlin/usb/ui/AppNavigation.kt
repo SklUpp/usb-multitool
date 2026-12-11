@@ -391,8 +391,13 @@ internal fun VentoyPluginsRoute(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    sections == null || state.ventoyPluginSectionsLoading -> Text(
+                    state.ventoyPluginSectionsLoading -> Text(
                         text = stringResource(R.string.vd_plugins_read_loading),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    state.presence != DevicePresence.Ready || pluginDevice == null -> Text(
+                        text = stringResource(R.string.vd_plugins_not_ready),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -414,6 +419,11 @@ internal fun VentoyPluginsRoute(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    else -> Text(
+                        text = stringResource(R.string.vd_plugins_read_loading),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 TextButton(
                     onClick = { onIntent(UiIntent.LoadVentoyPluginSections) },
