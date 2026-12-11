@@ -23,7 +23,7 @@ class DiskController(
     serviceControl: ServiceControl = NoOpServiceControl,
     dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
     private val failureReporter: (Throwable) -> Unit = defaultProcessIoFailureReporter,
-) : OperationSubmitter {
+) : OperationSubmitter, DiskWorkAccess {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + dispatcher)
     val executor = OperationExecutor(scope, wakeLock = wakeLock, serviceControl = serviceControl)
@@ -32,15 +32,16 @@ class DiskController(
      * Process-wide exclusive USB claim. Every ViewModel's files session uses this instance,
      * so two Activity instances in one process cannot claim the stick at the same time.
      */
-    val usbClaim = UsbExclusiveClaim()
+    override val usbClaim = UsbExclusiveClaim()
 
     fun submit(operation: DiskOperation): OperationHandle = executor.submit(operation)
 
     override fun submit(operation: DiskOperation, token: OperationToken): OperationHandle =
         executor.submit(operation, token)
 
-    fun onDisconnected() = executor.onDisconnected()
-    fun onConnected(deviceId: String? = null) = executor.onConnected(deviceId)
+    override fun hasOutstandingWork(): Boolean = executor.hasOutstandingWork()
+    override fun onDisconnected() = executor.onDisconnected()
+    override fun onConnected(deviceId: String?) = executor.onConnected(deviceId)
 
     /** Rebind Android wake/service control without replacing the executor. */
     fun bind(wakeLock: OperationWakeLock, serviceControl: ServiceControl) {
