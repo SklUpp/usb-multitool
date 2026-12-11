@@ -1391,6 +1391,12 @@ object UiReducer {
         // A running or queued operation owns the USB lane: tab navigation must not orphan
         // it from Cancel/status. Diagnostics is a read-only destination and may open while
         // actionsEnabled stays false. Settings is route-only and never enters this path.
+        // A consent dialog owns the screen until answered: switching tabs would unmount
+        // the only host while the payload (unlink list, EFI binding, ISO or disk layout)
+        // stayed live.
+        if (tab != state.tab && state.hasPendingConsent) {
+            return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.WaitForOperation)))
+        }
         val readOnlyDestination = tab == ShellTab.Diagnostics
         // Leaving Diagnostics must work after opening it during an operation; otherwise
         // Back would trap the user there.

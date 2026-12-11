@@ -918,14 +918,14 @@ internal data class OperationApply(
 internal fun OperationAction(
     state: AppUiState,
     onIntent: (UiIntent) -> Unit,
-    ownerTab: ShellTab? = null,
     modifier: Modifier = Modifier,
     matchesTitle: (OperationTitle) -> Boolean = { true },
     applyButton: OperationApply? = null,
 ) {
     val token = OperationPresentation.cancelToken(
         progress = state.operation,
-        ownerTab = ownerTab,
+        // The active work tab is the owner; call sites no longer pass a copy of it.
+        ownerTab = state.tab,
         matchesTitle = matchesTitle,
     )
     // Apply and Cancel share one slot. Hold the apply state briefly after dispatch:

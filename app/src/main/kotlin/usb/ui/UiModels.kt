@@ -1372,8 +1372,19 @@ data class AppUiState(
             operation?.state == OperationState.Running ||
                 operation?.state == OperationState.Queued
 
+    /**
+     * Any open consent surface, not only [pendingConfirmation]. The others live inside a
+     * tab and would otherwise unmount on tab switch while their payload stayed live.
+     */
+    val hasPendingConsent: Boolean
+        get() = pendingConfirmation != null ||
+            pendingEfiWriteBinding != null ||
+            pendingWindowsUnlink != null ||
+            pendingIsoImport != null ||
+            diskLayoutConfirmation != null
+
     val actionsEnabled: Boolean
-        get() = deviceReady && !deviceBusy && pendingConfirmation == null
+        get() = deviceReady && !deviceBusy && !hasPendingConsent
 
     val isRunning: Boolean
         get() = operation?.state == OperationState.Running

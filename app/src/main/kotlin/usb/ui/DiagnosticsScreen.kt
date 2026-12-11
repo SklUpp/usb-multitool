@@ -250,7 +250,7 @@ fun DiagnosticsScreen(
                     checkOp?.title == OperationTitle.ReadScan ||
                     checkOp?.title == OperationTitle.SmartRead
                 ) {
-                    OperationAction(state = state, onIntent = onIntent, ownerTab = ShellTab.Diagnostics)
+                    OperationAction(state = state, onIntent = onIntent)
                 }
             }
             }
@@ -707,8 +707,7 @@ private fun BackupCard(
         OperationAction(
             state = state,
             onIntent = onIntent,
-            ownerTab = ShellTab.Diagnostics,
-            matchesTitle = { title ->
+                        matchesTitle = { title ->
                 title == OperationTitle.RescueBackup || title == OperationTitle.GptCriticalBackup
             },
         )
@@ -805,8 +804,7 @@ private fun RestoreCard(
         OperationAction(
             state = state,
             onIntent = onIntent,
-            ownerTab = ShellTab.Diagnostics,
-            matchesTitle = { title ->
+                        matchesTitle = { title ->
                 title == OperationTitle.Destructive(DestructiveAction.RESCUE_RESTORE)
             },
             applyButton = OperationApply(

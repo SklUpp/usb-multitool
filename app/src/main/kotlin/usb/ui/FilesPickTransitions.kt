@@ -431,7 +431,7 @@ internal fun filesPickExitBlock(state: AppUiState): UiMessage? =
         state.operation?.state == OperationState.Running ||
             state.operation?.state == OperationState.Queued ->
             UiMessage.Key(UiMessageKey.WaitForOperation)
-        state.pendingConfirmation != null -> UiMessage.Key(UiMessageKey.WaitForOperation)
+        state.hasPendingConsent -> UiMessage.Key(UiMessageKey.WaitForOperation)
         else -> null
     }
 

@@ -675,8 +675,7 @@ private fun VentoyVersionRow(
             OperationAction(
                 state = state,
                 onIntent = onIntent,
-                ownerTab = ShellTab.Ventoy,
-                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

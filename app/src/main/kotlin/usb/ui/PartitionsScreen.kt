@@ -2422,8 +2422,7 @@ private fun RawWriteSection(
                     OperationAction(
                         state = state,
                         onIntent = onIntent,
-                        ownerTab = ShellTab.Partitions,
-                        applyButton = OperationApply(
+                                                applyButton = OperationApply(
                             label = stringResource(R.string.partitions_raw_write_sectors),
                             enabled = state.actionsEnabled && planRange != null &&
                                 planProblems.isEmpty() &&

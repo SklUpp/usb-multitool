@@ -371,7 +371,7 @@ fun FilesScreen(
                     onSelect = { id -> onIntent(UiIntent.SelectPartition(id)) },
                 )
                 if (uploading == null) {
-                    OperationAction(state = state, onIntent = onIntent, ownerTab = ShellTab.Files)
+                    OperationAction(state = state, onIntent = onIntent)
                 }
                 // Partitions can be retained while the volume refuses to remount; show
                 // the same warning and reconnect path as the empty-partitions branch.
