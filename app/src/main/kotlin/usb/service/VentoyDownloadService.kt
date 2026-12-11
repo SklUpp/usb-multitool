@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -52,6 +53,17 @@ class VentoyDownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundInternal()
         val requestToken = intent?.getLongExtra(EXTRA_REQUEST_TOKEN, -1L) ?: -1L
+        if (intent?.action == ACTION_CANCEL) {
+            val token = activeToken
+            if (token != null && (requestToken < 0L || requestToken == token)) {
+                // The ViewModel owns cancellation UI; this event is its terminal answer.
+                _events.tryEmit(VentoyDownloadEvent.Cancelled(token))
+                job?.cancel()
+            } else {
+                stopSelf(startId)
+            }
+            return START_NOT_STICKY
+        }
         val upstreamVersion = intent?.getStringExtra(EXTRA_UPSTREAM_VERSION)
         if (requestToken < 0L) {
             stopSelf(startId)
@@ -307,6 +319,9 @@ class VentoyDownloadService : Service() {
             val total: Long,
         ) : VentoyDownloadEvent
 
+        /** Answered an explicit cancel from the shared operation action. */
+        data class Cancelled(override val requestToken: Long) : VentoyDownloadEvent
+
         data class Failed(
             override val requestToken: Long,
             val message: String,
@@ -328,10 +343,16 @@ class VentoyDownloadService : Service() {
         private const val NOTIFICATION_ID = 43
         private const val EXTRA_REQUEST_TOKEN = "usb.service.VentoyDownloadService.TOKEN"
         private const val EXTRA_UPSTREAM_VERSION = "usb.service.VentoyDownloadService.VERSION"
+        private const val ACTION_CANCEL = "usb.service.VentoyDownloadService.CANCEL"
         private const val PROGRESS_STEP_BYTES = 1L shl 20
 
+        // Progress ticks are 1 MiB apart and may arrive while the main thread is busy;
+        // dropping the oldest tick keeps the terminal Cancelled/Completed event.
         private val _events =
-            MutableSharedFlow<VentoyDownloadEvent>(extraBufferCapacity = 8)
+            MutableSharedFlow<VentoyDownloadEvent>(
+                extraBufferCapacity = 8,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+            )
         val events: SharedFlow<VentoyDownloadEvent> = _events.asSharedFlow()
 
         /** Starts the foreground download; a running download keeps its first request. */
@@ -341,6 +362,22 @@ class VentoyDownloadService : Service() {
                 Intent(app, VentoyDownloadService::class.java).apply {
                     putExtra(EXTRA_REQUEST_TOKEN, requestToken)
                     putExtra(EXTRA_UPSTREAM_VERSION, upstreamVersion)
+                }
+            if (Build.VERSION.SDK_INT >= 26) {
+                app.startForegroundService(intent)
+            } else {
+                @Suppress("DEPRECATION")
+                app.startService(intent)
+            }
+        }
+
+        /** Cancels [requestToken] when it is still the active download. */
+        fun cancel(context: Context, requestToken: Long) {
+            val app = context.applicationContext
+            val intent =
+                Intent(app, VentoyDownloadService::class.java).apply {
+                    action = ACTION_CANCEL
+                    putExtra(EXTRA_REQUEST_TOKEN, requestToken)
                 }
             if (Build.VERSION.SDK_INT >= 26) {
                 app.startForegroundService(intent)

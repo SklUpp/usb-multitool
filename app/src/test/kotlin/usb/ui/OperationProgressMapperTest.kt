@@ -186,6 +186,14 @@ class OperationProgressMapperTest {
         )
         assertEquals("Import win.iso", OperationTitle.ImportTarget("win.iso").logLabel)
         assertEquals("Format DATA", OperationTitle.FormatTarget("DATA").logLabel)
+        assertEquals(
+            "Download Ventoy 1.1.21",
+            OperationTitle.DownloadVentoyRelease("1.1.21").logLabel,
+        )
+        assertEquals(
+            "Download Ventoy release",
+            OperationTitle.DownloadVentoyRelease(null).logLabel,
+        )
     }
 
     @Test fun cancelableOnlyWhileRunningOrQueued() {
@@ -226,6 +234,10 @@ class OperationProgressMapperTest {
         assertEquals(ShellTab.Files, OperationTitle.DownloadEntry("x.iso").originTab())
         assertEquals(ShellTab.Files, OperationTitle.Upload.originTab())
         assertEquals(ShellTab.Ventoy, OperationTitle.SetVentoyGlobalSetting.originTab())
+        assertEquals(
+            ShellTab.Ventoy,
+            OperationTitle.DownloadVentoyRelease("1.1.21").originTab(),
+        )
         assertEquals(ShellTab.Ventoy, OperationTitle.Destructive(DestructiveAction.VENTOY_INSTALL).originTab())
         assertEquals(ShellTab.Diagnostics, OperationTitle.RescueBackup.originTab())
         assertEquals(ShellTab.Diagnostics, OperationTitle.Destructive(DestructiveAction.GPT_RESTORE).originTab())

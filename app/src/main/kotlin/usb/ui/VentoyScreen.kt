@@ -33,9 +33,9 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import usb.multitool.R
 import usb.formatBinarySize
+import kotlinx.coroutines.flow.StateFlow
 
 private enum class DownloadPrompt {
     Generic,
@@ -75,6 +77,8 @@ fun VentoyScreen(
     state: AppUiState,
     onIntent: (UiIntent) -> Unit,
     modifier: Modifier = Modifier,
+    /** High-frequency operation ticker, so download bytes do not rebuild the shell. */
+    progressFlow: StateFlow<OperationProgress?>? = null,
     onPickWindowsFile: (WindowsImportKind, String?) -> Unit = { _, _ -> },
     onPickVentoySettingsFile: () -> Unit = {},
     onRequestUsbPermission: () -> Unit = {},
@@ -91,7 +95,7 @@ fun VentoyScreen(
         state.ejectInFlight ||
         state.ejected
     val releaseActionEnabled = state.actionsEnabled && state.ventoyInstallAvailable &&
-        !state.ventoyDownloadInFlight &&
+        !state.ventoyDownloadActive() &&
         (state.downloadedVentoyRelease != null || state.bundledVentoyRelease != null)
     // Remember epoch+part1 geometry we already asked catalogs for so actionsEnabled
     // flicker mid-flight does not triple-mount while caches are still null. Cleared when
@@ -225,6 +229,7 @@ fun VentoyScreen(
                     onIntent = onIntent,
                     releaseActionEnabled = releaseActionEnabled,
                     showDeviceActions = !usbUnavailable,
+                    progressFlow = progressFlow,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -256,17 +261,6 @@ fun VentoyScreen(
                         text = stringResource(R.string.msg_ventoy_store_unavailable),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                state.ventoyDownloadError?.let { error ->
-                    Text(
-                        text = stringResource(R.string.ventoy_download_failed) +
-                            "\n" + normalizeProviderText(error),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
                     )
                 }
                 state.upstreamVentoyError?.let { error ->
@@ -315,6 +309,21 @@ fun VentoyScreen(
     }
 }
 
+/** Live download sample from the shared ticker, or null when another op owns the slot. */
+@Composable
+private fun rememberDownloadOperation(
+    fallback: OperationProgress?,
+    progressFlow: StateFlow<OperationProgress?>?,
+): OperationProgress? {
+    val live =
+        if (progressFlow != null) {
+            progressFlow.collectAsState(initial = fallback).value ?: fallback
+        } else {
+            fallback
+        }
+    return live?.takeIf { it.title is OperationTitle.DownloadVentoyRelease }
+}
+
 /**
  * Compact Ventoy version card body: installed / bundled / server key-value rows,
  * server refresh, equal Update/Install when a stick is present. Refresh is check-only;
@@ -326,6 +335,7 @@ private fun VentoyVersionRow(
     onIntent: (UiIntent) -> Unit,
     releaseActionEnabled: Boolean,
     showDeviceActions: Boolean,
+    progressFlow: StateFlow<OperationProgress?>?,
 ) {
     val naText = stringResource(R.string.ventoy_version_na)
     val errorText = stringResource(R.string.ventoy_version_error)
@@ -342,7 +352,7 @@ private fun VentoyVersionRow(
         fontFeatureSettings = "tnum",
         fontWeight = FontWeight.SemiBold,
     )
-    val serverBusy = state.ventoyUpstreamChecking || state.ventoyDownloadInFlight
+    val serverBusy = state.ventoyUpstreamChecking || state.ventoyDownloadActive()
     val targetRelease = ventoyTargetRelease(
         bundled = state.bundledVentoyRelease,
         downloaded = state.downloadedVentoyRelease?.release,
@@ -503,55 +513,31 @@ private fun VentoyVersionRow(
             }
         }
 
-        if (state.ventoyDownloadInFlight) {
-            // The download lives in a foreground service, so the card must show it even
-            // after Activity recreation; silence here was the missing status users saw.
-            val release = state.ventoyDownloadRelease.orEmpty()
-            val bytes = state.ventoyDownloadBytes.coerceAtLeast(0L)
-            val total = state.ventoyDownloadTotal
-            val fraction = if (total > 0L) (bytes.toFloat() / total).coerceIn(0f, 1f) else 0f
-            val percent = if (total > 0L) ((bytes * 100L) / total).toInt().coerceIn(0, 100) else -1
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+        // The foreground service owns the bytes, but the card renders the shared operation
+        // surface so Activity recreation and tab switches cannot hide progress or cancel.
+        rememberDownloadOperation(state.operation, progressFlow)?.let { download ->
+            OperationInfo(
+                operation = download,
+                showDetails = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (download.bytesTotal <= 0L &&
+                (download.state == OperationState.Queued ||
+                    download.state == OperationState.Running)
             ) {
-                Text(
-                    text = when {
-                        percent >= 0 ->
-                            stringResource(R.string.ventoy_download_progress_percent, release, percent)
-                        bytes > 0L -> stringResource(
-                            R.string.ventoy_download_progress_downloaded,
-                            release,
-                            DeviceIdentity.formatCapacity(bytes.toULong(), LocalAppNumberLocale.current),
-                        )
-                        else -> stringResource(R.string.ventoy_download_progress, release)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 4.dp),
                 )
-                if (total > 0L) {
-                    LinearProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 4.dp),
-                    )
+                if (download.bytesDone > 0L) {
                     Text(
-                        text = stringResource(
-                            R.string.ventoy_download_progress_bytes,
-                            DeviceIdentity.formatCapacity(bytes.toULong(), LocalAppNumberLocale.current),
-                            DeviceIdentity.formatCapacity(total.toULong(), LocalAppNumberLocale.current),
+                        text = DeviceIdentity.formatCapacity(
+                            download.bytesDone.coerceAtLeast(0L).toULong(),
+                            LocalAppNumberLocale.current,
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 4.dp),
                     )
                 }
             }
@@ -664,7 +650,8 @@ private fun VentoyVersionRow(
                 )
                 Button(
                     onClick = { onIntent(UiIntent.RequestDownloadVentoyRelease) },
-                    enabled = !state.ventoyDownloadInFlight && state.presence == DevicePresence.Ready,
+                    enabled = !state.deviceBusy &&
+                        state.presence == DevicePresence.Ready,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),

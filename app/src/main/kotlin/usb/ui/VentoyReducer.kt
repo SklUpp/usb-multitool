@@ -1570,22 +1570,13 @@ internal object VentoyReducer {
             }
 
         UiIntent.RequestDownloadVentoyRelease ->
-            if (state.ventoyDownloadInFlight || state.upstreamVentoyPinned == false) {
+            if (state.deviceBusy || state.upstreamVentoyPinned == false) {
                 ReduceResult(state)
             } else {
-                val token = state.ventoyDownloadRequest + 1L
                 ReduceResult(
-                    state.copy(
-                        ventoyDownloadRequest = token,
-                        ventoyDownloadInFlight = true,
-                        ventoyDownloadError = null,
-                        ventoyDownloadRelease = state.upstreamVentoyRelease,
-                        ventoyDownloadBytes = 0L,
-                        ventoyDownloadTotal = 0L,
-                    ),
+                    state,
                     effects = listOf(
                         UiEffect.DownloadVentoyRelease(
-                            requestToken = token,
                             upstreamVersion = state.upstreamVentoyRelease,
                         ),
                     ),
@@ -1595,7 +1586,7 @@ internal object VentoyReducer {
         is UiIntent.ConfirmVentoyReleaseDownload -> {
             val current = state.upstreamVentoyRelease
             val currentPinned = state.upstreamVentoyPinned
-            if (state.ventoyDownloadInFlight ||
+            if (state.deviceBusy ||
                 intent.upstreamRequest != state.ventoyUpstreamRequest ||
                 current == null ||
                 current != intent.release ||
@@ -1603,28 +1594,17 @@ internal object VentoyReducer {
             ) {
                 ReduceResult(state)
             } else {
-                val token = state.ventoyDownloadRequest + 1L
                 ReduceResult(
-                    state.copy(
-                        ventoyDownloadRequest = token,
-                        ventoyDownloadInFlight = true,
-                        ventoyDownloadError = null,
-                        ventoyDownloadRelease = intent.release,
-                        ventoyDownloadBytes = 0L,
-                        ventoyDownloadTotal = 0L,
-                    ),
+                    state,
                     effects = listOf(
-                        UiEffect.DownloadVentoyRelease(
-                            requestToken = token,
-                            upstreamVersion = intent.release,
-                        ),
+                        UiEffect.DownloadVentoyRelease(upstreamVersion = intent.release),
                     ),
                 )
             }
         }
 
         is UiIntent.VentoyReleaseDownloaded ->
-            if (intent.requestToken != state.ventoyDownloadRequest) {
+            if (state.operation?.token != intent.operationToken) {
                 ReduceResult(state)
             } else {
                 ReduceResult(
@@ -1632,44 +1612,12 @@ internal object VentoyReducer {
                         ventoyStoreState =
                             usb.ventoy.VentoyReleaseStoreState.Verified(intent.provenance),
                         ventoyStoreRevision = state.ventoyStoreRevision + 1L,
-                        ventoyDownloadInFlight = false,
-                        ventoyDownloadError = null,
-                        ventoyDownloadRelease = null,
-                        ventoyDownloadBytes = 0L,
-                        ventoyDownloadTotal = 0L,
-                    ),
-                )
-            }
-
-        is UiIntent.VentoyReleaseDownloadFailed ->
-            if (intent.requestToken != state.ventoyDownloadRequest) {
-                ReduceResult(state)
-            } else {
-                ReduceResult(
-                    state.copy(
-                        ventoyDownloadInFlight = false,
-                        ventoyDownloadError = intent.message,
-                        ventoyDownloadRelease = null,
-                        ventoyDownloadBytes = 0L,
-                        ventoyDownloadTotal = 0L,
-                    ),
-                )
-            }
-
-        is UiIntent.VentoyReleaseDownloadProgressed ->
-            if (intent.requestToken != state.ventoyDownloadRequest) {
-                ReduceResult(state)
-            } else {
-                ReduceResult(
-                    state.copy(
-                        ventoyDownloadBytes = intent.bytes.coerceAtLeast(0L),
-                        ventoyDownloadTotal = intent.total.coerceAtLeast(0L),
                     ),
                 )
             }
 
         is UiIntent.VentoyReleaseStoreChanged ->
-            if (intent.requestToken != state.ventoyDownloadRequest) {
+            if (state.operation?.token != intent.operationToken) {
                 ReduceResult(state)
             } else {
                 ReduceResult(
@@ -1677,28 +1625,18 @@ internal object VentoyReducer {
                         ventoyStoreState =
                             usb.ventoy.VentoyReleaseStoreState.Verified(intent.provenance),
                         ventoyStoreRevision = state.ventoyStoreRevision + 1L,
-                        ventoyDownloadInFlight = false,
-                        ventoyDownloadError = intent.message,
-                        ventoyDownloadRelease = null,
-                        ventoyDownloadBytes = 0L,
-                        ventoyDownloadTotal = 0L,
                     ),
                 )
             }
 
         is UiIntent.VentoyReleaseStoreUnknown ->
-            if (intent.requestToken != state.ventoyDownloadRequest) {
+            if (state.operation?.token != intent.operationToken) {
                 ReduceResult(state)
             } else {
                 ReduceResult(
                     state.copy(
                         ventoyStoreState = usb.ventoy.VentoyReleaseStoreState.Unknown,
                         ventoyStoreRevision = state.ventoyStoreRevision + 1L,
-                        ventoyDownloadInFlight = false,
-                        ventoyDownloadError = intent.message,
-                        ventoyDownloadRelease = null,
-                        ventoyDownloadBytes = 0L,
-                        ventoyDownloadTotal = 0L,
                     ),
                 )
             }
@@ -1888,3 +1826,10 @@ internal object VentoyReducer {
         return staged.values.toList()
     }
 }
+
+/** True while the shared operation slot is running this tab's archive download. */
+internal fun AppUiState.ventoyDownloadActive(): Boolean =
+    operation?.let {
+        it.title is OperationTitle.DownloadVentoyRelease &&
+            (it.state == OperationState.Running || it.state == OperationState.Queued)
+    } == true

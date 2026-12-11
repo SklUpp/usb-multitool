@@ -2,6 +2,7 @@ package usb.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -162,4 +163,79 @@ class FilesBatchSelectionTest {
     }
 
 
+
+    private fun shared(
+        vararg names: String,
+        directory: String = "/",
+    ) = FilesSelection(
+        directory = directory,
+        names = names.toSet(),
+        identity = device.identity,
+        attachGeneration = device.attachGeneration,
+        partitionId = partition.id,
+        startLba = partition.startLba,
+        sectorCount = partition.sectorCount,
+    )
+
+    @Test
+    fun sharedSelectionRequiresLoadedDirectoryAndLiveNames() {
+        val state = loaded(
+            listOf(FileEntry("a.bin", false, 10uL), FileEntry("docs", true, 0uL)),
+        )
+        assertTrue(shared("a.bin", "docs").matches(state))
+        assertFalse(shared("a.bin").matches(
+            state.copy(
+                filesScreen = state.filesScreen.copy(
+                    filesListingState = FilesListingState.Loading,
+                ),
+            ),
+        ))
+        assertFalse(shared("a.bin", directory = "/other").matches(state))
+        assertFalse(shared("gone.bin").matches(state))
+        assertFalse(shared("").matches(state))
+        assertFalse(shared("..").matches(state))
+        assertFalse(shared("a/b").matches(state))
+        assertFalse(shared().matches(state))
+        assertFalse(
+            shared("a.bin").matches(
+                loaded(
+                    listOf(FileEntry("a.bin", false, 10uL)),
+                    partitionOverride = partition.copy(startLba = 4096uL),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun sharedSelectionSnapshotFreezesExactEntriesForTheHost() {
+        val state = loaded(
+            listOf(FileEntry("a.bin", false, 10uL), FileEntry("docs", true, 0uL)),
+        )
+        val snapshot = requireNotNull(shared("docs", "a.bin").snapshot(state))
+        assertEquals(
+            listOf(
+                FilesBatchItem("a.bin", false, 10uL),
+                FilesBatchItem("docs", true, 0uL),
+            ).sortedBy { it.name },
+            snapshot.items.sortedBy { it.name },
+        )
+        assertEquals(device.identity, snapshot.identity)
+        assertEquals(partition.id, snapshot.partitionId)
+        assertNull(shared("gone.bin").snapshot(state))
+    }
+
+    @Test
+    fun sharedSelectionCarriesTheParkedConflict() {
+        val conflict =
+            FilesConflict(pathLabel = "/a.bin", name = "a.bin", isDirectory = false)
+        val state = loaded(listOf(FileEntry("a.bin", false, 10uL)))
+            .let { it.withFilesConflict(conflict) }
+        assertEquals(conflict, state.filesScreen.selection.conflict)
+        val cleared = state.withFilesConflict(null)
+        assertNull(cleared.filesScreen.selection.conflict)
+        assertEquals(
+            state.filesScreen.selection.names,
+            cleared.filesScreen.selection.names,
+        )
+    }
 }

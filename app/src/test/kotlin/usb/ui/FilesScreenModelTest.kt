@@ -175,7 +175,7 @@ class FilesScreenModelTest {
     }
 
     @Test
-    fun filesBatchSelectionOrNullPinsGeometry() {
+    fun filesSelectionOrNullPinsGeometry() {
         val partition = partition(startLba = 2048uL, sectorCount = 4096uL)
         val device = DeviceIdentity(
             label = "Test Stick",
@@ -196,11 +196,11 @@ class FilesScreenModelTest {
                 currentPath = "/work",
             )
         )
-        val pinned = filesBatchSelectionOrNull(ready, entries)
+        val pinned = filesSelectionOrNull(ready, entries)
         assertEquals(
-            FilesBatchSelection(
+            FilesSelection(
                 directory = "/work",
-                items = entries.map { it.toBatchItem() },
+                names = entries.map { it.name }.toSet(),
                 identity = device.identity,
                 attachGeneration = 7L,
                 partitionId = partition.id,
@@ -209,10 +209,10 @@ class FilesScreenModelTest {
             ),
             pinned,
         )
-        assertNull(filesBatchSelectionOrNull(ready, emptyList()))
-        assertNull(filesBatchSelectionOrNull(ready.copy(device = null), entries))
+        assertNull(filesSelectionOrNull(ready, emptyList()))
+        assertNull(filesSelectionOrNull(ready.copy(device = null), entries))
         assertNull(
-            filesBatchSelectionOrNull(ready.copy(selectedPartitionId = null), entries),
+            filesSelectionOrNull(ready.copy(selectedPartitionId = null), entries),
         )
     }
 }

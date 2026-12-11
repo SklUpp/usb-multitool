@@ -83,6 +83,121 @@ fun FilesDownloadBinding.matches(state: AppUiState): Boolean {
     return entry.sizeBytes == sizeBytes
 }
 
+/**
+ * One Files selection shared by the browser, an open pick session and a batch action.
+ * Every [name] is scoped to [directory] and the pinned attachment geometry, so another
+ * folder, partition or stick can never reuse a tick. [conflict] carries the parked batch
+ * collision that must be answered before the host resumes the transfer; an unset
+ * [identity]/[partitionId] means "nothing chosen yet" and never matches a live volume.
+ */
+data class FilesSelection(
+    val directory: String = "/",
+    /** Ticked regular files; pick-file holds 0..1, pick-folder and empty selections hold none. */
+    val names: Set<String> = emptySet(),
+    val identity: String? = null,
+    val attachGeneration: Long = 0L,
+    val partitionId: String = "",
+    val startLba: ULong? = null,
+    val sectorCount: ULong? = null,
+    val conflict: FilesConflict? = null,
+) {
+    /** True only when [name] is ticked inside exactly [directory]. */
+    fun selects(directory: String, name: String): Boolean =
+        this.directory == directory && name in names
+
+    /** Live entries named by this selection in listing order; empty for another directory. */
+    fun entries(state: AppUiState): List<FileEntry> =
+        if (directory != state.filesScreen.currentPath) {
+            emptyList()
+        } else {
+            state.filesScreen.files.filter { it.name in names }
+        }
+
+    /** True when selection still names visible entries on current attachment/partition. */
+    fun matches(state: AppUiState): Boolean {
+        if (state.filesScreen.filesListingState != FilesListingState.Loaded) return false
+        val device = state.device ?: return false
+        if (device.identity != identity || device.attachGeneration != attachGeneration) return false
+        if (state.selectedPartitionId != partitionId || state.filesScreen.currentPath != directory) return false
+        val partition = state.filesVolumes.firstOrNull { it.id == partitionId } ?: return false
+        if (partition.startLba != startLba || partition.sectorCount != sectorCount) return false
+        if (names.isEmpty()) return false
+        for (name in names) {
+            if (name.isBlank() || name == "." || name == ".." ||
+                '/' in name || '\\' in name || '\u0000' in name
+            ) {
+                return false
+            }
+            if (state.filesScreen.files.none { it.name == name }) return false
+        }
+        return true
+    }
+
+    /**
+     * Immutable host snapshot for a batch download/delete; null unless [matches]. The host
+     * effect re-checks exact entry type/size from its own live listing before mutating.
+     */
+    fun snapshot(state: AppUiState): FilesBatchSelection? {
+        if (!matches(state)) return null
+        val device = state.device ?: return null
+        val entries = entries(state)
+        if (entries.size != names.size) return null
+        return FilesBatchSelection(
+            directory = directory,
+            items = entries.map { FilesBatchItem(it.name, it.isDirectory, it.sizeBytes) },
+            identity = device.identity,
+            attachGeneration = device.attachGeneration,
+            partitionId = partitionId,
+            startLba = startLba,
+            sectorCount = sectorCount,
+        )
+    }
+
+    /**
+     * Confirmed result for [mode]. A file pick needs the exact live [file] ticked here; a
+     * folder pick confirms the selected directory itself (root included).
+     */
+    fun toPickSelection(mode: FilesPickMode, file: FileEntry? = null): FilesPickSelection? =
+        when (mode.target) {
+            FilesPickTarget.Folder -> {
+                val path = safePickPath(directory) ?: return null
+                val name = if (path == "/") "/" else path.substringAfterLast('/')
+                mode.selection(path, name, sizeBytes = 0UL, isDirectory = true)
+            }
+            FilesPickTarget.File -> {
+                val entry = file ?: return null
+                if (entry.isDirectory || !selects(directory, entry.name)) return null
+                mode.selection(
+                    path = fatChildPath(directory, entry.name),
+                    name = entry.name,
+                    sizeBytes = entry.sizeBytes,
+                    isDirectory = false,
+                )
+            }
+        }
+}
+
+/**
+ * Empty selection pinned to the attachment and partition this state currently shows.
+ * Toggle/select-all start from it so `matches` can later fence a batch to that geometry.
+ */
+internal fun AppUiState.filesSelection(currentPath: String = filesScreen.currentPath): FilesSelection {
+    val device = device
+    val partition = selectedPartitionId?.let { id -> filesVolumes.firstOrNull { it.id == id } }
+    return FilesSelection(
+        directory = currentPath,
+        identity = device?.identity,
+        attachGeneration = device?.attachGeneration ?: 0L,
+        partitionId = partition?.id.orEmpty(),
+        startLba = partition?.startLba,
+        sectorCount = partition?.sectorCount,
+    )
+}
+
+/** Replaces the parked batch conflict without touching the selected names/pin. */
+internal fun AppUiState.withFilesConflict(conflict: FilesConflict?): AppUiState =
+    copy(filesScreen = filesScreen.copy(selection = filesScreen.selection.copy(conflict = conflict)))
+
 /** One selected listing entry captured before a batch picker or confirmation. */
 data class FilesBatchItem(
     val name: String,

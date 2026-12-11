@@ -562,6 +562,7 @@ fun AppShell(
                             onExportDiagnostics = onExportDiagnostics,
                             versionName = installedVersion,
                             journalOpen = journalOpen,
+                            progressFlow = progressFlow,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),

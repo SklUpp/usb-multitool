@@ -356,7 +356,6 @@
     <string name="ventoy_download_progress">Downloading Ventoy %1$s…</string>
     <string name="ventoy_download_progress_percent">Downloading Ventoy %1$s: %2$d%%</string>
     <string name="ventoy_download_progress_downloaded">Downloading Ventoy %1$s: %2$s</string>
-    <string name="ventoy_download_progress_bytes">%1$s of %2$s</string>
     <string name="ventoy_upstream_check_failed">Upstream version check failed.</string>
     <string name="ventoy_install">Install</string>
     <string name="ventoy_update">Update</string>
@@ -967,6 +966,8 @@
     <string name="op_exfat_check">exFAT check</string>
     <string name="op_create_persistence">Create persistence %1$s</string>
     <string name="op_iso_sha256">SHA-256 %1$s</string>
+    <string name="op_ventoy_download">Download Ventoy %1$s</string>
+    <string name="op_ventoy_download_any">Download Ventoy release</string>
     <string name="msg_exfat_partition_required">Select an exFAT partition on the Partitions tab first.</string>
     <string name="msg_persistence_invalid">Persistence needs a path, a label and a positive size.</string>
     <string name="msg_persistence_needs_conf">Confirm that /persistence.conf will be added for this preset.</string>

@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import java.util.Locale
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
@@ -121,6 +122,8 @@ internal fun ShellTabs(
     onExportDiagnostics: (DiagnosticsExportFormat) -> Unit = {},
     versionName: String?,
     journalOpen: Boolean,
+    /** Live operation samples for tab widgets that trend bytes (Ventoy download). */
+    progressFlow: StateFlow<OperationProgress?>? = null,
     modifier: Modifier = Modifier,
 ) {
     val tabStateHolder = rememberSaveableStateHolder()
@@ -193,6 +196,7 @@ internal fun ShellTabs(
                                 state = state,
                                 onIntent = onIntent,
                                 modifier = Modifier.fillMaxSize(),
+                                progressFlow = progressFlow,
                                 onPickWindowsFile = onPickWindowsFile,
                                 onPickVentoySettingsFile = onPickVentoySettingsFile,
                                 onRequestUsbPermission = onRequestUsbPermission,

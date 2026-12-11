@@ -277,11 +277,20 @@ internal object FilesReducer {
                     )
                 block != null ->
                     ReduceResult(state.withStatus(block))
-                else ->
-                    ReduceResult(
-                        state.copy(pendingFilesBatchConflict = null),
-                        effects = listOf(UiEffect.DeleteBatch(intent.selection)),
-                    )
+                else -> {
+                    // Freeze exact types/sizes for the host before the effect leaves the UI.
+                    val snapshot = intent.selection.snapshot(state)
+                    if (snapshot == null) {
+                        ReduceResult(
+                            state.withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
+                        )
+                    } else {
+                        ReduceResult(
+                            state.withFilesConflict(null),
+                            effects = listOf(UiEffect.DeleteBatch(snapshot)),
+                        )
+                    }
+                }
             }
         }
 
@@ -299,7 +308,7 @@ internal object FilesReducer {
                     )
                 else ->
                     ReduceResult(
-                        state.copy(pendingFilesBatchConflict = null),
+                        state.withFilesConflict(null),
                         effects = listOf(UiEffect.DownloadBatch(intent.selection, intent.treeUri)),
                     )
             }
@@ -324,7 +333,7 @@ internal object FilesReducer {
                     ReduceResult(state)
                 else ->
                     ReduceResult(
-                        state.copy(pendingFilesBatchConflict = null),
+                        state.withFilesConflict(null),
                         effects =
                             listOf(
                                 UiEffect.UploadBatchDocs(
@@ -352,7 +361,7 @@ internal object FilesReducer {
                 block != null -> ReduceResult(state.withStatus(block))
                 else ->
                     ReduceResult(
-                        state.copy(pendingFilesBatchConflict = null),
+                        state.withFilesConflict(null),
                         effects =
                             listOf(
                                 UiEffect.UploadFolderBatch(
@@ -366,10 +375,10 @@ internal object FilesReducer {
         }
 
         is UiIntent.FilesBatchConflict ->
-            ReduceResult(state.copy(pendingFilesBatchConflict = intent.conflict))
+            ReduceResult(state.withFilesConflict(intent.conflict))
 
         is UiIntent.ResolveFilesBatchConflict -> {
-            val pending = state.pendingFilesBatchConflict
+            val pending = state.filesScreen.selection.conflict
             when {
                 pending == null ->
                     ReduceResult(state)
@@ -384,7 +393,7 @@ internal object FilesReducer {
                     )
                 else ->
                     ReduceResult(
-                        state.copy(pendingFilesBatchConflict = null),
+                        state.withFilesConflict(null),
                         effects = listOf(UiEffect.ContinueFilesBatch(intent.decision)),
                     )
             }

@@ -827,8 +827,8 @@ data class FilesUiState(
     val files: List<FileEntry> = emptyList(),
     /** Listing order for [files]; folders always stay first. */
     val filesSortOrder: FilesSortOrder = FilesSortOrder.NameAsc,
-    /** Names ticked in the Files selection bar; cleared on navigation/attach change. */
-    val selectedFileNames: Set<String> = emptySet(),
+    /** Shared browse/pick/batch selection; names are scoped to its [FilesSelection.directory]. */
+    val selection: FilesSelection = FilesSelection(),
     /** Read-only info/preview target for the selected file; null closes the sheet. */
     val filePreview: FilePreviewTarget? = null,
     /**
@@ -859,9 +859,13 @@ data class FilesUiState(
         return folders + regular
     }
 
-    /** Selected entries resolved against the live listing; unknown names are dropped. */
+    /** Selected entries resolved against this directory; other folders keep no ticks. */
     fun selectedFileEntries(): List<FileEntry> =
-        files.filter { it.name in selectedFileNames }
+        if (selection.directory != currentPath) {
+            emptyList()
+        } else {
+            files.filter { it.name in selection.names }
+        }
 }
 
 data class AppUiState(
@@ -927,11 +931,6 @@ data class AppUiState(
     val filesScreen: FilesUiState = FilesUiState(),
     /** Extended ventoy.json plugin draft; never written without an explicit host action. */
     val ventoyPlugins: VentoyPluginSettings = VentoyPluginSettings(),
-    /**
-     * Active batch name conflict awaiting Skip/ReplaceFile/Cancel. Cleared by
-     * ResolveFilesBatchConflict; continuation parks outside AppUiState.
-     */
-    val pendingFilesBatchConflict: FilesConflict? = null,
     /**
      * Last read-only free-space measurement of the selected partition.
      * Kept for selected-row access / write-state; batch results also land in
@@ -1294,16 +1293,6 @@ data class AppUiState(
     /** Monotonic upstream-check id; answers with an older id are stale and dropped. */
     val ventoyUpstreamRequest: Long = 0L,
     val ventoyUpstreamChecking: Boolean = false,
-    /** Monotonic download id; answers with an older id are stale and dropped. */
-    val ventoyDownloadRequest: Long = 0L,
-    val ventoyDownloadInFlight: Boolean = false,
-    /** Last download failure, kept until the next attempt; never replaces the release fact. */
-    val ventoyDownloadError: String? = null,
-    /** Release whose archive is being downloaded; null when no download is in flight. */
-    val ventoyDownloadRelease: String? = null,
-    val ventoyDownloadBytes: Long = 0L,
-    /** Archive length from Content-Length, 0 while the server has not answered. */
-    val ventoyDownloadTotal: Long = 0L,
     /**
      * Official Plugson control-key catalog. Starts with the bundled pinned-release keys so
      * the picker works offline; a successful manual refresh replaces it. A network failure

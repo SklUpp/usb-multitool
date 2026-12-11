@@ -151,14 +151,56 @@ class NavigationStateBehaviorTest {
             )
         )
         val selected = UiReducer.reduce(state, UiIntent.ToggleFileSelection("one.iso")).state
-        assertEquals(setOf("one.iso"), selected.filesScreen.selectedFileNames)
+        assertEquals(setOf("one.iso"), selected.filesScreen.selection.names)
+        assertEquals("/", selected.filesScreen.selection.directory)
         val folderIgnored =
             UiReducer.reduce(selected, UiIntent.ToggleFileSelection("dir")).state
-        assertEquals(setOf("one.iso"), folderIgnored.filesScreen.selectedFileNames)
+        assertEquals(setOf("one.iso"), folderIgnored.filesScreen.selection.names)
         val all = UiReducer.reduce(folderIgnored, UiIntent.SelectAllFiles).state
-        assertEquals(setOf("one.iso", "two.iso"), all.filesScreen.selectedFileNames)
+        assertEquals(setOf("one.iso", "two.iso"), all.filesScreen.selection.names)
         val cleared = UiReducer.reduce(all, UiIntent.ClearFilesSelection).state
-        assertTrue(cleared.filesScreen.selectedFileNames.isEmpty())
+        assertTrue(cleared.filesScreen.selection.names.isEmpty())
+    }
+
+    @Test
+    fun pickModeKeepsExactlyOneRegularFile() {
+        val base = ready()
+        val identity = requireNotNull(base.device).identity
+        val state = base.copy(
+            filesScreen = base.filesScreen.copy(
+                filesListingState = FilesListingState.Loaded,
+                files = listOf(
+                    FileEntry("dir", true, 0uL),
+                    FileEntry("one.iso", false, 1uL),
+                    FileEntry("two.iso", false, 2uL),
+                ),
+                selection = FilesSelection(
+                    directory = "/",
+                    identity = identity,
+                    attachGeneration = 1L,
+                    partitionId = "1",
+                ),
+            ),
+            filesPickMode = FilesPickMode(
+                sessionId = "s1",
+                purpose = FilesPickPurpose.WindowsImage,
+                returnTab = ShellTab.Ventoy,
+                target = FilesPickTarget.File,
+                identity = identity,
+                attachGeneration = 1L,
+                partitionId = "1",
+                startLba = null,
+                sectorCount = null,
+            ),
+        )
+        val first = UiReducer.reduce(state, UiIntent.ToggleFileSelection("one.iso")).state
+        assertEquals(setOf("one.iso"), first.filesScreen.selection.names)
+        val second = UiReducer.reduce(first, UiIntent.ToggleFileSelection("two.iso")).state
+        assertEquals(setOf("two.iso"), second.filesScreen.selection.names)
+        val folder = UiReducer.reduce(second, UiIntent.ToggleFileSelection("dir")).state
+        assertEquals(setOf("two.iso"), folder.filesScreen.selection.names)
+        val all = UiReducer.reduce(folder, UiIntent.SelectAllFiles).state
+        assertEquals(setOf("two.iso"), all.filesScreen.selection.names)
     }
 
     @Test

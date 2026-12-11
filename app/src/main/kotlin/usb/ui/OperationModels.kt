@@ -142,6 +142,11 @@ sealed interface OperationTitle {
         override val logLabel: String get() = "SHA-256 $path"
     }
 
+    /** Official Ventoy archive fetch into the app-private release store. */
+    data class DownloadVentoyRelease(val release: String?) : OperationTitle {
+        override val logLabel: String get() = "Download Ventoy ${release ?: "release"}"
+    }
+
     data class ListPath(val path: String) : OperationTitle {
         override val logLabel: String get() = "List $path"
     }
@@ -212,6 +217,7 @@ fun OperationTitle.originTab(): ShellTab? =
         OperationTitle.AutounattendXmlLink,
         is OperationTitle.CreateVentoyPersistence,
         is OperationTitle.ComputeIsoSha256,
+        is OperationTitle.DownloadVentoyRelease,
         OperationTitle.ReadXmlBindings,
         OperationTitle.RemoveXmlBindings,
         OperationTitle.SaveGlobalWindowsControls,

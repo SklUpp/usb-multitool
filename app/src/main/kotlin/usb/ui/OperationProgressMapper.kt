@@ -141,6 +141,9 @@ object OperationPresentation {
                 stringResource(R.string.op_create_persistence, title.datPath)
             is OperationTitle.ComputeIsoSha256 ->
                 stringResource(R.string.op_iso_sha256, title.path)
+            is OperationTitle.DownloadVentoyRelease ->
+                title.release?.let { stringResource(R.string.op_ventoy_download, it) }
+                    ?: stringResource(R.string.op_ventoy_download_any)
 
             OperationTitle.RescueBackup -> stringResource(R.string.op_rescue_backup)
             OperationTitle.GptCriticalBackup -> stringResource(R.string.op_gpt_backup)

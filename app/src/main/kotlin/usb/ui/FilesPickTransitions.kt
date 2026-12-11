@@ -103,7 +103,16 @@ internal object FilesPickTransitions {
                             files = emptyList(),
                             filesListingState = FilesListingState.Loading,
                             filesFailure = null,
+                            filePreview = null,
                             filesListGeneration = state.filesScreen.filesListGeneration + 1L,
+                            selection = FilesSelection(
+                                directory = path,
+                                identity = device.identity,
+                                attachGeneration = device.attachGeneration,
+                                partitionId = partition.id,
+                                startLba = partition.startLba,
+                                sectorCount = partition.sectorCount,
+                            ),
                         )
                     ),
                     effects = buildList {
@@ -159,6 +168,14 @@ internal object FilesPickTransitions {
                     filesFailure = null,
                     filesListGeneration = state.filesScreen.filesListGeneration + 1L,
                     filesListingState = FilesListingState.Loading,
+                    selection = FilesSelection(
+                        directory = "/",
+                        identity = mode.identity,
+                        attachGeneration = mode.attachGeneration,
+                        partitionId = partition.id,
+                        startLba = partition.startLba,
+                        sectorCount = partition.sectorCount,
+                    ),
                 )
             ).withStatus(null),
             effects = buildList {
@@ -181,7 +198,7 @@ internal object FilesPickTransitions {
         val hostInspection =
             state.isoImportSafInFlight != null || state.isoImportUsbInFlight != null
         return ReduceResult(
-            state.copy(
+            clearNames(state).copy(
                 tab = mode.returnTab,
                 filesPickSession = newFilesPickSession(),
                 filesPickMode = null,
@@ -204,6 +221,14 @@ internal object FilesPickTransitions {
         )
     }
 
+    /** Drop the pick row when the session ends so the browser never inherits a tick. */
+    private fun clearNames(state: AppUiState): AppUiState =
+        state.copy(
+            filesScreen = state.filesScreen.copy(
+                selection = state.filesScreen.selection.copy(names = emptySet()),
+            ),
+        )
+
     /** The pin no longer names the live attachment/partition: close it, write nothing. */
     fun abortPinLost(state: AppUiState): ReduceResult {
         val mode =
@@ -212,7 +237,7 @@ internal object FilesPickTransitions {
         val hostInspection =
             state.isoImportSafInFlight != null || state.isoImportUsbInFlight != null
         return ReduceResult(
-            state.copy(
+            clearNames(state).copy(
                 tab = mode.returnTab,
                 filesPickSession = newFilesPickSession(),
                 filesPickMode = null,
@@ -258,8 +283,24 @@ internal object FilesPickTransitions {
         if (mode.purpose != FilesPickPurpose.RawSource && mode.partitionId != "1") {
             return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.VentoyDataPartitionRequired)))
         }
-        val path = fatChildPath(state.filesScreen.currentPath, entry.name)
-        val selection = mode.selection(path, entry.name, entry.sizeBytes, isDirectory = false)
+        // Derive the confirmed result from the shared selection, but keep the intent's
+        // name authoritative: a direct caller may confirm without a UI tick, and the
+        // entry above was revalidated against the live listing.
+        val selected = state.filesScreen.selection
+            .let {
+                if (it.directory != state.filesScreen.currentPath) {
+                    it.copy(directory = state.filesScreen.currentPath, names = emptySet())
+                } else {
+                    it
+                }
+            }
+            .let { if (entry.name in it.names) it else it.copy(names = setOf(entry.name)) }
+        val selection = selected.toPickSelection(mode, entry)
+        if (selection == null) {
+            return ReduceResult(
+                state.withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
+            )
+        }
         if (mode.purpose == FilesPickPurpose.RawSource) {
             val device =
                 state.device
@@ -309,12 +350,17 @@ internal object FilesPickTransitions {
         if (mode.purpose != FilesPickPurpose.RawSource && mode.partitionId != "1") {
             return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.VentoyDataPartitionRequired)))
         }
-        val name = if (path == "/") "/" else path.substringAfterLast('/')
-        return finishFilesPick(
-            state = state,
-            mode = mode,
-            selection = mode.selection(path, name, sizeBytes = 0UL, isDirectory = true),
-        )
+        // Folder picks confirm the open directory itself; the row selection (if any) is
+        // irrelevant and the shared selection only supplies the directory.
+        val selection = state.filesScreen.selection
+            .copy(directory = path, names = emptySet())
+            .toPickSelection(mode)
+        if (selection == null) {
+            return ReduceResult(
+                state.withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
+            )
+        }
+        return finishFilesPick(state = state, mode = mode, selection = selection)
     }
 
     fun copySucceeded(
@@ -396,7 +442,7 @@ internal object FilesPickTransitions {
                 state.deferredIsoImport != null ||
                 state.isoImportError != null
         return ReduceResult(
-            state.copy(
+            clearNames(state).copy(
                 tab = mode.returnTab,
                 filesPickSession = newFilesPickSession(),
                 filesPickMode = null,

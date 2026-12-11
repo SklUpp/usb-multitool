@@ -1297,11 +1297,29 @@ class UiStateMachineTest {
         )
     }
 
+    private fun sharedSelection(
+        names: List<String> = listOf("ubuntu.iso"),
+        directory: String = "/",
+        partitionId: String = "1",
+        startLba: ULong? = 0uL,
+        sectorCount: ULong? = 2048uL,
+        attachGeneration: Long = device.attachGeneration,
+    ): FilesSelection =
+        FilesSelection(
+            directory = directory,
+            names = names.toSet(),
+            identity = device.identity,
+            attachGeneration = attachGeneration,
+            partitionId = partitionId,
+            startLba = startLba,
+            sectorCount = sectorCount,
+        )
+
     @Test
     fun deleteBatchAndDownloadBatchEmitEffects() {
         val state = ready()
         val selection = batchSelection()
-        val delete = UiReducer.reduce(state, UiIntent.DeleteBatch(selection))
+        val delete = UiReducer.reduce(state, UiIntent.DeleteBatch(sharedSelection()))
         assertTrue(delete.effects.single() is UiEffect.DeleteBatch)
         assertEquals(selection, (delete.effects.single() as UiEffect.DeleteBatch).selection)
 
@@ -1321,7 +1339,7 @@ class UiStateMachineTest {
                     currentPath = "/other",
                 )
             ),
-            UiIntent.DeleteBatch(selection),
+            UiIntent.DeleteBatch(sharedSelection()),
         )
         assertTrue(moved.effects.isEmpty())
         assertEquals(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid), moved.state.statusMessage)
@@ -1337,7 +1355,7 @@ class UiStateMachineTest {
     @Test
     fun geometryChangeRejectsBatchDelete() {
         val state = ready()
-        val selection = batchSelection(startLba = 0uL, sectorCount = 2048uL)
+        val selection = sharedSelection(names = listOf("ubuntu.iso"))
         val changed = state.copy(
             partitions = listOf(
                 PartitionTab("1", "VENTOY", readOnly = false, startLba = 1uL, sectorCount = 2048uL),
@@ -1367,19 +1385,27 @@ class UiStateMachineTest {
     @Test
     fun resolveFilesBatchConflictRejectsReplaceOnDirectory() {
         val conflict = FilesConflict(pathLabel = "/docs", name = "docs", isDirectory = true, destinationEmpty = false)
-        val state = ready().copy(pendingFilesBatchConflict = conflict)
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                selection = FilesSelection(conflict = conflict),
+            ),
+        )
         val result = UiReducer.reduce(state, UiIntent.ResolveFilesBatchConflict(FilesConflictDecision.ReplaceFile))
         assertTrue(result.effects.isEmpty())
         assertNotNull(result.state.statusMessage)
-        assertEquals(conflict, result.state.pendingFilesBatchConflict)
+        assertEquals(conflict, result.state.filesScreen.selection.conflict)
     }
 
     @Test
     fun resolveFilesBatchConflictSkipClearsAndContinues() {
         val conflict = FilesConflict(pathLabel = "/a.bin", name = "a.bin", isDirectory = false)
-        val state = ready().copy(pendingFilesBatchConflict = conflict)
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                selection = FilesSelection(conflict = conflict),
+            ),
+        )
         val result = UiReducer.reduce(state, UiIntent.ResolveFilesBatchConflict(FilesConflictDecision.Skip))
-        assertNull(result.state.pendingFilesBatchConflict)
+        assertNull(result.state.filesScreen.selection.conflict)
         assertTrue(result.effects.single() is UiEffect.ContinueFilesBatch)
         assertEquals(
             FilesConflictDecision.Skip,
@@ -1391,10 +1417,14 @@ class UiStateMachineTest {
     fun selectPartitionClearsPendingBatchConflictAndCancelsPark() {
         val conflict =
             FilesConflict(pathLabel = "/a.bin", name = "a.bin", isDirectory = false)
-        val state = ready().copy(pendingFilesBatchConflict = conflict)
+        val state = ready().copy(
+            filesScreen = ready().filesScreen.copy(
+                selection = FilesSelection(conflict = conflict),
+            ),
+        )
         val result = UiReducer.reduce(state, UiIntent.SelectPartition("2"))
         assertEquals("2", result.state.selectedPartitionId)
-        assertNull(result.state.pendingFilesBatchConflict)
+        assertNull(result.state.filesScreen.selection.conflict)
         assertTrue(
             result.effects.any {
                 it is UiEffect.ContinueFilesBatch &&

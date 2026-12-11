@@ -141,8 +141,6 @@ class MainViewModel(
     /** Unit tests may construct without a host-owned handle. */
     constructor(application: Application) : this(application, SavedStateHandle())
     private companion object {
-        /** Progress repaint cadence shared with the operation-flow contract. */
-        private const val VENTOY_PROGRESS_INTERVAL_MS = 120L
         const val LANGUAGE_KEY = "language"
         /** Legacy two-state theme key kept in sync for downgrade/backward compatibility. */
         const val THEME_KEY = "dark_theme"
@@ -167,14 +165,16 @@ class MainViewModel(
      */
     val state: AppUiState get() = stateFlow.value
 
+    /** Throughput meter and last sample for the shared download operation. */
+    private var ventoyDownloadMeter: DiskOperation? = null
+    private var ventoyDownloadBytesDone = 0L
+    private var ventoyDownloadBytesTotal = 0L
+
     /**
      * High-frequency operation ticker. [state] only carries lifecycle-coarse operation
      * updates (Queued, first Running, terminal); 120 ms samples land here so the shell can
      * recompose progress without rebuilding the root state.
      */
-    private var lastVentoyProgressAt = 0L
-    private var lastVentoyProgressPercent = -1
-
     private val _progressFlow = MutableStateFlow<OperationProgress?>(null)
     val progressFlow: StateFlow<OperationProgress?> = _progressFlow.asStateFlow()
 
@@ -896,7 +896,10 @@ class MainViewModel(
                 is UiIntent.OperationUpdated -> intent.progress
                 else -> error("unreachable")
             }
-            val operationGenerationMatches =
+            // A download targets app storage, not the stick, so an unplug must not
+            // orphan its terminal event.
+            val deviceIndependent = current.title is OperationTitle.DownloadVentoyRelease
+            val operationGenerationMatches = deviceIndependent ||
                 operationGenerations[current.token]?.let { generation ->
                     val stateDevice = state.device
                     generation == liveAttachmentGeneration &&
@@ -1081,7 +1084,12 @@ class MainViewModel(
                     current.cancelable &&
                     (current.state == OperationState.Running || current.state == OperationState.Queued)
                 ) {
-                    activeHandles.firstOrNull { it.token == effect.token }?.cancel()
+                    val handle = activeHandles.firstOrNull { it.token == effect.token }
+                    if (handle != null) {
+                        handle.cancel()
+                    } else if (current.title is OperationTitle.DownloadVentoyRelease) {
+                        VentoyDownloadService.cancel(getApplication(), effect.token.value)
+                    }
                 }
             }
             is UiEffect.LoadFiles -> {
@@ -1312,7 +1320,7 @@ class MainViewModel(
             is UiEffect.FetchVentoyControlKeyCatalog ->
                 fetchVentoyControlKeyCatalog(effect.requestToken, effect.release)
             is UiEffect.DownloadVentoyRelease ->
-                downloadVentoyRelease(effect.requestToken, effect.upstreamVersion)
+                downloadVentoyRelease(effect.upstreamVersion)
             is UiEffect.LoadVentoyGlobalSettings ->
                 loadVentoyGlobalSettings(effect.requestToken, effect.source)
             is UiEffect.ReadVentoyPluginSections -> readVentoyPluginSections(effect)
@@ -3719,42 +3727,82 @@ class MainViewModel(
     }
 
     /**
-     * Hands the up-to-512 MiB download to [VentoyDownloadService]; the ViewModel scope no
-     * longer owns it, so leaving the screen or recreating the Activity cannot cancel it.
+     * Starts the up-to-512 MiB archive download in the shared operation slot. The
+     * foreground service still owns the bytes, but the title, progress flow, and cancel
+     * action now come from the normal operation pipeline.
      */
-    private fun downloadVentoyRelease(requestToken: Long, upstreamVersion: String?) {
-        VentoyDownloadService.start(getApplication(), requestToken, upstreamVersion)
+    private fun downloadVentoyRelease(upstreamVersion: String?) {
+        val token = nextOperationToken()
+        ventoyDownloadMeter = DiskOperation(name = "Ventoy download")
+        ventoyDownloadBytesDone = 0L
+        ventoyDownloadBytesTotal = 0L
+        onIntent(
+            UiIntent.OperationBegan(
+                OperationProgress(
+                    state = OperationState.Queued,
+                    title = OperationTitle.DownloadVentoyRelease(upstreamVersion),
+                    token = token,
+                    cancelable = true,
+                ),
+            ),
+        )
+        VentoyDownloadService.start(getApplication(), token.value, upstreamVersion)
     }
 
     private fun onVentoyDownloadEvent(
         event: VentoyDownloadService.VentoyDownloadEvent,
     ) {
         val app = getApplication<Application>()
+        val token = OperationToken(event.requestToken)
+        val operation = state.operation
+        if (operation?.token != token ||
+            operation.title !is OperationTitle.DownloadVentoyRelease
+        ) {
+            return
+        }
+        val terminal = operation.state == OperationState.Completed ||
+            operation.state == OperationState.Cancelled ||
+            operation.state == OperationState.Partial ||
+            operation.state == OperationState.Failed
+        fun progress(
+            state: OperationState,
+            bytesPerSecond: Long = 0L,
+            resultMessage: String? = null,
+        ) = OperationProgress(
+            state = state,
+            title = operation.title,
+            token = token,
+            bytesDone = ventoyDownloadBytesDone,
+            bytesTotal = ventoyDownloadBytesTotal,
+            bytesPerSecond = bytesPerSecond,
+            resultMessage = resultMessage,
+            cancelable = true,
+        )
         when (event) {
-            is VentoyDownloadService.VentoyDownloadEvent.Completed ->
-                onIntent(
-                    UiIntent.VentoyReleaseDownloaded(event.requestToken, event.provenance),
-                )
             is VentoyDownloadService.VentoyDownloadEvent.Progress -> {
-                // The service emits per MiB/percent; publishing each one rebuilt the whole
-                // shell. Keep the documented 120 ms cadence, and always let a percent step
-                // through so the bar never stalls.
-                val now = android.os.SystemClock.elapsedRealtime()
-                val percent = if (event.total > 0L) {
-                    ((event.bytes * 100L) / event.total).toInt()
+                if (terminal) return
+                ventoyDownloadBytesDone = event.bytes.coerceAtLeast(0L)
+                ventoyDownloadBytesTotal = event.total.coerceAtLeast(0L)
+                val meter = ventoyDownloadMeter
+                meter?.report(event.bytes)
+                val sample =
+                    progress(
+                        state = OperationState.Running,
+                        bytesPerSecond = meter?.currentBytesPerSecond() ?: 0L,
+                    )
+                if (operation.state == OperationState.Queued) {
+                    // The first Running sample is lifecycle-coarse state; later bytes go
+                    // straight to the progress flow so the shell is not rebuilt per tick.
+                    onIntent(UiIntent.OperationUpdated(sample))
                 } else {
-                    -1
+                    publishLiveProgress(sample)
                 }
-                val due = now - lastVentoyProgressAt >= VENTOY_PROGRESS_INTERVAL_MS
-                if (due || (percent >= 0 && percent != lastVentoyProgressPercent)) {
-                    lastVentoyProgressAt = now
-                    lastVentoyProgressPercent = percent
+            }
+            is VentoyDownloadService.VentoyDownloadEvent.Completed -> {
+                onIntent(UiIntent.VentoyReleaseDownloaded(token, event.provenance))
+                if (!terminal) {
                     onIntent(
-                        UiIntent.VentoyReleaseDownloadProgressed(
-                            event.requestToken,
-                            event.bytes,
-                            event.total,
-                        ),
+                        UiIntent.OperationUpdated(progress(OperationState.Completed)),
                     )
                 }
             }
@@ -3780,30 +3828,50 @@ class MainViewModel(
                             )
                     }
                 onIntent(
-                    UiIntent.VentoyReleaseStoreChanged(
-                        event.requestToken,
-                        event.provenance,
-                        message,
-                    ),
+                    UiIntent.VentoyReleaseStoreChanged(token, event.provenance, message),
                 )
-            }
-            is VentoyDownloadService.VentoyDownloadEvent.StoreUnknown ->
-                onIntent(
-                    UiIntent.VentoyReleaseStoreUnknown(
-                        event.requestToken,
-                        app.getString(
-                            R.string.ventoy_download_unknown,
-                            event.requestedRelease,
+                if (!terminal) {
+                    onIntent(
+                        UiIntent.OperationUpdated(
+                            progress(OperationState.Completed, resultMessage = message),
                         ),
-                    ),
-                )
-            is VentoyDownloadService.VentoyDownloadEvent.Failed ->
-                onIntent(
-                    UiIntent.VentoyReleaseDownloadFailed(
-                        event.requestToken,
-                        event.message,
-                    ),
-                )
+                    )
+                }
+            }
+            is VentoyDownloadService.VentoyDownloadEvent.StoreUnknown -> {
+                val message =
+                    app.getString(
+                        R.string.ventoy_download_unknown,
+                        event.requestedRelease,
+                    )
+                onIntent(UiIntent.VentoyReleaseStoreUnknown(token, message))
+                if (!terminal) {
+                    onIntent(
+                        UiIntent.OperationUpdated(
+                            progress(OperationState.Failed, resultMessage = message),
+                        ),
+                    )
+                }
+            }
+            is VentoyDownloadService.VentoyDownloadEvent.Cancelled -> {
+                if (!terminal) {
+                    onIntent(
+                        UiIntent.OperationUpdated(progress(OperationState.Cancelled)),
+                    )
+                }
+            }
+            is VentoyDownloadService.VentoyDownloadEvent.Failed -> {
+                if (!terminal) {
+                    val message =
+                        app.getString(R.string.ventoy_download_failed) +
+                            "\n" + event.message
+                    onIntent(
+                        UiIntent.OperationUpdated(
+                            progress(OperationState.Failed, resultMessage = message),
+                        ),
+                    )
+                }
+            }
         }
     }
 

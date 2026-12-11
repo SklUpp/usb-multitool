@@ -582,34 +582,25 @@ sealed class UiIntent {
         val pinned: Boolean,
         val upstreamRequest: Long,
     ) : UiIntent()
+    /** Terminal store fact for the download operation fenced by [operationToken]. */
     data class VentoyReleaseDownloaded(
-        val requestToken: Long,
+        val operationToken: OperationToken,
         val provenance: usb.ventoy.VentoyReleaseProvenance,
-    ) : UiIntent()
-    data class VentoyReleaseDownloadFailed(
-        val requestToken: Long,
-        val message: String,
-    ) : UiIntent()
-    /** In-flight archive bytes from the foreground download service. */
-    data class VentoyReleaseDownloadProgressed(
-        val requestToken: Long,
-        val bytes: Long,
-        val total: Long,
     ) : UiIntent()
     /**
      * The save failed after changing the readable store: either a recovered/promoted
      * release remains, or publication happened without a confirmed directory fsync.
-     * Keep the new provenance and the warning; this is never a clean success.
+     * Keep the new provenance; the warning travels on the operation's result message.
      */
     data class VentoyReleaseStoreChanged(
-        val requestToken: Long,
+        val operationToken: OperationToken,
         val provenance: usb.ventoy.VentoyReleaseProvenance,
         val message: String,
     ) : UiIntent()
 
     /** The store was mutated but cannot be verified; drop cached provenance. */
     data class VentoyReleaseStoreUnknown(
-        val requestToken: Long,
+        val operationToken: OperationToken,
         val message: String,
     ) : UiIntent()
     /** Bundled release read from the APK assets at startup. */
@@ -807,7 +798,7 @@ sealed class UiIntent {
     ) : UiIntent()
 
     /** Delete every entry in [selection] after UI confirmation; reducer re-checks pin/write. */
-    data class DeleteBatch(val selection: FilesBatchSelection) : UiIntent()
+    data class DeleteBatch(val selection: FilesSelection) : UiIntent()
 
     /** Copy [selection] into SAF tree [treeUri]; requires [FilesBatchSelection.matches]. */
     data class DownloadBatch(
@@ -836,7 +827,7 @@ sealed class UiIntent {
     data class FilesBatchConflict(val conflict: FilesConflict) : UiIntent()
 
     /**
-     * Answer [AppUiState.pendingFilesBatchConflict]. ReplaceFile is rejected for directories.
+     * Answer [FilesSelection.conflict]. ReplaceFile is rejected for directories.
      * Releases dialog state then emits [UiEffect.ContinueFilesBatch] for the host to resume
      * with a fresh pin — never holds the USB lock across the dialog.
      */
@@ -1201,7 +1192,6 @@ sealed interface UiEffect {
      * volume is mounted and no disk byte is written.
      */
     data class DownloadVentoyRelease(
-        val requestToken: Long,
         /** Upstream latest; the host picks it only when this build pins it. */
         val upstreamVersion: String? = null,
     ) : UiEffect
@@ -1433,6 +1423,10 @@ object UiReducer {
                     tab = tab,
                     filesPickSession = newFilesPickSession(),
                     filesPickMode = null,
+                    // The pick row dies with the session; the browser never inherits it.
+                    filesScreen = state.filesScreen.copy(
+                        selection = state.filesScreen.selection.copy(names = emptySet()),
+                    ),
                     pendingIsoImport = null,
                     deferredIsoImport = null,
                     isoImportError = null,
@@ -1501,7 +1495,7 @@ object UiReducer {
                 // operation and orphan it from Cancel; report only why nothing changed.
                 ReduceResult(state.withStatus(presenceMessage(state.presence)))
             } else {
-                val clearConflict = state.pendingFilesBatchConflict != null
+                val clearConflict = state.filesScreen.selection.conflict != null
                 // Batch map survives selection; legacy selected slot still clears so
                 // existing refreshCycle / selected-only callers keep one request per select.
                 ReduceResult(
@@ -1515,8 +1509,6 @@ object UiReducer {
                         deferredIsoImport = null,
                         isoImportError = null,
                         isoImportGeneration = state.isoImportGeneration + 1,
-                        // Stale conflict belongs to previous partition pin — drop dialog.
-                        pendingFilesBatchConflict = null,
                         // Ventoy/XML catalogs are stick-scoped, not partition-scoped.
 
                         filesScreen = state.filesScreen.copy(
@@ -1525,6 +1517,9 @@ object UiReducer {
                             filesFailure = null,
                             filesListGeneration = state.filesScreen.filesListGeneration + 1L,
                             filesListingState = FilesListingState.Loading,
+                            // Names and the stale-conflict dialog belong to the previous
+                            // partition pin; both are dropped with it.
+                            selection = FilesSelection(),
                         )
                     ),
                     effects =
@@ -1743,7 +1738,11 @@ object UiReducer {
                     }
             ReduceResult(
                 state.copy(
-                    operation = state.operation?.takeIf { sameStick },
+                    // The Ventoy archive is downloaded to app storage and is independent of
+                    // the attachment; only device-bound operations die with the stick.
+                    operation = state.operation?.takeIf {
+                        sameStick || it.title is OperationTitle.DownloadVentoyRelease
+                    },
                     // Probe and fsck facts belong to one attachment; never carry them over.
                     f3Result = state.f3Result?.takeIf { sameStick },
                     exfatCheckOutcome = state.exfatCheckOutcome?.takeIf { sameStick },
@@ -1825,8 +1824,6 @@ object UiReducer {
                         },
                     filesPickMode = retainedPickMode,
                     filesPickSelections = retainedSelections,
-                    pendingFilesBatchConflict =
-                        if (keepVentoy && !pickLost && !ejectStillPinned) state.pendingFilesBatchConflict else null,
                     // A refresh may describe another attachment or geometry.
                     filesystemUsage = if (probingRetain && !ejectStillPinned) {
                         state.filesystemUsage?.takeIf { snapshot ->
@@ -2016,12 +2013,40 @@ object UiReducer {
                     upstreamVentoyPinned = state.upstreamVentoyPinned,
                     ventoyUpstreamChecking = state.ventoyUpstreamChecking,
                     ventoyUpstreamRequest = state.ventoyUpstreamRequest,
-                    ventoyDownloadError =
-                        if (keepVentoy) state.ventoyDownloadError else null,
                     filesScreen = state.filesScreen.copy(
                         currentPath = path,
-                        // Selection/preview are path- and attachment-scoped.
-                        selectedFileNames = if (keepPath) state.filesScreen.selectedFileNames else emptySet(),
+                        // Selection/preview are path- and attachment-scoped. Names keep
+                        // only on the same path/stick; the parked conflict survives while
+                        // this attachment is still the batch's own. A new path starts a
+                        // fresh pin instead of reusing the previous partition's one.
+                        selection =
+                            if (keepPath) {
+                                state.filesScreen.selection.copy(
+                                    directory = path,
+                                    names =
+                                        if (state.filesScreen.selection.directory == state.filesScreen.currentPath) {
+                                            state.filesScreen.selection.names
+                                        } else {
+                                            emptySet()
+                                        },
+                                    conflict =
+                                        if (keepVentoy && !pickLost && !ejectStillPinned) {
+                                            state.filesScreen.selection.conflict
+                                        } else {
+                                            null
+                                        },
+                                )
+                            } else {
+                                FilesSelection(
+                                    directory = path,
+                                    conflict =
+                                        if (keepVentoy && !pickLost && !ejectStillPinned) {
+                                            state.filesScreen.selection.conflict
+                                        } else {
+                                            null
+                                        },
+                                )
+                            },
                         filePreview = if (keepPath) state.filesScreen.filePreview else null,
                         // Probe keeps the last listing; Ready clears until FilesListed lands.
                         files = when {
@@ -2648,38 +2673,75 @@ object UiReducer {
 
         is UiIntent.ToggleFileSelection -> {
             val name = intent.name
-            val regular = state.filesScreen.files.firstOrNull { it.name == name && !it.isDirectory }
+            val entry = state.filesScreen.files.firstOrNull { it.name == name && !it.isDirectory }
             when {
-                regular == null -> ReduceResult(state)
-                name in state.filesScreen.selectedFileNames ->
-                    ReduceResult(state.copy(
-                        filesScreen = state.filesScreen.copy(
-                            selectedFileNames = state.filesScreen.selectedFileNames - name,
+                entry == null -> ReduceResult(state)
+                else -> {
+                    val current = state.filesScreen.selection
+                    // Another folder's ticks (or an unpinned reset) are never reused:
+                    // start from the live directory and its current attachment pin.
+                    val base =
+                        if (current.directory == state.filesScreen.currentPath &&
+                            current.identity != null && current.partitionId.isNotEmpty()
+                        ) {
+                            current
+                        } else {
+                            state.filesSelection(currentPath = state.filesScreen.currentPath)
+                        }
+                    val names =
+                        when {
+                            // A pick holds exactly one row: tap replaces, re-tap clears.
+                            state.filesPickMode != null ->
+                                if (name in base.names) emptySet() else setOf(name)
+                            name in base.names -> base.names - name
+                            else -> base.names + name
+                        }
+                    ReduceResult(
+                        state.copy(
+                            filesScreen = state.filesScreen.copy(
+                                selection = base.copy(names = names),
+                            )
                         )
-                    ))
-                else ->
-                    ReduceResult(state.copy(
-                        filesScreen = state.filesScreen.copy(
-                            selectedFileNames = state.filesScreen.selectedFileNames + name,
-                        )
-                    ))
+                    )
+                }
             }
         }
 
         UiIntent.SelectAllFiles ->
-            ReduceResult(
-                state.copy(
-                    filesScreen = state.filesScreen.copy(
-                        selectedFileNames =
-                            state.filesScreen.files.filterNot { it.isDirectory }.map { it.name }.toSet(),
-                    )
-                ),
-            )
+            // Only the browser multi-select has "all files"; a pick is a single choice.
+            if (state.filesPickMode != null) {
+                ReduceResult(state)
+            } else {
+                val current = state.filesScreen.selection
+                val base =
+                    if (current.directory == state.filesScreen.currentPath &&
+                        current.identity != null && current.partitionId.isNotEmpty()
+                    ) {
+                        current
+                    } else {
+                        state.filesSelection(currentPath = state.filesScreen.currentPath)
+                    }
+                ReduceResult(
+                    state.copy(
+                        filesScreen = state.filesScreen.copy(
+                            selection = base.copy(
+                                names = state.filesScreen.files
+                                    .filterNot { it.isDirectory }
+                                    .map { it.name }
+                                    .toSet(),
+                            ),
+                        )
+                    ),
+                )
+            }
 
         UiIntent.ClearFilesSelection ->
             ReduceResult(state.copy(
                 filesScreen = state.filesScreen.copy(
-                    selectedFileNames = emptySet(),
+                    selection = state.filesScreen.selection.copy(
+                        names = emptySet(),
+                        conflict = null,
+                    ),
                     filePreview = null,
                 )
             ))

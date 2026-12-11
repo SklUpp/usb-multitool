@@ -1,15 +1,6 @@
 package usb.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
@@ -59,7 +50,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,7 +75,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
@@ -99,46 +88,6 @@ import usb.fs.FilesystemUsageReason
 import usb.fs.FilesystemUsageSnapshot
 import usb.multitool.R
 import java.util.Locale
-
-/** Crossfade through: no horizontal translation, so the list can never overflow its box. */
-internal fun AnimatedContentTransitionScope<DirectoryContentTarget>.directoryContentTransform(
-    reducedMotion: Boolean,
-): ContentTransform =
-    if (reducedMotion) {
-        EnterTransition.None togetherWith ExitTransition.None
-    } else {
-        fadeIn(tween(120)) togetherWith fadeOut(tween(90))
-    }
-
-/** Stable AnimatedContent target: path drives motion, pins make stale content distinct. */
-@Immutable
-internal data class DirectoryContentTarget(
-    val partitionId: String,
-    val path: String,
-    val identity: String,
-    val attachGeneration: String,
-    val listGeneration: String,
-    val listingState: String,
-    val error: String,
-    val files: List<FileEntry> = emptyList(),
-    val visibleFiles: List<FileEntry> = emptyList(),
-)
-
-internal fun directoryContentKey(
-    state: AppUiState,
-    visibleFiles: List<FileEntry> = state.filesScreen.files,
-): DirectoryContentTarget =
-    DirectoryContentTarget(
-        partitionId = state.selectedPartitionId.orEmpty(),
-        path = normalizeFatPath(state.filesScreen.currentPath),
-        identity = state.device?.identity.orEmpty(),
-        attachGeneration = state.device?.attachGeneration?.toString().orEmpty(),
-        listGeneration = state.filesScreen.filesListGeneration.toString(),
-        listingState = state.filesScreen.filesListingState.name,
-        error = state.filesScreen.filesFailure?.toString().orEmpty(),
-        files = state.filesScreen.files,
-        visibleFiles = visibleFiles,
-    )
 
 /**
  * Warning that the volume close/sync is unconfirmed and writes must wait for reconnect.
@@ -211,17 +160,9 @@ fun FilesScreen(
     onRequestBatchUploadFolder: () -> Unit = {},
     onRequestDeviceImage: (String, String) -> Unit = { _, _ -> },
 ) {
+    // One surface for both jobs: an open pick session only changes the header, the
+    // row action and the bottom bar; the listing, pin fences and revalidation stay shared.
     val pickMode = state.filesPickMode
-    if (pickMode != null) {
-        FilesPickScreen(
-            state = state,
-            mode = pickMode,
-            onIntent = onIntent,
-            onRequestDeviceImage = onRequestDeviceImage,
-            modifier = modifier,
-        )
-        return
-    }
     // Attach generation/identity are keys too: the same partition id and path on another
     // stick must not keep a highlighted entry or a captured rename target.
     var showNewFolderDialog by remember(
@@ -245,7 +186,7 @@ fun FilesScreen(
         state.device?.identity,
         state.device?.attachGeneration,
     ) {
-        mutableStateOf<FilesBatchSelection?>(null)
+        mutableStateOf<FilesSelection?>(null)
     }
     var renameTarget by remember(
         state.selectedPartitionId,
@@ -282,7 +223,11 @@ fun FilesScreen(
         state.selectedPartitionId?.let { id -> volumes.firstOrNull { it.id == id } }
             ?: volumes.firstOrNull()
     }
-    val canAct = state.actionsEnabled && selected != null
+    // A pick session is bound to exactly its pinned partition, never the fallback volume.
+    val pickPartition = pickMode?.let { mode -> volumes.firstOrNull { it.id == mode.partitionId } }
+    val canAct =
+        state.actionsEnabled &&
+            if (pickMode != null) pickPartition != null else selected != null
     // partitionWriteAccess already folds EFI policy before driver mount facts.
     val writeAccess = selected?.let(state::partitionWriteAccess) ?: PartitionWriteAccess.Unknown
     val volumeWritable = writeAccess != PartitionWriteAccess.ReadOnly &&
@@ -297,9 +242,11 @@ fun FilesScreen(
         it.title is OperationTitle.UploadBatch && !it.state.isTerminal()
     }
     // The FAB owns the bottom 96 dp safe zone; without it the list keeps its gap.
-    val showUploadFab = uploading == null && canUpload
+    val showUploadFab = pickMode == null && uploading == null && canUpload
 
-    if (volumes.isEmpty()) {
+    // A pick keeps its own header/status even when the stick vanishes, so cancel and
+    // the reducer's exit guard stay reachable; only the browser loses its chrome.
+    if (pickMode == null && volumes.isEmpty()) {
         val probing = state.operation?.takeIf {
             it.state == OperationState.Running || it.state == OperationState.Queued
         }?.title == OperationTitle.ProbeDevice
@@ -354,32 +301,76 @@ fun FilesScreen(
         return
     }
 
+    // A vanished import folder resets the listing to root in the reducer; consume the
+    // picker demand here instead of leaving an unanswered prompt.
+    LaunchedEffect(state.pendingImportFolderPick, pickMode != null) {
+        if (pickMode != null && state.pendingImportFolderPick == WindowsImportKind.Image) {
+            onIntent(UiIntent.NavigateUp)
+            onIntent(UiIntent.ImportFolderPickOpened)
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                PartitionDropdown(
-                    partitions = volumes,
-                    selectedId = selected?.id,
-                    writeAccessOf = state::partitionWriteAccess,
-                    usageOf = state::partitionUsageSnapshot,
-                    phaseOf = state::partitionUsagePhase,
-                    sectorSize = state.diskSectorSize,
-                    enabled = state.actionsEnabled,
-                    onSelect = { id -> onIntent(UiIntent.SelectPartition(id)) },
+            if (pickMode != null) {
+                FilesPickHeader(
+                    path = state.filesScreen.currentPath,
+                    enabled = canAct && !state.isRunning,
+                    onOpen = { path -> onIntent(UiIntent.OpenDirectory(path)) },
+                    onCancel = { onIntent(UiIntent.CancelFilesPick) },
                 )
-                if (uploading == null) {
-                    OperationAction(state = state, onIntent = onIntent)
-                }
-                // Partitions can be retained while the volume refuses to remount; show
-                // the same warning and reconnect path as the empty-partitions branch.
-                syncWarning?.let { warning ->
-                    VolumeSyncUnconfirmedCard(
-                        message = warning,
-                        onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
+                // Refusals (WaitForOperation, pick guards) and import errors otherwise only
+                // reach the shell strip, which the pick chrome hides, so surface them here.
+                state.statusMessage?.let { message ->
+                    Text(
+                        text = message.localized(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
                     )
+                }
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (pickMode != null) {
+                    PartitionDropdown(
+                        partitions = volumes,
+                        selectedId = pickMode.partitionId,
+                        writeAccessOf = state::partitionWriteAccess,
+                        usageOf = state::partitionUsageSnapshot,
+                        phaseOf = state::partitionUsagePhase,
+                        sectorSize = state.diskSectorSize,
+                        enabled = canAct && !state.isRunning,
+                        onSelect = { id -> onIntent(UiIntent.SelectFilesPickPartition(id)) },
+                    )
+                } else {
+                    PartitionDropdown(
+                        partitions = volumes,
+                        selectedId = selected?.id,
+                        writeAccessOf = state::partitionWriteAccess,
+                        usageOf = state::partitionUsageSnapshot,
+                        phaseOf = state::partitionUsagePhase,
+                        sectorSize = state.diskSectorSize,
+                        enabled = state.actionsEnabled,
+                        onSelect = { id -> onIntent(UiIntent.SelectPartition(id)) },
+                    )
+                    if (uploading == null) {
+                        OperationAction(state = state, onIntent = onIntent)
+                    }
+                    // Partitions can be retained while the volume refuses to remount; show
+                    // the same warning and reconnect path as the empty-partitions branch.
+                    syncWarning?.let { warning ->
+                        VolumeSyncUnconfirmedCard(
+                            message = warning,
+                            onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
+                        )
+                    }
                 }
             }
             val currentPath = state.filesScreen.currentPath
@@ -388,6 +379,7 @@ fun FilesScreen(
                 canAct = canAct,
                 canWrite = canWrite,
                 journalOpen = journalOpen,
+                pickMode = pickMode,
                 onAction = { actionEntry = it },
                 onNavigate = { entry ->
                     onIntent(UiIntent.OpenDirectory(fatChildPath(currentPath, entry.name)))
@@ -427,7 +419,7 @@ fun FilesScreen(
                     }
                 },
                 onDeleteSelection = { entries ->
-                    filesBatchSelectionOrNull(state, entries)?.let { pendingDeleteSelection = it }
+                    filesSelectionOrNull(state, entries)?.let { pendingDeleteSelection = it }
                 },
                 onSort = { order -> onIntent(UiIntent.SetFilesSort(order)) },
                 onSelectAllFiles = { onIntent(UiIntent.SelectAllFiles) },
@@ -438,6 +430,15 @@ fun FilesScreen(
                     .weight(1f)
                     .padding(bottom = 12.dp),
             )
+            if (pickMode != null) {
+                FilesPickActionBar(
+                    mode = pickMode,
+                    state = state,
+                    canAct = canAct,
+                    onIntent = onIntent,
+                    onRequestDeviceImage = onRequestDeviceImage,
+                )
+            }
         }
         if (showUploadFab) {
             ExtendedFloatingActionButton(
@@ -493,7 +494,10 @@ fun FilesScreen(
             entry = entry,
             canWrite = canWrite,
             canDownload = filesBatchDownloadEnabled(canAct, listOf(entry.toBatchItem())),
-            isSelected = entry.name in state.filesScreen.selectedFileNames,
+            isSelected = state.filesScreen.selection.selects(
+                state.filesScreen.currentPath,
+                entry.name,
+            ),
             onDismiss = { actionEntry = null },
             onDownload = {
                 actionEntry = null
@@ -535,7 +539,7 @@ fun FilesScreen(
             },
             onDelete = {
                 actionEntry = null
-                filesBatchSelectionOrNull(state, listOf(entry))?.let { pendingDeleteSelection = it }
+                filesSelectionOrNull(state, listOf(entry))?.let { pendingDeleteSelection = it }
             },
             onPreview = {
                 actionEntry = null
@@ -609,9 +613,10 @@ fun FilesScreen(
     }
 
     pendingDeleteSelection?.let { pinned ->
-        val hasDirectory = pinned.items.any { it.isDirectory }
-        val count = pinned.items.size
-        val singleName = pinned.items.singleOrNull()?.name.orEmpty()
+        val pinnedEntries = pinned.entries(state)
+        val hasDirectory = pinnedEntries.any { it.isDirectory }
+        val count = pinned.names.size
+        val singleName = pinned.names.singleOrNull().orEmpty()
         val confirmText = when {
             hasDirectory && count == 1 -> stringResource(R.string.files_delete_folder_confirm, singleName)
             hasDirectory -> stringResource(R.string.files_delete_recursive_confirm, count)
@@ -640,7 +645,7 @@ fun FilesScreen(
     }
 
 
-    state.pendingFilesBatchConflict?.let { conflict ->
+    state.filesScreen.selection.conflict?.let { conflict ->
         val replaceEnabled = !conflict.isDirectory
         AppAlertDialog(
             onDismissRequest = {
@@ -677,6 +682,131 @@ fun FilesScreen(
                 }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
+    }
+
+    if (pickMode != null) {
+        state.pendingIsoImport?.let { proposal ->
+            ImportOverwriteDialog(
+                proposal = proposal,
+                actionsEnabled = state.actionsEnabled,
+                onReplace = { onIntent(UiIntent.ConfirmWindowsIsoImport(true)) },
+                onCancel = { onIntent(UiIntent.CancelWindowsIsoImport) },
+            )
+        }
+    }
+}
+
+/**
+ * Bottom bar of an open pick session: one explicit confirmation plus the install-image
+ * phone copy. Batch and unrelated file actions are absent; the reducer refuses them too.
+ */
+@Composable
+private fun FilesPickActionBar(
+    mode: FilesPickMode,
+    state: AppUiState,
+    canAct: Boolean,
+    onIntent: (UiIntent) -> Unit,
+    onRequestDeviceImage: (String, String) -> Unit,
+) {
+    val selectsFile = mode.target == FilesPickTarget.File
+    val listingUsable = state.filesScreen.filesListingState == FilesListingState.Loaded
+    val confirmEnabled = canAct && listingUsable && !state.isRunning
+    val selectedName =
+        state.filesScreen.selection
+            .takeIf {
+                it.directory == state.filesScreen.currentPath && it.names.size == 1
+            }
+            ?.names
+            ?.firstOrNull()
+    val hint = stringResource(
+        if (selectsFile) R.string.files_pick_hint else R.string.files_pick_folder_hint,
+    )
+    val fileConfirmLabel = stringResource(
+        if (mode.purpose == FilesPickPurpose.WindowsImage) {
+            R.string.files_pick_confirm_windows_image
+        } else {
+            R.string.files_pick_confirm
+        },
+    )
+    val deviceImageDescription = stringResource(R.string.files_pick_device)
+    val ventoyDataPartitionId = state.ventoyDataPartition()?.id
+    val showDeviceImage =
+        mode.purpose == FilesPickPurpose.WindowsImage &&
+            selectsFile &&
+            mode.partitionId == ventoyDataPartitionId
+    val deviceImageEnabled =
+        canAct && !state.isRunning &&
+            state.isoImportSafInFlight == null &&
+            state.isoImportUsbInFlight == null &&
+            state.pendingIsoImport == null
+    Surface(
+        tonalElevation = 3.dp,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (selectsFile) {
+                    Text(
+                        text = selectedName?.let {
+                            folderPathLabel(state.filesScreen.currentPath) + it
+                        } ?: stringResource(R.string.wave4_file_not_selected),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (showDeviceImage) {
+                IconButton(
+                    onClick = {
+                        onRequestDeviceImage(state.filesScreen.currentPath, mode.sessionId)
+                    },
+                    enabled = deviceImageEnabled,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics { contentDescription = deviceImageDescription },
+                ) {
+                    GlyphIcon(Glyph.File, size = 22.dp)
+                }
+            }
+            if (selectsFile) {
+                Button(
+                    onClick = {
+                        val name = selectedName ?: return@Button
+                        // The reducer revalidates the name against the live listing.
+                        onIntent(UiIntent.ConfirmFilesPickFile(name))
+                    },
+                    enabled = confirmEnabled && selectedName != null,
+                ) {
+                    Text(fileConfirmLabel)
+                }
+            } else {
+                Button(
+                    onClick = { onIntent(UiIntent.ConfirmFilesPickFolder) },
+                    enabled = confirmEnabled,
+                ) {
+                    Text(stringResource(R.string.import_folder_use))
+                }
+            }
+        }
     }
 }
 
@@ -721,393 +851,6 @@ private fun FilesPickHeader(
     }
 }
 
-/**
- * Simplified Files screen: only navigation, one explicit choice, and (for the install
- * image) the phone copy action. Every destructive or unrelated file action is absent;
- * the reducer refuses those intents too, so this is not only a visual restriction.
- *
- * Deliberately a separate branch from the ordinary browser: the Files visual redesign
- * (headers, contrast, path row, icons) can change the normal composable without having
- * to rebuild this session's pin/copy safety.
- */
-@Composable
-private fun FilesPickScreen(
-    state: AppUiState,
-    mode: FilesPickMode,
-    onIntent: (UiIntent) -> Unit,
-    onRequestDeviceImage: (String, String) -> Unit,
-    modifier: Modifier,
-) {
-    val partition = state.filesVolumes.firstOrNull { it.id == mode.partitionId }
-    val ventoyDataPartitionId = state.ventoyDataPartition()?.id
-    val canAct = state.actionsEnabled && partition != null
-    val reducedMotion = rememberReducedMotion(LocalContext.current)
-    val copying = state.operation?.takeIf { it.title is OperationTitle.ImportTarget }
-    val hint = stringResource(
-        if (mode.target == FilesPickTarget.Folder) {
-            R.string.files_pick_folder_hint
-        } else {
-            R.string.files_pick_hint
-        },
-    )
-
-    // A vanished import folder resets the listing to root in the reducer; consume the
-    // picker demand here instead of leaving an unanswered prompt.
-    LaunchedEffect(state.pendingImportFolderPick) {
-        if (state.pendingImportFolderPick == WindowsImportKind.Image) {
-            onIntent(UiIntent.NavigateUp)
-            onIntent(UiIntent.ImportFolderPickOpened)
-        }
-    }
-
-    // One filtered snapshot per listing: directory mode would otherwise rescan state.filesScreen.files
-    // on every progress tick, and the AnimatedContent target repeats the same scan.
-    val entries = remember(state.filesScreen.files, mode.target) {
-        if (mode.target == FilesPickTarget.Folder) {
-            state.filesScreen.files.filter { it.isDirectory }
-        } else {
-            state.filesScreen.files
-        }
-    }
-    // Two-step file choice: a tap only marks the row; the explicit button confirms it.
-    // Path or attachment changes make the old row meaningless, so they reset the mark.
-    val selectsFile = mode.target == FilesPickTarget.File
-    val listingUsable = state.filesScreen.filesListingState == FilesListingState.Loaded
-    // Folder mode never owns a selected file row; only file picks allocate this state.
-    // Geometry is a key too: a pin that no longer names this partition cannot keep a row.
-    val selectedPickState =
-        if (selectsFile) {
-            remember(
-                mode.sessionId,
-                mode.partitionId,
-                mode.startLba,
-                mode.sectorCount,
-                state.filesScreen.currentPath,
-                state.device?.identity,
-                state.device?.attachGeneration,
-            ) {
-                mutableStateOf<FileEntry?>(null)
-            }
-        } else {
-            null
-        }
-    // Equality, not name: a replacement entry with the same name but new size is stale.
-    val selectedPickEntry = remember(selectedPickState?.value, entries) {
-        selectedPickState?.value?.takeIf { it in entries }
-    }
-    LaunchedEffect(entries, selectedPickState?.value, listingUsable) {
-        val pickerState = selectedPickState
-        if (pickerState != null &&
-            (pickerState.value != null && selectedPickEntry == null || !listingUsable)
-        ) {
-            pickerState.value = null
-        }
-    }
-
-    // Same fade-through as the normal browser: no horizontal translation; reduced motion
-    // is flat.
-    val pathEnabled = canAct && !state.isRunning
-    val showDeviceImage =
-        mode.purpose == FilesPickPurpose.WindowsImage &&
-            mode.target == FilesPickTarget.File &&
-            mode.partitionId == ventoyDataPartitionId
-    val deviceImageEnabled =
-        canAct && !state.isRunning &&
-            state.isoImportSafInFlight == null &&
-            state.isoImportUsbInFlight == null &&
-            state.pendingIsoImport == null
-    val confirmEnabled = canAct && listingUsable && !state.isRunning
-    val fileConfirmLabel =
-        stringResource(
-            if (mode.purpose == FilesPickPurpose.WindowsImage) {
-                R.string.files_pick_confirm_windows_image
-            } else {
-                R.string.files_pick_confirm
-            },
-        )
-    val deviceImageDescription = stringResource(R.string.files_pick_device)
-    Column(modifier = modifier.fillMaxSize()) {
-        FilesPickHeader(
-            path = state.filesScreen.currentPath,
-            enabled = pathEnabled,
-            onOpen = { path -> onIntent(UiIntent.OpenDirectory(path)) },
-            onCancel = { onIntent(UiIntent.CancelFilesPick) },
-        )
-        // Refusals (WaitForOperation, pick guards) and import errors otherwise only reach
-        // the shell strip, which the modal picker hides, so surface them here too.
-        state.statusMessage?.let { message ->
-            Text(
-                text = message.localized(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-        }
-        // The selector is part of the fixed chrome, not the scrolling list: scrolling a deep
-        // folder must not hide the partition the pick belongs to.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-        ) {
-            PartitionDropdown(
-                partitions = state.filesVolumes,
-                selectedId = mode.partitionId,
-                writeAccessOf = state::partitionWriteAccess,
-                usageOf = state::partitionUsageSnapshot,
-                phaseOf = state::partitionUsagePhase,
-                sectorSize = state.diskSectorSize,
-                enabled = canAct && !state.isRunning,
-                onSelect = { onIntent(UiIntent.SelectFilesPickPartition(it)) },
-            )
-        }
-        AnimatedContent(
-            // Keyed on the facts the slot carries: a progress tick must not rebuild the
-            // target and rescan both lists in equality checks against the previous slot.
-            targetState = remember(
-                state.filesScreen.files,
-                entries,
-                state.selectedPartitionId,
-                state.filesScreen.currentPath,
-                state.device?.identity,
-                state.device?.attachGeneration,
-                state.filesScreen.filesListGeneration,
-                state.filesScreen.filesListingState,
-                state.filesScreen.filesFailure,
-            ) { directoryContentKey(state, entries) },
-            transitionSpec = {
-                directoryContentTransform(reducedMotion = reducedMotion)
-            },
-            label = "pick-folder",
-            // One slot per directory/partition/stick pin: refresh keeps scroll.
-            contentKey = {
-                listOf(it.partitionId, it.path, it.identity, it.attachGeneration)
-            },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) { target ->
-        val listState = rememberLazyListState()
-        val scrollKey = listOf(
-            target.partitionId,
-            target.path,
-            target.identity,
-            target.attachGeneration,
-        ).joinToString("|")
-        var lastScrollKey by rememberSaveable { mutableStateOf<String?>(null) }
-        LaunchedEffect(scrollKey) {
-            if (lastScrollKey != scrollKey) {
-                lastScrollKey = scrollKey
-                listState.scrollToItem(0)
-            }
-        }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            // Rhythm only; system/nav-bar inset stays in AppShell (pickOpen must mirror journal).
-            contentPadding = PaddingValues(bottom = 16.dp),
-            userScrollEnabled = true
-        ) {
-            if (copying != null) {
-                item(key = "pick-copy", contentType = "operation") {
-                    SectionCard(
-                        title = stringResource(R.string.import_title),
-                        titleColor = MaterialTheme.colorScheme.onSurface,
-                    ) {
-                        OperationInfo(
-                            operation = copying,
-                            showDetails = true,
-                            onCancel = { onIntent(UiIntent.CancelOperation(it)) },
-                        )
-                    }
-                }
-            }
-
-            if (state.isoImportSafInFlight != null) {
-                item(key = "pick-inspecting", contentType = "status") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.import_inspecting),
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = { onIntent(UiIntent.CancelWindowsIsoImport) },
-                            enabled = true
-                        ) {
-                            Text(stringResource(R.string.action_cancel))
-                        }
-                    }
-                }
-            }
-            state.isoImportError?.let { problem ->
-                item(key = "pick-import-error", contentType = "status") {
-                    Text(
-                        text = stringResource(unreadableText(problem)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-
-            // Snapshot render: leaving content keeps its own listing state and rows, so the
-            // exit fade never swaps in the newly loaded directory. Header above stays on
-            // live state so the path toolbar always names the current directory.
-            val pickRows = target.visibleFiles
-            val pickListingState = target.listingState
-            val pickError = target.error.ifEmpty { null }
-            when {
-                pickListingState == FilesListingState.Failed.name -> item(key = "pick-error", contentType = "status") {
-                    FilesListingFailure(
-                        message = pickError?.let(::normalizeProviderText)
-                            ?: stringResource(R.string.import_folder_read_failed),
-                        canRetry = canAct && !state.deviceBusy,
-                        onRetry = { onIntent(UiIntent.RefreshFiles) },
-                    )
-                }
-                pickListingState == FilesListingState.Loading.name -> item(key = "pick-loading", contentType = "status") {
-                    FilesListingSpinner()
-                }
-                pickListingState == FilesListingState.Stale.name -> item(key = "pick-not-loaded", contentType = "status") {
-                    EmptyHint(
-                        stringResource(R.string.import_folder_not_loaded),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-                pickRows.isEmpty() -> item(key = "pick-empty", contentType = "empty") {
-                    val emptyText =
-                        if (mode.target == FilesPickTarget.Folder &&
-                            target.files.any { !it.isDirectory }
-                        ) {
-                            R.string.files_empty_subfolders
-                        } else {
-                            R.string.files_empty_folder
-                        }
-                    EmptyHint(
-                        stringResource(emptyText),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-                    else -> items(
-                        pickRows,
-                        key = { "pick-file:${it.name}" },
-                        contentType = { "pick-row" },
-                    ) { entry ->
-                    // Snapshot row: leaving content never sees live-list swaps mid-transition.
-                    val picked = selectedPickState?.value?.takeIf { it.name == entry.name }
-                        ?.takeIf { live -> live in pickRows }
-                    Column(modifier = Modifier.animateItem()) {
-                        FilesPickRow(
-                            entry = entry,
-                            isSelected = picked != null && selectedPickEntry != null,
-                            actionsEnabled = canAct && !state.deviceBusy,
-                            allowLongPress = mode.target != FilesPickTarget.Folder,
-                            onToggleSelect = {
-                                val live = entries.firstOrNull { it.name == entry.name } ?: return@FilesPickRow
-                                selectedPickState?.value =
-                                    if (selectedPickState?.value == live) null else live
-                            },
-                            onNavigate = {
-                                selectedPickState?.value = null
-                                onIntent(
-                                    UiIntent.OpenDirectory(
-                                        fatChildPath(target.path, entry.name),
-                                    ),
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        }
-        Surface(
-            tonalElevation = 3.dp,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = hint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (selectsFile) {
-                        val selected = selectedPickEntry
-                        Text(
-                            text = selected?.let {
-                                folderPathLabel(state.filesScreen.currentPath) + it.name
-                            } ?: stringResource(R.string.wave4_file_not_selected),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (showDeviceImage) {
-                    IconButton(
-                        onClick = { onRequestDeviceImage(state.filesScreen.currentPath, mode.sessionId) },
-                        enabled = deviceImageEnabled,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .semantics { contentDescription = deviceImageDescription },
-                    ) {
-                        GlyphIcon(Glyph.File, size = 22.dp)
-                    }
-                }
-                if (selectsFile) {
-                    Button(
-                        onClick = {
-                            val selected = selectedPickEntry ?: return@Button
-                            // The reducer revalidates the name against live files.
-                            onIntent(UiIntent.ConfirmFilesPickFile(selected.name))
-                        },
-                        enabled = confirmEnabled && selectedPickEntry != null,
-                    ) {
-                        Text(fileConfirmLabel)
-                    }
-                } else {
-                    Button(
-                        onClick = { onIntent(UiIntent.ConfirmFilesPickFolder) },
-                        enabled = confirmEnabled,
-                    ) {
-                        Text(stringResource(R.string.import_folder_use))
-                    }
-                }
-            }
-        }
-    }
-
-    state.pendingIsoImport?.let { proposal ->
-        ImportOverwriteDialog(
-            proposal = proposal,
-            actionsEnabled = state.actionsEnabled,
-            onReplace = { onIntent(UiIntent.ConfirmWindowsIsoImport(true)) },
-            onCancel = { onIntent(UiIntent.CancelWindowsIsoImport) },
-        )
-    }
-}
-
 /** One block around the whole mounted volume: path/actions sub-block plus the lazy list. */
 @Composable
 private fun FolderCard(
@@ -1115,6 +858,8 @@ private fun FolderCard(
     canAct: Boolean,
     canWrite: Boolean,
     journalOpen: Boolean = false,
+    /** Non-null while a pinned pick owns the surface: one choice, no batch or file actions. */
+    pickMode: FilesPickMode? = null,
     onNavigate: (FileEntry) -> Unit,
     onRefresh: () -> Unit,
     onOpenPath: (String) -> Unit,
@@ -1170,11 +915,15 @@ private fun FolderCard(
         if (fileFilter.isNotEmpty()) fileFilter = "" else searchOpen = false
     }
     val filterQuery = fileFilter.trim()
-    val visibleRows = remember(rows, filterQuery) {
+    // A folder pick offers only directories; a file pick keeps files and folders so the
+    // user can still navigate deeper before choosing.
+    val modeRows =
+        if (pickMode?.target == FilesPickTarget.Folder) rows.filter { it.isDirectory } else rows
+    val visibleRows = remember(modeRows, filterQuery) {
         if (filterQuery.isEmpty()) {
-            rows
+            modeRows
         } else {
-            rows.filter { it.name.contains(filterQuery, ignoreCase = true) }
+            modeRows.filter { it.name.contains(filterQuery, ignoreCase = true) }
         }
     }
     val rowsState = state.filesScreen.filesListingState.name
@@ -1198,11 +947,12 @@ private fun FolderCard(
     val selectedRowColors = normalRowColors.copy(
         containerColor = MaterialTheme.colorScheme.secondaryContainer,
     )
-    val selectedEntries = remember(state.filesScreen.files, state.filesScreen.selectedFileNames) {
+    val selection = state.filesScreen.selection
+    val selectedEntries = remember(state.filesScreen.files, selection) {
         state.selectedFileEntries()
     }
     Column(modifier = modifier.fillMaxSize()) {
-        if (selectedEntries.isNotEmpty()) {
+        if (pickMode == null && selectedEntries.isNotEmpty()) {
             FilesSelectionBar(
                 count = selectedEntries.size,
                 canDownload = canAct,
@@ -1228,7 +978,7 @@ private fun FolderCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 userScrollEnabled = true
             ) {
-                item(key = "folder-subblock", contentType = "folder-subblock") {
+                if (pickMode == null) item(key = "folder-subblock", contentType = "folder-subblock") {
                     FolderSubblock(
                         path = state.filesScreen.currentPath,
                         pathLabel = folderPathLabel(state.filesScreen.currentPath),
@@ -1252,6 +1002,53 @@ private fun FolderCard(
                         onSort = onSort,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                     )
+                }
+                if (pickMode != null) {
+                    val copying = state.operation?.takeIf { it.title is OperationTitle.ImportTarget }
+                    if (copying != null) {
+                        item(key = "pick-copy", contentType = "operation") {
+                            SectionCard(
+                                title = stringResource(R.string.import_title),
+                                titleColor = MaterialTheme.colorScheme.onSurface,
+                            ) {
+                                OperationInfo(
+                                    operation = copying,
+                                    showDetails = true,
+                                    onCancel = { onIntent(UiIntent.CancelOperation(it)) },
+                                )
+                            }
+                        }
+                    }
+                    if (state.isoImportSafInFlight != null) {
+                        item(key = "pick-inspecting", contentType = "status") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.import_inspecting),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = { onIntent(UiIntent.CancelWindowsIsoImport) },
+                                    enabled = true,
+                                ) {
+                                    Text(stringResource(R.string.action_cancel))
+                                }
+                            }
+                        }
+                    }
+                    state.isoImportError?.let { problem ->
+                        item(key = "pick-import-error", contentType = "status") {
+                            Text(
+                                text = stringResource(unreadableText(problem)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
                 }
                 if (state.deviceBusy) {
                     item(key = "busy", contentType = "status") {
@@ -1286,32 +1083,58 @@ private fun FolderCard(
                             modifier = Modifier.padding(16.dp),
                         )
                     }
-                    visibleRows.isEmpty() && rows.isNotEmpty() -> item(key = "filter-empty", contentType = "empty") {
+                    // Only a typed query can hide rows here; a folder pick with no
+                    // subfolders falls through to its own empty hint below.
+                    visibleRows.isEmpty() && rows.isNotEmpty() && filterQuery.isNotEmpty() ->
+                        item(key = "filter-empty", contentType = "empty") {
                         EmptyHint(
                             stringResource(R.string.files_filter_empty),
                             modifier = Modifier.padding(16.dp),
                         )
                     }
                     visibleRows.isEmpty() -> item(key = "empty", contentType = "empty") {
+                        val emptyText =
+                            if (pickMode?.target == FilesPickTarget.Folder &&
+                                rows.any { !it.isDirectory }
+                            ) {
+                                R.string.files_empty_subfolders
+                            } else {
+                                R.string.files_empty_folder
+                            }
                         EmptyHint(
-                            stringResource(R.string.files_empty_folder),
+                            stringResource(emptyText),
                             modifier = Modifier.padding(16.dp),
                         )
                     }
                     else -> {
-                        val selectedNames = state.filesScreen.selectedFileNames
                         items(
                             visibleRows,
                             key = { it.name },
                             contentType = { "file-row" },
                         ) { entry ->
+                            val rowSelected = selection.selects(
+                                state.filesScreen.currentPath,
+                                entry.name,
+                            )
                             FileRow(
                                 entry = entry,
                                 actionsEnabled = rowEnabled,
+                                showActions = pickMode == null,
+                                isSelected = rowSelected,
+                                checkboxVisible =
+                                    pickMode?.target == FilesPickTarget.File,
+                                allowLongPress =
+                                    pickMode?.target != FilesPickTarget.Folder,
                                 onNavigate = { onNavigate(entry) },
-                                onAction = { onAction(entry) },
-                                isSelected = entry.name in selectedNames,
-                                rowColors = if (entry.name in selectedNames) {
+                                // In a pick, a file tap is the choice itself; folders still
+                                // navigate, so no other row action exists.
+                                onAction =
+                                    if (pickMode != null) {
+                                        { onToggleFileSelection(entry.name) }
+                                    } else {
+                                        { onAction(entry) }
+                                    },
+                                rowColors = if (rowSelected) {
                                     selectedRowColors
                                 } else {
                                     normalRowColors
@@ -1939,21 +1762,26 @@ private fun FileRow(
     onAction: () -> Unit = {},
     showActions: Boolean = true,
     isSelected: Boolean = false,
+    /** Pick-file draws the visible tick; the whole row still owns the toggle. */
+    checkboxVisible: Boolean = false,
+    /** Folder picks never mark a row, so the long-press affordance is disabled. */
+    allowLongPress: Boolean = true,
     rowColors: ListItemColors? = null,
     onToggleSelection: () -> Unit = {},
 ) {
     val numberLocale = LocalAppNumberLocale.current
     val moreActionsDescription = stringResource(R.string.files_more_actions)
     val clickLabel = when {
-        !entry.isDirectory -> stringResource(R.string.files_more_actions)
-        else -> stringResource(R.string.files_open_folder)
+        entry.isDirectory -> stringResource(R.string.files_open_folder)
+        showActions -> stringResource(R.string.files_more_actions)
+        isSelected -> stringResource(R.string.files_deselect)
+        else -> stringResource(R.string.files_select_file)
     }
-    val longClickLabel = if (entry.isDirectory) {
-        stringResource(R.string.files_more_actions)
-    } else if (isSelected) {
-        stringResource(R.string.files_deselect)
-    } else {
-        stringResource(R.string.files_select_file)
+    val longClickLabel = when {
+        entry.isDirectory && showActions -> stringResource(R.string.files_more_actions)
+        entry.isDirectory -> stringResource(R.string.files_select_file)
+        isSelected -> stringResource(R.string.files_deselect)
+        else -> stringResource(R.string.files_select_file)
     }
     val contentColor = when {
         !actionsEnabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -2008,14 +1836,25 @@ private fun FileRow(
             null
         },
         leadingContent = {
-            Icon(
-                painter = painterResource(
-                    if (entry.isDirectory) R.drawable.ic_file_folder else R.drawable.ic_file,
-                ),
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(24.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (checkboxVisible && !entry.isDirectory) {
+                    // The row is the click target; the box is visual and adds no second
+                    // focus stop or unlabeled TalkBack toggle.
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = null,
+                        enabled = actionsEnabled,
+                    )
+                }
+                Icon(
+                    painter = painterResource(
+                        if (entry.isDirectory) R.drawable.ic_file_folder else R.drawable.ic_file,
+                    ),
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         },
         trailingContent = if (showActions) {
             {
@@ -2040,130 +1879,22 @@ private fun FileRow(
             .combinedClickable(
                 enabled = actionsEnabled,
                 onClickLabel = clickLabel,
-                onLongClickLabel = longClickLabel,
+                onLongClickLabel = longClickLabel.takeIf { allowLongPress },
                 role = Role.Button,
                 onClick = {
                     if (entry.isDirectory) onNavigate() else onAction()
                 },
-                onLongClick = if (entry.isDirectory) onAction else onToggleSelection,
+                // Browser folders keep their action sheet; a folder pick has no row
+                // value, so only file rows toggle there.
+                onLongClick =
+                    when {
+                        !allowLongPress -> null
+                        entry.isDirectory && showActions -> onAction
+                        !entry.isDirectory -> onToggleSelection
+                        else -> null
+                    },
             )
             .heightIn(min = 48.dp),
-    )
-}
-
-/**
- * Picker row only: full name (extension included) wraps in the headline without truncation,
- * size stays in the supporting line with tabular monospace figures. Folders show the type
- * label instead of a size. Selection visuals, click/long-press behavior and [fatChildPath]
- * navigation match [FileRow]; the normal browser keeps [FileRow] untouched.
- */
-@Composable
-private fun FilesPickRow(
-    entry: FileEntry,
-    isSelected: Boolean,
-    actionsEnabled: Boolean,
-    onToggleSelect: () -> Unit,
-    onNavigate: () -> Unit,
-    modifier: Modifier = Modifier,
-    allowLongPress: Boolean = true,
-) {
-    val numberLocale = LocalAppNumberLocale.current
-    val clickLabel = if (entry.isDirectory) {
-        stringResource(R.string.files_open_folder)
-    } else {
-        stringResource(R.string.files_select_file)
-    }
-    val longClickLabel = stringResource(R.string.files_select_file)
-    val contentColor = when {
-        !actionsEnabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        isSelected -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    val supportingColor = when {
-        !actionsEnabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-        isSelected -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val sizeLabel = rememberFileSize(entry.sizeBytes, numberLocale)
-    val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        Color.Transparent
-    }
-    val baseColors = ListItemDefaults.colors()
-    val rowColors = remember(baseColors, containerColor, contentColor, supportingColor) {
-        baseColors.copy(
-            containerColor = containerColor,
-            headlineColor = contentColor,
-            supportingTextColor = supportingColor,
-        )
-    }
-    ListItem(
-        headlineContent = {
-            Text(
-                text = entry.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                color = contentColor,
-                softWrap = true,
-            )
-        },
-        supportingContent = {
-            if (entry.isDirectory) {
-                Text(
-                    text = stringResource(R.string.type_folder),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = supportingColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                Text(
-                    text = sizeLabel,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = supportingColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        },
-        leadingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!entry.isDirectory) {
-                    // The whole row is the click target; a live Checkbox here would add a
-                    // second focus stop and an unlabeled toggle for TalkBack.
-                    Checkbox(
-                        checked = isSelected,
-                        onCheckedChange = null,
-                        enabled = actionsEnabled,
-                    )
-                }
-                Icon(
-                    painter = painterResource(
-                        if (entry.isDirectory) R.drawable.ic_file_folder else R.drawable.ic_file,
-                    ),
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-        },
-        colors = rowColors,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .semantics { selected = isSelected }
-            .combinedClickable(
-                enabled = actionsEnabled,
-                onClickLabel = clickLabel,
-                onLongClickLabel = longClickLabel.takeIf { allowLongPress },
-                role = Role.Button,
-                onClick = { if (entry.isDirectory) onNavigate() else onToggleSelect() },
-                onLongClick = onToggleSelect.takeIf { allowLongPress },
-            ),
     )
 }
 
@@ -2233,19 +1964,19 @@ internal fun partitionDisplayName(partition: PartitionTab): String =
 internal fun FileEntry.toBatchItem(): FilesBatchItem =
     FilesBatchItem(name = name, isDirectory = isDirectory, sizeBytes = sizeBytes)
 
-/** Snapshot selected listing entries against the live attachment/partition geometry. */
-internal fun filesBatchSelectionOrNull(
+/** Pin selected listing entries to the live attachment/partition geometry. */
+internal fun filesSelectionOrNull(
     state: AppUiState,
     entries: List<FileEntry>,
-): FilesBatchSelection? {
+): FilesSelection? {
+    if (entries.isEmpty()) return null
     val device = state.device ?: return null
     val partition = state.selectedPartitionId?.let { id ->
         state.filesVolumes.firstOrNull { it.id == id }
     } ?: return null
-    if (entries.isEmpty()) return null
-    return FilesBatchSelection(
+    return FilesSelection(
         directory = state.filesScreen.currentPath,
-        items = entries.map { it.toBatchItem() },
+        names = entries.map { it.name }.toSet(),
         identity = device.identity,
         attachGeneration = device.attachGeneration,
         partitionId = partition.id,

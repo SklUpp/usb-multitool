@@ -6,6 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import usb.fs.FilesystemId
+import usb.service.OperationToken
+import usb.service.OperationTokenGenerator
 import usb.ventoy.VentoyReleaseProvenance
 
 /** Version facts, download/check fences and attachment-scoped stale results. */
@@ -254,6 +256,22 @@ class VentoyReleaseUiTest {
         assertEquals("1.1.18", source?.release)
     }
 
+    private fun begunDownload(
+        state: AppUiState,
+        release: String?,
+        token: OperationToken,
+    ): AppUiState =
+        UiReducer.reduce(
+            state,
+            UiIntent.OperationBegan(
+                OperationProgress(
+                    state = OperationState.Queued,
+                    title = OperationTitle.DownloadVentoyRelease(release),
+                    token = token,
+                ),
+            ),
+        ).state
+
     @Test
     fun downloadFailureKeepsThePreviousVerifiedRelease() {
         val initial = ready().copy(
@@ -261,47 +279,54 @@ class VentoyReleaseUiTest {
             upstreamVentoyRelease = "1.1.21",
         )
         val requested = UiReducer.reduce(initial, UiIntent.RequestDownloadVentoyRelease)
-        assertTrue(requested.state.ventoyDownloadInFlight)
-        assertTrue(requested.effects.single() is UiEffect.DownloadVentoyRelease)
         val effect = requested.effects.single() as UiEffect.DownloadVentoyRelease
         assertEquals("1.1.21", effect.upstreamVersion)
-        val token = effect.requestToken
 
-        val stale = UiReducer.reduce(
-            requested.state,
-            UiIntent.VentoyReleaseDownloadFailed(token - 1L, "old failure"),
-        ).state
-        assertTrue(stale.ventoyDownloadInFlight)
-        assertNull(stale.ventoyDownloadError)
-
+        val token = OperationTokenGenerator.next()
+        val running = begunDownload(requested.state, "1.1.21", token)
         val failed = UiReducer.reduce(
-            requested.state,
-            UiIntent.VentoyReleaseDownloadFailed(token, "SHA-256 mismatch"),
+            running,
+            UiIntent.OperationUpdated(
+                OperationProgress(
+                    state = OperationState.Failed,
+                    title = OperationTitle.DownloadVentoyRelease("1.1.21"),
+                    token = token,
+                    resultMessage = "SHA-256 mismatch",
+                ),
+            ),
         ).state
-        assertFalse(failed.ventoyDownloadInFlight)
-        assertEquals("SHA-256 mismatch", failed.ventoyDownloadError)
+        assertEquals(OperationState.Failed, failed.operation?.state)
         assertEquals("1.1.18", failed.downloadedVentoyRelease?.release)
 
-        val retried = UiReducer.reduce(failed, UiIntent.RequestDownloadVentoyRelease)
-        val retryToken = (retried.effects.single() as UiEffect.DownloadVentoyRelease).requestToken
+        // A late outcome from an older operation token cannot touch the store.
+        val stale = UiReducer.reduce(
+            failed,
+            UiIntent.VentoyReleaseDownloaded(
+                OperationToken(token.value - 1L),
+                provenance("1.1.21"),
+            ),
+        ).state
+        assertEquals("1.1.18", stale.downloadedVentoyRelease?.release)
+
+        val retryToken = OperationTokenGenerator.next()
+        val retried = begunDownload(failed, "1.1.21", retryToken)
         val landed = UiReducer.reduce(
-            retried.state,
+            retried,
             UiIntent.VentoyReleaseDownloaded(retryToken, provenance("1.1.21")),
         ).state
         assertEquals("1.1.21", landed.downloadedVentoyRelease?.release)
-        assertNull(landed.ventoyDownloadError)
-        assertFalse(landed.ventoyDownloadInFlight)
     }
 
     @Test
     fun publishedButUnconfirmedKeepsNewProvenanceAndTheWarning() {
         val requested = UiReducer.reduce(ready(), UiIntent.RequestDownloadVentoyRelease)
-        val token = (requested.effects.single() as UiEffect.DownloadVentoyRelease).requestToken
+        val token = OperationTokenGenerator.next()
+        val running = begunDownload(requested.state, "1.1.21", token)
 
         val stale = UiReducer.reduce(
-            requested.state,
+            running,
             UiIntent.VentoyReleaseStoreChanged(
-                token - 1L,
+                OperationToken(token.value - 1L),
                 provenance("1.1.21"),
                 "old warning",
             ),
@@ -309,27 +334,24 @@ class VentoyReleaseUiTest {
         assertNull(stale.downloadedVentoyRelease)
 
         val landed = UiReducer.reduce(
-            requested.state,
+            running,
             UiIntent.VentoyReleaseStoreChanged(
                 token,
                 provenance("1.1.21"),
                 "published but durability is unconfirmed",
             ),
         ).state
-        assertFalse(landed.ventoyDownloadInFlight)
         assertEquals("1.1.21", landed.downloadedVentoyRelease?.release)
-        assertEquals(
-            "published but durability is unconfirmed",
-            landed.ventoyDownloadError,
-        )
+        assertEquals(1L, landed.ventoyStoreRevision)
     }
 
     @Test
     fun lateStartupLoadCannotOverwriteACompletedDownload() {
         val requested = UiReducer.reduce(ready(), UiIntent.RequestDownloadVentoyRelease)
-        val token = (requested.effects.single() as UiEffect.DownloadVentoyRelease).requestToken
+        val token = OperationTokenGenerator.next()
+        val running = begunDownload(requested.state, "1.1.21", token)
         val downloaded = UiReducer.reduce(
-            requested.state,
+            running,
             UiIntent.VentoyReleaseDownloaded(token, provenance("1.1.21")),
         ).state
         assertEquals(1L, downloaded.ventoyStoreRevision)
@@ -344,10 +366,18 @@ class VentoyReleaseUiTest {
     @Test
     fun startupLoadStillAppliesAfterAFailedDownload() {
         val requested = UiReducer.reduce(ready(), UiIntent.RequestDownloadVentoyRelease)
-        val token = (requested.effects.single() as UiEffect.DownloadVentoyRelease).requestToken
+        val token = OperationTokenGenerator.next()
+        val running = begunDownload(requested.state, "1.1.21", token)
         val failed = UiReducer.reduce(
-            requested.state,
-            UiIntent.VentoyReleaseDownloadFailed(token, "network"),
+            running,
+            UiIntent.OperationUpdated(
+                OperationProgress(
+                    state = OperationState.Failed,
+                    title = OperationTitle.DownloadVentoyRelease("1.1.21"),
+                    token = token,
+                    resultMessage = "network",
+                ),
+            ),
         ).state
         assertEquals(0L, failed.ventoyStoreRevision)
 
@@ -359,11 +389,23 @@ class VentoyReleaseUiTest {
     }
 
     @Test
-    fun unknownStoreClearsProvenanceAndKeepsWarning() {
+    fun unknownStoreClearsProvenanceAndKeepsTheWarning() {
         val requested = UiReducer.reduce(ready(), UiIntent.RequestDownloadVentoyRelease)
-        val token = (requested.effects.single() as UiEffect.DownloadVentoyRelease).requestToken
+        val token = OperationTokenGenerator.next()
+        val running = begunDownload(requested.state, "1.1.21", token)
+        val warned = UiReducer.reduce(
+            running,
+            UiIntent.OperationUpdated(
+                OperationProgress(
+                    state = OperationState.Failed,
+                    title = OperationTitle.DownloadVentoyRelease("1.1.21"),
+                    token = token,
+                    resultMessage = "store unknown",
+                ),
+            ),
+        ).state
         val landed = UiReducer.reduce(
-            requested.state,
+            warned,
             UiIntent.VentoyReleaseStoreUnknown(token, "store unknown"),
         ).state
         assertEquals(
@@ -371,22 +413,23 @@ class VentoyReleaseUiTest {
             landed.ventoyStoreState,
         )
         assertNull(landed.downloadedVentoyRelease)
-        assertFalse(landed.ventoyDownloadInFlight)
-        assertEquals("store unknown", landed.ventoyDownloadError)
+        assertEquals("store unknown", landed.operation?.resultMessage)
     }
 
     @Test
-    fun staleDownloadSuccessCannotReplaceANewerAttempt() {
+    fun activeDownloadRefusesASecondRequest() {
         val requested = UiReducer.reduce(ready(), UiIntent.RequestDownloadVentoyRelease)
-        val first = (requested.effects.single() as UiEffect.DownloadVentoyRelease).requestToken
-        val again = UiReducer.reduce(requested.state, UiIntent.RequestDownloadVentoyRelease)
-        // Guarded while in flight: no second request and no token change.
-        assertEquals(first, again.state.ventoyDownloadRequest)
+        assertTrue(requested.effects.single() is UiEffect.DownloadVentoyRelease)
+        val token = OperationTokenGenerator.next()
+        val running = begunDownload(requested.state, "1.1.21", token)
+
+        val again = UiReducer.reduce(running, UiIntent.RequestDownloadVentoyRelease)
         assertTrue(again.effects.isEmpty())
+        assertEquals(token, again.state.operation?.token)
 
         val landed = UiReducer.reduce(
-            again.state,
-            UiIntent.VentoyReleaseDownloaded(first, provenance("1.1.20")),
+            running,
+            UiIntent.VentoyReleaseDownloaded(token, provenance("1.1.20")),
         ).state
         assertEquals("1.1.20", landed.downloadedVentoyRelease?.release)
     }
