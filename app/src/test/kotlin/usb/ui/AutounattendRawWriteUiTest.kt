@@ -163,6 +163,4 @@ class AutounattendRawWriteUiTest {
         assertTrue(confirmed.effects.single() is UiEffect.GenerateAutounattend)
         assertTrue(confirmed.effects.none { it is UiEffect.WriteAutounattendRaw })
     }
-    }
-
 }

@@ -27,11 +27,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -99,6 +103,105 @@ internal fun MutableList<AppRoute>.popRoute() {
 internal fun MutableList<AppRoute>.popToRootRoute() {
     while (size > 1) removeAt(lastIndex)
 }
+
+/**
+ * One saveable owner of the shell's return memory: the Navigation 3 back stack, the last
+ * real work tab, and the tab/token pair that started a running operation. Saving them
+ * together keeps system Back, the Diagnostics return and operation-status restore from
+ * disagreeing across configuration change and process death.
+ */
+@Stable
+internal class ShellNavigationMemory(
+    routes: List<AppRoute> = listOf(AppRoute.MainTabs),
+    initialLastWorkTab: ShellTab = ShellTab.Files,
+    initialOperationOriginTab: ShellTab? = null,
+    initialOperationOriginToken: String? = null,
+) {
+    /** Navigation 3 stack. Always non-empty; [AppRoute.MainTabs] stays at the root. */
+    val routes: SnapshotStateList<AppRoute> = routes.toMutableStateList()
+
+    /** Last work tab the user actually browsed; Diagnostics is a read-only detour. */
+    var lastWorkTab by mutableStateOf(initialLastWorkTab)
+        private set
+
+    var operationOriginTab by mutableStateOf(initialOperationOriginTab)
+        private set
+
+    var operationOriginToken by mutableStateOf(initialOperationOriginToken)
+        private set
+
+    val currentRoute: AppRoute
+        get() = routes.lastOrNull() ?: AppRoute.MainTabs
+
+    /**
+     * Return target while a read-only screen is open: the running operation's origin wins,
+     * otherwise the last browsed work tab.
+     */
+    val readOnlyReturn: ShellTab
+        get() = operationOriginTab ?: lastWorkTab
+
+    fun push(route: AppRoute) {
+        routes.openRoute(route)
+    }
+
+    fun pop() {
+        routes.popRoute()
+    }
+
+    fun popToRoot() {
+        routes.popToRootRoute()
+    }
+
+    /** Files, Ventoy and Partitions are return points; Diagnostics and Settings are not. */
+    fun rememberVisibleTab(tab: ShellTab) {
+        if (tab == ShellTab.Files || tab == ShellTab.Ventoy || tab == ShellTab.Partitions) {
+            lastWorkTab = tab
+        }
+    }
+
+    /**
+     * One origin rule: clearing happens only once the device is unlocked, a new operation
+     * token adopts the visible tab, and an already-restored origin survives a recreated
+     * composition until a different token arrives.
+     */
+    fun trackOperation(locked: Boolean, token: String?, visibleTab: ShellTab) {
+        if (!locked) {
+            operationOriginTab = null
+            operationOriginToken = null
+            return
+        }
+        if (token == null || token == operationOriginToken) return
+        if (operationOriginToken != null || operationOriginTab == null) {
+            operationOriginTab = visibleTab
+        }
+        operationOriginToken = token
+    }
+}
+
+/** Saver for [ShellNavigationMemory]; empty strings mean "absent". */
+internal val ShellNavigationMemorySaver = listSaver<ShellNavigationMemory, String>(
+    save = { memory ->
+        listOf(
+            memory.lastWorkTab.name,
+            memory.operationOriginTab?.name.orEmpty(),
+            memory.operationOriginToken.orEmpty(),
+        ) + memory.routes.map { it.persistenceId() }
+    },
+    restore = { values ->
+        ShellNavigationMemory(
+            routes = values.drop(3)
+                .mapNotNull { appRouteFromPersistenceId(it) }
+                .ifEmpty { listOf(AppRoute.MainTabs) },
+            initialLastWorkTab = values.getOrNull(0)
+                ?.let(::workTabFromName) ?: ShellTab.Files,
+            initialOperationOriginTab = values.getOrNull(1)?.let(::workTabFromName),
+            initialOperationOriginToken = values.getOrNull(2)?.takeIf { it.isNotEmpty() },
+        )
+    },
+)
+
+private fun workTabFromName(name: String?): ShellTab? =
+    ShellTab.entries.firstOrNull { it.name == name && it.isWorkTab }
 
 /** Shared secondary-route top bar: title, back, no status-bar inset (shell already pads). */
 @OptIn(ExperimentalMaterial3Api::class)

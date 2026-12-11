@@ -13,6 +13,8 @@ import usb.ui.DeviceIdentity
 import usb.ui.DevicePresence
 import usb.ui.DestructiveAction
 import usb.ui.PartitionTab
+import usb.ui.confirmation
+import usb.ui.efiBinding
 import usb.ui.UiIntent
 import usb.ui.UiReducer
 import usb.ui.createFolderIntent

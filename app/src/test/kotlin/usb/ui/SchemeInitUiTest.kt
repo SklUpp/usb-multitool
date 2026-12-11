@@ -38,7 +38,7 @@ class SchemeInitUiTest {
         assertEquals(PartitionScheme.Gpt, confirmation.targetScheme)
         assertEquals(emptyList<PartitionRef>(), confirmation.initialPartitions)
 
-        val confirmed = UiReducer.reduce(result.state, UiIntent.ConfirmDecision(mismatched.decisionGeneration))
+        val confirmed = UiReducer.reduce(result.state, UiIntent.ConfirmDecision(result.state.decisionGeneration))
         assertNull(confirmed.state.confirmation())
         assertEquals(DestructiveAction.INITIALIZE_PARTITION_TABLE, (confirmed.effects.single() as UiEffect.SubmitDestructive).action)
         assertEquals(PartitionScheme.Gpt, (confirmed.effects.single() as UiEffect.SubmitDestructive).confirmation.targetScheme)
@@ -96,7 +96,7 @@ class SchemeInitUiTest {
         assertEquals(DestructiveAction.INITIALIZE_PARTITION_TABLE, confirmation.action)
         assertEquals(false, confirmation.initialTableRecognized)
 
-        val confirmed = UiReducer.reduce(result.state, UiIntent.ConfirmDecision(mismatched.decisionGeneration))
+        val confirmed = UiReducer.reduce(result.state, UiIntent.ConfirmDecision(result.state.decisionGeneration))
         assertNull(confirmed.state.confirmation())
         assertEquals(
             DestructiveAction.INITIALIZE_PARTITION_TABLE,
@@ -143,7 +143,7 @@ class SchemeInitUiTest {
             partitionScheme = TableScheme.GPT,
             pendingDecision = PendingDecision.Destructive(pending),
         )
-        val confirmed = UiReducer.reduce(mismatched, UiIntent.ConfirmDecision(mismatched.decisionGeneration))
+        val confirmed = UiReducer.reduce(mismatched, UiIntent.ConfirmDecision(result.state.decisionGeneration))
         assertNull(confirmed.state.confirmation())
         assertEquals(0, confirmed.effects.size)
     }

@@ -76,14 +76,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -235,21 +232,14 @@ fun AppShell(
         LocalAppNumberLocale provides state.numberLocale,
     ) {
     UsbMultitoolTheme(themeMode = state.themeMode) {
-        // Navigation 3 back stack: MainTabs is the root; Settings, Logs, SMART, Ventoy
-        // plugins and the MOK guide are real entries with predictive back.
-        // The stack survives process death; an unknown id restores to the work shell.
-        val navBackStack = rememberSaveable(
-            saver = listSaver<SnapshotStateList<AppRoute>, String>(
-                save = { stack -> stack.map { it.persistenceId() } },
-                restore = { ids ->
-                    val routes = ids.mapNotNull { appRouteFromPersistenceId(it) }
-                    mutableStateListOf<AppRoute>(
-                        *(if (routes.isEmpty()) listOf(AppRoute.MainTabs) else routes).toTypedArray(),
-                    )
-                },
-            ),
-        ) { mutableStateListOf<AppRoute>(AppRoute.MainTabs) }
-        val currentRoute = navBackStack.lastOrNull() ?: AppRoute.MainTabs
+        // Navigation 3 back stack and return memory: one saveable owner holds the route
+        // stack, the last real work tab and the tab/token that started a running operation.
+        // MainTabs is the root; Settings, Logs, SMART, Ventoy plugins and the MOK guide are
+        // real entries with predictive back. An unknown id restores the work shell.
+        val navigation = rememberSaveable(saver = ShellNavigationMemorySaver) {
+            ShellNavigationMemory()
+        }
+        val currentRoute = navigation.currentRoute
         val journalOpen = currentRoute == AppRoute.Logs
         val settingsOpen = currentRoute == AppRoute.Settings
         // Single source of truth: the Navigation 3 stack owns the Settings route while
@@ -260,11 +250,6 @@ fun AppShell(
         val shellRouteActive = currentRoute == AppRoute.MainTabs
         val pickOpen = state.filesPickMode != null
         // Shell status lives in OperationStatusHost only; LogScreen keeps its own host.
-        // Last mutable work tab. Diagnostics has no Back entry of its own, so it uses
-        // this to return to the operation that sent the user there.
-        var lastWorkTab by rememberSaveable { mutableStateOf(ShellTab.Files.name) }
-        var operationOriginTab by rememberSaveable { mutableStateOf<String?>(null) }
-        var operationOriginToken by rememberSaveable { mutableStateOf<String?>(null) }
         var statusDialogOpen by rememberSaveable { mutableStateOf(false) }
         var runningExitDialog by rememberSaveable { mutableStateOf(false) }
         val operationLocked = state.deviceBusy
@@ -272,36 +257,34 @@ fun AppShell(
         var restoreLogFocus by remember { mutableStateOf(false) }
         // The only writer of the Settings route: header gear, detached scaffolds, and
         // any suite selection of Settings all come through this one push.
-        val openSettings = remember(navBackStack) {
-            { navBackStack.openRoute(AppRoute.Settings) }
+        val openSettings = remember(navigation) {
+            { navigation.push(AppRoute.Settings) }
         }
-        val onSelectTab = remember(onIntent, navBackStack, openSettings) {
+        val onSelectTab = remember(onIntent, navigation, openSettings) {
             { tab: ShellTab ->
                 if (tab == ShellTab.Settings) {
                     openSettings()
                 } else {
                     // Selecting a work tab always returns to the shell root first; the
                     // reducer is the only writer of AppUiState.tab.
-                    navBackStack.popToRootRoute()
+                    navigation.popToRoot()
                     onIntent(UiIntent.SelectTab(tab))
                 }
             }
         }
-        val openLog = remember(navBackStack) {
+        val openLog = remember(navigation) {
             {
                 restoreLogFocus = true
-                navBackStack.openRoute(AppRoute.Logs)
+                navigation.push(AppRoute.Logs)
             }
         }
         // The work tab stayed selected underneath the route, so Back only pops it.
-        val backFromSettings = remember(navBackStack) {
-            { navBackStack.popRoute() }
+        val popRoute = remember(navigation) {
+            { navigation.pop() }
         }
         val requestEject = remember(onIntent) { { onIntent(UiIntent.RequestEject) } }
         val requestEjectRescan = remember(onIntent) { { onIntent(UiIntent.RequestEjectRescan) } }
-        val readOnlyReturn = remember(operationOriginTab, lastWorkTab) {
-            ShellTabPersistence.decode(operationOriginTab ?: lastWorkTab)
-        }
+        val readOnlyReturn = navigation.readOnlyReturn
         val shellTabsModel = remember(activeTab, operationLocked, readOnlyReturn) {
             ShellTabsModel(
                 PrimaryShellTabs.map { tab ->
@@ -318,26 +301,10 @@ fun AppShell(
             )
         }
         LaunchedEffect(state.tab) {
-            if (state.tab == ShellTab.Files || state.tab == ShellTab.Ventoy ||
-                state.tab == ShellTab.Partitions
-            ) {
-                lastWorkTab = state.tab.name
-            }
+            navigation.rememberVisibleTab(state.tab)
         }
         LaunchedEffect(operationLocked, operationToken) {
-            if (!operationLocked || operationToken == null) {
-                if (!operationLocked) {
-                    operationOriginTab = null
-                    operationOriginToken = null
-                }
-            } else if (operationToken != operationOriginToken) {
-                // Keep a restored origin across configuration recreation; only a new
-                // operation token adopts the currently visible tab.
-                if (operationOriginToken != null || operationOriginTab == null) {
-                    operationOriginTab = state.tab.name
-                }
-                operationOriginToken = operationToken
-            }
+            navigation.trackOperation(operationLocked, operationToken, state.tab)
         }
         // Strip is read-only: the former details dialog is gone.
         val compactHeight = LocalConfiguration.current.screenHeightDp < 480
@@ -356,12 +323,8 @@ fun AppShell(
         BackHandler(
             enabled = shellRouteActive && !pickOpen && activeTab == ShellTab.Diagnostics,
         ) {
-            if (!(operationLocked && operationOriginTab == ShellTab.Diagnostics.name)) {
-                onIntent(
-                    UiIntent.SelectTab(
-                        ShellTabPersistence.decode(lastWorkTab) ?: ShellTab.Files,
-                    ),
-                )
+            if (!(operationLocked && navigation.operationOriginTab == ShellTab.Diagnostics)) {
+                onIntent(UiIntent.SelectTab(navigation.lastWorkTab))
             }
         }
         // Back on a work tab while the device lane is locked would finish MainActivity and
@@ -373,7 +336,7 @@ fun AppShell(
                 activeTab == ShellTab.Files || activeTab == ShellTab.Partitions ||
                     activeTab == ShellTab.Ventoy ||
                     (activeTab == ShellTab.Diagnostics &&
-                        operationOriginTab == ShellTab.Diagnostics.name)
+                        navigation.operationOriginTab == ShellTab.Diagnostics)
                 ),
         ) {
             runningExitDialog = true
@@ -551,13 +514,13 @@ fun AppShell(
                             onOpenSettings = openSettings,
                             onRequestUsbPermission = onRequestUsbPermission,
                             onOpenSmartDetails = {
-                                navBackStack.openRoute(AppRoute.SmartDetails)
+                                navigation.push(AppRoute.SmartDetails)
                             },
                             onOpenVentoyPlugins = {
-                                navBackStack.openRoute(AppRoute.VentoyPlugins)
+                                navigation.push(AppRoute.VentoyPlugins)
                             },
                             onOpenVentoyMokGuide = {
-                                navBackStack.openRoute(AppRoute.VentoyMokGuide)
+                                navigation.push(AppRoute.VentoyMokGuide)
                             },
                             onExportDiagnostics = onExportDiagnostics,
                             versionName = installedVersion,
@@ -618,8 +581,8 @@ fun AppShell(
             // Route editors own text fields; the shell Scaffold consumes window insets,
             // so the keyboard would otherwise cover them.
             NavDisplay(
-                backStack = navBackStack,
-                onBack = { navBackStack.popRoute() },
+                backStack = navigation.routes,
+                onBack = popRoute,
                 modifier = Modifier.imePadding(),
                 entryProvider = entryProvider {
                     entry<AppRoute.MainTabs> { }
@@ -636,7 +599,7 @@ fun AppShell(
                                     state = state,
                                     versionName = installedVersion,
                                     onIntent = onIntent,
-                                    onBack = backFromSettings,
+                                    onBack = popRoute,
                                     themeMode = state.themeMode,
                                     onSelectThemeMode = { onIntent(UiIntent.SetThemeMode(it)) },
                                     modifier = Modifier.weight(1f),
@@ -658,7 +621,7 @@ fun AppShell(
                             LogScreen(
                                 lines = lines,
                                 focusRequester = logScreenFocus,
-                                onBack = { navBackStack.popRoute() },
+                                onBack = popRoute,
                                 onIntent = onIntent,
                                 onExportTrace = onExportTrace,
                             )
@@ -668,7 +631,7 @@ fun AppShell(
                         SmartDetailsRoute(
                             state = state,
                             onIntent = onIntent,
-                            onBack = { navBackStack.popRoute() },
+                            onBack = popRoute,
                             onExport = onExportDiagnostics,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
                         )
@@ -677,13 +640,13 @@ fun AppShell(
                         VentoyPluginsRoute(
                             state = state,
                             onIntent = onIntent,
-                            onBack = { navBackStack.popRoute() },
+                            onBack = popRoute,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
                         )
                     }
                     entry<AppRoute.VentoyMokGuide> {
                         VentoyMokGuideRoute(
-                            onBack = { navBackStack.popRoute() },
+                            onBack = popRoute,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
                         )
                     }

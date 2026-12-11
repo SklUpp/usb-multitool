@@ -125,7 +125,7 @@ class ShellTabLifecycleTest {
             val probing =
                 ready(tab).copy(
                     presence = DevicePresence.Busy,
-                    pendingDecision = PendingDecision.Destructive(null),
+                    pendingDecision = PendingDecision.WindowsUnlink(listOf("/ISO/win.iso")),
                 )
             val ready =
                 UiReducer.reduce(
@@ -151,7 +151,7 @@ class ShellTabLifecycleTest {
         val probing =
             ready(ShellTab.Files).copy(
                 presence = DevicePresence.Busy,
-                pendingDecision = PendingDecision.Destructive(null),
+                pendingDecision = PendingDecision.WindowsUnlink(listOf("/ISO/win.iso")),
                 filesScreen = ready(ShellTab.Files).filesScreen.copy(
                     files = emptyList(),
                     filesListingState = FilesListingState.Stale,
@@ -198,7 +198,7 @@ class ShellTabLifecycleTest {
     fun explicitSelectTabRemainsOnlyNavigationSourceAcrossLifecycle() {
         val selected =
             UiReducer.reduce(
-                ready(ShellTab.Files).copy(pendingDecision = PendingDecision.Destructive(null)),
+                ready(ShellTab.Files),
                 UiIntent.SelectTab(ShellTab.Partitions),
             ).state
         assertEquals(ShellTab.Partitions, selected.tab)

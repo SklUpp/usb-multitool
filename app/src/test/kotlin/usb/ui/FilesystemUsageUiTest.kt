@@ -748,9 +748,13 @@ class FilesystemUsageUiTest {
         // Meaningful event clears phases; only then may missing keys resume.
         val dismissed = UiReducer.reduce(
             parked.copy(
-                pendingDecision = PendingDecision.Destructive(requireNotNull)(
-                    UiReducer.reduce(ready(), UiIntent.RequestDestructive(DestructiveAction.WIPE))
-                        .state.confirmation(),
+                pendingDecision = PendingDecision.Destructive(
+                    requireNotNull(
+                        UiReducer.reduce(
+                            ready(),
+                            UiIntent.RequestDestructive(DestructiveAction.WIPE),
+                        ).state.confirmation(),
+                    ),
                 ),
             ),
             UiIntent.DismissDecision,

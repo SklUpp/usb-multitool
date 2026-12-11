@@ -13,6 +13,7 @@ import org.robolectric.annotation.Config
 import usb.ui.DevicePresence
 import usb.ui.ShellTab
 import usb.ui.ShellTabPersistence
+import usb.ui.confirmation
 import usb.ui.UiIntent
 
 /**
