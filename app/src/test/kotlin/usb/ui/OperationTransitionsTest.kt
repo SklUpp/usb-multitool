@@ -145,8 +145,18 @@ class OperationTransitionsTest {
 
         assertEquals(current.state.operation, diagnostic.state.operation)
         assertEquals(current.state.statusMessage, diagnostic.state.statusMessage)
-        assertEquals(listOf("Volume close/sync unconfirmed: old close failure"), diagnostic.state.logLines)
+        assertEquals(current.state, diagnostic.state)
         assertTrue(diagnostic.effects.isEmpty())
+        val line = "Volume close/sync unconfirmed: old close failure"
+        // Both journals live outside AppUiState and keep the same append-only rule.
+        assertEquals(
+            listOf(line),
+            JournalReducer.reduce(emptyList(), UiIntent.AppendLog(line)),
+        )
+        assertEquals(
+            listOf(line),
+            OperationLogReducer.reduce(emptyList(), current.state, UiIntent.AppendLog(line)),
+        )
     }
 
     @Test
@@ -166,19 +176,60 @@ class OperationTransitionsTest {
     }
 
     @Test
-    fun operationScopedLogResetsOnNewOperationAndKeepsJournalHistory() {
-        val first = UiReducer.reduce(ready(), UiIntent.AppendLog("device ready")).state
-        val oldOp = UiReducer.reduce(first, UiIntent.AppendLog("old operation line")).state
+    fun operationLogClearsOnlyForTheCurrentOperationToken() {
         val token = OperationTokenGenerator.next()
-        val begun = UiReducer.reduce(
-            oldOp,
+        val running = UiReducer.reduce(
+            ready(),
             UiIntent.OperationBegan(OperationProgress(OperationState.Running, OperationTitle.Upload, token)),
         ).state
-        val running = UiReducer.reduce(begun, UiIntent.AppendLog("new operation line")).state
+        var lines = listOf("kept")
+        lines = OperationLogReducer.reduce(
+            lines,
+            running,
+            UiIntent.OperationCleared(OperationTokenGenerator.next()),
+        )
+        assertEquals(listOf("kept"), lines)
+        lines = OperationLogReducer.reduce(lines, running, UiIntent.OperationCleared(token))
+        assertEquals(emptyList<String>(), lines)
+    }
 
-        assertEquals(listOf("device ready", "old operation line"), begun.logLines)
-        assertEquals(emptyList<String>(), begun.operationLogLines)
-        assertEquals(listOf("device ready", "old operation line", "new operation line"), running.logLines)
-        assertEquals(listOf("new operation line"), running.operationLogLines)
+    @Test
+    fun operationScopedLogResetsOnNewOperationAndKeepsJournalHistory() {
+        var journal: List<String> = emptyList()
+        journal = JournalReducer.reduce(journal, UiIntent.AppendLog("device ready")).orEmpty()
+        journal = JournalReducer.reduce(journal, UiIntent.AppendLog("old operation line")).orEmpty()
+        val token = OperationTokenGenerator.next()
+        val begin = UiIntent.OperationBegan(
+            OperationProgress(OperationState.Running, OperationTitle.Upload, token),
+        )
+        val begun = UiReducer.reduce(ready(), begin).state
+        var operationLog = listOf("old operation line")
+        operationLog = OperationLogReducer.reduce(operationLog, ready(), begin)
+        val running = UiReducer.reduce(begun, UiIntent.AppendLog("new operation line")).state
+        assertEquals(begun, running)
+        operationLog = OperationLogReducer.reduce(
+            operationLog,
+            begun,
+            UiIntent.AppendLog("new operation line"),
+        )
+        journal = JournalReducer.reduce(journal, UiIntent.AppendLog("new operation line")).orEmpty()
+
+        // The journal is out of state and keeps history across operation boundaries.
+        assertEquals(
+            listOf("device ready", "old operation line", "new operation line"),
+            journal,
+        )
+        // The status dialog's operation-scoped log still resets on each new operation.
+        assertEquals(emptyList<String>(), operationLog)
+        assertEquals(emptyList<String>(), OperationLogReducer.reduce(
+            listOf("old operation line"),
+            ready(),
+            begin,
+        ))
+        assertEquals(listOf("new operation line"), OperationLogReducer.reduce(
+            emptyList(),
+            begun,
+            UiIntent.AppendLog("new operation line"),
+        ))
     }
 }

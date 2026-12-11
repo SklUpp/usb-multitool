@@ -212,6 +212,16 @@ fun AppShell(
      * have to rebuild the root state. Null keeps the plain state-driven behaviour.
      */
     progressFlow: StateFlow<OperationProgress?>? = null,
+    /**
+     * Full shell journal. The log screen collects this flow directly so a periodic
+     * append recomposes only the journal, not the shell or the active tab.
+     */
+    journalFlow: StateFlow<List<String>>? = null,
+    /**
+     * Operation-scoped log for the status dialog. Collected inside the dialog so an
+     * append recomposes only its list, never the shell or the active tab.
+     */
+    operationLogFlow: StateFlow<List<String>>? = null,
     /** Android USB permission request; the Activity owns the real claim. */
     onRequestUsbPermission: () -> Unit = {},
     /** SAF CreateDocument for the SMART report; Activity owns the launcher. */
@@ -667,6 +677,9 @@ fun AppShell(
                         }
                     }
                     entry<AppRoute.Logs> {
+                        // Collect only here: a journal append recomposes the log route,
+                        // not the whole shell or the active tab underneath.
+                        val lines = journalFlow?.collectAsState()?.value ?: emptyList()
                         Surface(
                             color = MaterialTheme.colorScheme.background,
                             modifier = Modifier
@@ -675,7 +688,7 @@ fun AppShell(
                                 .pointerInput(Unit) { detectTapGestures { } },
                         ) {
                             LogScreen(
-                                lines = state.logLines,
+                                lines = lines,
                                 focusRequester = logScreenFocus,
                                 onBack = { navBackStack.popRoute() },
                                 onIntent = onIntent,
@@ -767,6 +780,7 @@ fun AppShell(
                 state = state,
                 fallbackOperation = state.operation,
                 progressFlow = progressFlow,
+                operationLogFlow = operationLogFlow,
                 onIntent = onIntent,
                 onDismiss = { statusDialogOpen = false },
             )
@@ -1150,10 +1164,13 @@ private fun StatusDialog(
     fallbackOperation: OperationProgress?,
     /** High-frequency ticker value; status must not wait for a root-state rebuild. */
     progressFlow: StateFlow<OperationProgress?>?,
+    /** Operation-scoped journal; collected here so appends skip the root state. */
+    operationLogFlow: StateFlow<List<String>>?,
     onIntent: (UiIntent) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val op = rememberLiveOperation(fallbackOperation, progressFlow)
+    val operationLog = operationLogFlow?.collectAsState()?.value ?: emptyList()
     val cancelable = OperationPresentation.isCancelable(op)
     var cancelTarget by remember(op?.token) { mutableStateOf<OperationProgress?>(null) }
     val closeLabel = stringResource(R.string.shell_status_close)
@@ -1213,12 +1230,12 @@ private fun StatusDialog(
                         },
                     )
                 }
-                if (state.operationLogLines.isNotEmpty()) {
+                if (operationLog.isNotEmpty()) {
                     val journalState = rememberLazyListState()
-                    LaunchedEffect(state.operationLogLines.size) {
+                    LaunchedEffect(operationLog.size) {
                         // Reading back through history must survive new lines; only follow
                         // the tail when the user is already there (or on first layout).
-                        val lastIndex = state.operationLogLines.lastIndex
+                        val lastIndex = operationLog.lastIndex
                         val lastVisible = journalState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
                         if (lastVisible == null || lastVisible >= lastIndex - 2) {
                             journalState.animateScrollToItem(lastIndex)
@@ -1241,12 +1258,12 @@ private fun StatusDialog(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             items(
-                                count = state.operationLogLines.size,
+                                count = operationLog.size,
                                 // Ring buffer: index is unique and stable for one snapshot.
                                 key = { index -> index },
                                 contentType = { "log-line" },
                             ) { index ->
-                                JournalLine(line = state.operationLogLines[index])
+                                JournalLine(line = operationLog[index])
                             }
                         }
                     }

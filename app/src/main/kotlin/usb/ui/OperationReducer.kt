@@ -12,7 +12,7 @@ internal object OperationReducer {
         is UiIntent.OperationUpdated -> progress(state, intent.progress, begin = false)
         is UiIntent.OperationCleared ->
             if (state.operation?.token == intent.token) {
-                ReduceResult(state.copy(operation = null, operationLogLines = emptyList()))
+                ReduceResult(state.copy(operation = null))
             } else {
                 ReduceResult(state)
             }
@@ -51,8 +51,6 @@ internal object OperationReducer {
             rescueMapUri = if (completedRestore) null else state.rescueMapUri,
             rescueMapInspection = if (completedRestore) null else state.rescueMapInspection,
             smartResult = progress.smartResult ?: state.smartResult,
-            // New token/begin only: ticks must keep the scoped log intact.
-            operationLogLines = if (begin) emptyList() else state.operationLogLines,
             pendingVentoyControls =
                 if (terminal && progress.state == OperationState.Completed &&
                     progress.title.clearsPendingVentoyControls() &&

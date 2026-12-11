@@ -8,7 +8,8 @@ import usb.service.OperationTokenGenerator
 
 /**
  * Behavioural contract of the shell log and the two-state theme, asserted without a
- * device or Compose: the reducer owns every log and theme rule the shell relies on.
+ * device or Compose: [JournalReducer] owns the out-of-state journal rules and the
+ * reducer owns the operation-scoped log the status dialog reads.
  */
 class ShellLogBehaviorTest {
 
@@ -26,11 +27,17 @@ class ShellLogBehaviorTest {
             presence = DevicePresence.Busy,
             tab = ShellTab.Partitions,
             operation = runningOperation(),
-            logLines = listOf("first", "second"),
         ).withStatus(UiMessage.Key(UiMessageKey.RunningStatus))
+        val clearedJournal = JournalReducer.reduce(listOf("first", "second"), UiIntent.ClearLog)
+        assertEquals(emptyList<String>(), clearedJournal)
+        // ClearLog retires the full journal only; the status dialog keeps its scoped log.
+        assertEquals(
+            listOf("first", "second"),
+            OperationLogReducer.reduce(listOf("first", "second"), running, UiIntent.ClearLog),
+        )
         val cleared = UiReducer.reduce(running, UiIntent.ClearLog)
-        assertEquals(emptyList<String>(), cleared.state.logLines)
         // Clearing is log-only: the running operation and every other field survive.
+        assertEquals(running, cleared.state)
         assertEquals(running.operation, cleared.state.operation)
         assertEquals(running.presence, cleared.state.presence)
         assertEquals(running.statusMessage, cleared.state.statusMessage)
@@ -85,27 +92,24 @@ class ShellLogBehaviorTest {
 
     @Test
     fun newEntriesAppearImmediatelyAfterClear() {
-        val cleared = UiReducer.reduce(
-            AppUiState(logLines = listOf("old")),
-            UiIntent.ClearLog,
-        ).state
-        val appended = UiReducer.reduce(cleared, UiIntent.AppendLog("after clear")).state
-        assertEquals(listOf("after clear"), appended.logLines)
+        val cleared = JournalReducer.reduce(listOf("old"), UiIntent.ClearLog).orEmpty()
+        val appended = JournalReducer.reduce(cleared, UiIntent.AppendLog("after clear"))
+        assertEquals(listOf("after clear"), appended)
     }
 
     @Test
     fun clearingAnEmptyLogChangesNothing() {
         val empty = AppUiState()
         val cleared = UiReducer.reduce(empty, UiIntent.ClearLog).state
-        assertEquals(emptyList<String>(), cleared.logLines)
         assertEquals(empty, cleared)
+        assertEquals(emptyList<String>(), JournalReducer.reduce(emptyList(), UiIntent.ClearLog))
     }
 
     @Test
     fun logActionsNeverChangeTheSelectedTab() {
         // The log screen is a layer above the tabs, so nothing the journal does may
         // select another tab: Back has to return to the tab the user already had.
-        val base = AppUiState(tab = ShellTab.Partitions, logLines = listOf("x"))
+        val base = AppUiState(tab = ShellTab.Partitions)
         listOf<UiIntent>(
             UiIntent.AppendLog("y"),
             UiIntent.ClearLog,

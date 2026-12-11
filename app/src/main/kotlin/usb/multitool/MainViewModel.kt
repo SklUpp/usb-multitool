@@ -79,6 +79,9 @@ import usb.ui.UiIntent
 import usb.ui.UiMessage
 import usb.ui.UiMessageKey
 import usb.ui.UiReducer
+import usb.ui.JournalReducer
+import usb.ui.OperationLogReducer
+import usb.ui.appendBoundedLine
 import usb.ui.AppLanguage
 import usb.ui.AppThemeMode
 import usb.ui.VentoyPluginSettings
@@ -176,6 +179,21 @@ class MainViewModel(
 
     private val _progressFlow = MutableStateFlow<OperationProgress?>(null)
     val progressFlow: StateFlow<OperationProgress?> = _progressFlow.asStateFlow()
+
+    /**
+     * Full shell journal. Lives outside [AppUiState] so appending a line (Files and
+     * destructive operations log once per second) does not publish a new root state and
+     * recompose the active screen. Bounded by [JournalReducer]; cleared only on request.
+     */
+    private val _journal = MutableStateFlow<List<String>>(emptyList())
+    val journal: StateFlow<List<String>> = _journal.asStateFlow()
+
+    /**
+     * Operation-scoped log for the status dialog. Also outside [AppUiState], so appends
+     * never copy the root state; cleared on operation begin/clear and on a stick change.
+     */
+    private val _operationLog = MutableStateFlow<List<String>>(emptyList())
+    val operationLog: StateFlow<List<String>> = _operationLog.asStateFlow()
 
     /** Latched when a Ventoy volume/disk close could not be confirmed; never auto-cleared. */
     @Volatile private var unconfirmedVentoyClose: Throwable? = null
@@ -748,6 +766,9 @@ class MainViewModel(
             onIntentDeferred(intent)
             return
         }
+        // Keep the out-of-state journal current before any reducer work: append/clear
+        // never touch AppUiState, so a log line cannot republish the root shell state.
+        JournalReducer.reduce(_journal.value, intent)?.let { _journal.value = it }
         // A reset must beat every inspection already in flight, not just the UI fields.
         when (intent) {
             UiIntent.ResetRescueSelection -> safBackup.invalidateRescueSelection()
@@ -844,15 +865,24 @@ class MainViewModel(
                 intent.device == null &&
                 isUsbDetached(intent.presence) &&
                 state.operation?.let { operationGenerations[it.token] == attachGeneration } == true
+        // Non-lifecycle intents still feed the status dialog: AppendLog appends, a stick
+        // change clears unless the carried operation belongs to the detached stick, and
+        // ClearLog intentionally leaves the scoped log alone. OperationBegan/Updated are
+        // applied below only when the generation fence accepts them.
+        if (intent !is UiIntent.OperationBegan && intent !is UiIntent.OperationUpdated) {
+            _operationLog.value = OperationLogReducer.reduce(
+                _operationLog.value,
+                state,
+                intent,
+                preserveOnDetach = preserveNoDeviceOperation,
+            )
+        }
         val result = UiReducer.reduce(state, intent)
         var adjustedResult =
             if (preserveNoDeviceOperation && result.state.operation == null) {
                 result.copy(
                     state = result.state.copy(
                         operation = state.operation,
-                        // The same attachment blipped: keep the scoped log with the
-                        // carried operation, not only the journal.
-                        operationLogLines = state.operationLogLines,
                         // Carried forward, not a new emission: no sequence bump.
                         statusMessage = state.statusMessage,
                         statusSequence = state.statusSequence,
@@ -894,6 +924,11 @@ class MainViewModel(
             acceptedOperationIntent = operationGenerationMatches &&
                 adjustedResult.state !== state && adjustedResult.state.operation == current
             if (acceptedOperationIntent) {
+                _operationLog.value = OperationLogReducer.reduce(
+                    _operationLog.value,
+                    state,
+                    intent,
+                )
                 val previous = state.operation
                 if (previous?.state != current.state ||
                     previous?.title != current.title ||
@@ -916,15 +951,12 @@ class MainViewModel(
                         "gen" to liveAttachmentGeneration,
                         "detail" to detail,
                     )
-                    // Apply to the reduced state so a new operation's cleared
-                    // operationLogLines receive this first line instead of being
-                    // overwritten by the pre-begin lists in the merge below.
-                    adjustedResult = adjustedResult.copy(
-                        state = UiReducer.reduce(
-                            adjustedResult.state,
-                            UiIntent.AppendLog(logLine(message)),
-                        ).state,
-                    )
+                    // A new operation clears the scoped flow before this line is appended;
+                    // it then receives this first status line. The full journal gets the
+                    // same line and survives operation boundaries.
+                    val operationLine = logLine(message)
+                    _journal.value = appendBoundedLine(_journal.value, operationLine)
+                    _operationLog.value = appendBoundedLine(_operationLog.value, operationLine)
                 }
             }
         }

@@ -464,16 +464,44 @@ object UiStateHostCheck {
         require(backToDark.darkTheme == true) { "expected dark theme true again" }
 
         // Log: clearing is immediate even while an operation runs, keeps the operation and
-        // the selected tab, and new entries are accepted right after.
-        val logged = running.copy(tab = ShellTab.Partitions, logLines = listOf("first", "second"))
+        // the selected tab, and new entries are accepted right after. Both bounded logs
+        // are out of state; log intents leave the root state untouched.
+        val logged = running.copy(tab = ShellTab.Partitions)
+        var journal: List<String> = listOf("first", "second")
+        journal = JournalReducer.reduce(journal, UiIntent.ClearLog).orEmpty()
+        require(journal.isEmpty()) { "clear must drop journal lines" }
         val clearedLog = UiReducer.reduce(logged, UiIntent.ClearLog).state
-        require(clearedLog.logLines.isEmpty()) { "clear must drop log lines" }
+        require(clearedLog == logged) { "clear must not touch the root state" }
         require(clearedLog.operation == logged.operation) { "clear must not stop the operation" }
         require(clearedLog.tab == ShellTab.Partitions) { "clear must not switch tabs" }
         require(
-            UiReducer.reduce(clearedLog, UiIntent.AppendLog("after clear")).state.logLines ==
+            JournalReducer.reduce(journal, UiIntent.AppendLog("after clear")) ==
                 listOf("after clear"),
         ) { "log must accept new entries after clear" }
+        require(
+            UiReducer.reduce(logged, UiIntent.AppendLog("after clear")).state == logged,
+        ) { "log append must leave the root state untouched" }
+        var operationLog = listOf("first", "second")
+        operationLog = OperationLogReducer.reduce(
+            operationLog,
+            logged,
+            UiIntent.ClearLog,
+        )
+        require(operationLog == listOf("first", "second")) { "clear must keep the scoped log" }
+        operationLog = OperationLogReducer.reduce(
+            operationLog,
+            logged,
+            UiIntent.AppendLog("after clear"),
+        )
+        require(operationLog == listOf("first", "second", "after clear")) {
+            "operation log must accept new entries after clear"
+        }
+        operationLog = OperationLogReducer.reduce(
+            operationLog,
+            logged,
+            UiIntent.OperationCleared(logged.operation!!.token),
+        )
+        require(operationLog.isEmpty()) { "operation log must clear with its own token" }
         require(logClipboardText(listOf("a", "b")) == "a\nb") {
             "copy-all text must keep lines in order"
         }

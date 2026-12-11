@@ -263,7 +263,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
-        val fallbackLines = viewModel.state.logLines.toList()
+        val fallbackLines = viewModel.journal.value.toList()
         pickerEventsScope.launch {
             val written = withContext(Dispatchers.IO) {
                 runCatching {
@@ -351,7 +351,7 @@ class MainActivity : ComponentActivity() {
             format = format,
             smart = live.smartResult,
             device = live.device,
-            logLines = live.logLines,
+            logLines = viewModel.journal.value,
             facts = facts,
         )
         pendingDiagnosticsReport = format to text
@@ -930,6 +930,8 @@ class MainActivity : ComponentActivity() {
             AppShell(
                 state = state,
                 progressFlow = viewModel.progressFlow,
+                journalFlow = viewModel.journal,
+                operationLogFlow = viewModel.operationLog,
                 onIntent = { intent ->
                     viewModel.onIntent(intent)
                 },

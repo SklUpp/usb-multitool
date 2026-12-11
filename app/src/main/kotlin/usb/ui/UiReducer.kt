@@ -1301,6 +1301,60 @@ internal fun scheduleFilesystemUsageRequest(
     return FilesystemUsageSchedule(result.state, key, effect)
 }
 
+/**
+ * Journal transitions for the shell log that lives outside [AppUiState].
+ *
+ * Keeping this list in `MainViewModel.journal` (a `StateFlow`) means a 1 Hz
+ * [UiIntent.AppendLog] no longer republishes the root UI state and rebuilds the active
+ * screen. The bounded append/clear rules are still pure, so host tests can cover them.
+ */
+object JournalReducer {
+    fun reduce(lines: List<String>, intent: UiIntent): List<String>? = when (intent) {
+        is UiIntent.AppendLog -> appendBoundedLine(lines, intent.line)
+        UiIntent.ClearLog -> emptyList()
+        else -> null
+    }
+}
+
+/**
+ * Operation-scoped log transitions for the flow outside [AppUiState]. The status dialog
+ * shows only the lines for the current operation (and the idle gap after a clear); a new
+ * operation or an explicit clear starts a fresh list.
+ */
+object OperationLogReducer {
+    fun reduce(
+        lines: List<String>,
+        state: AppUiState,
+        intent: UiIntent,
+        /** A detached attachment may still be the operation's own stick (carried token). */
+        preserveOnDetach: Boolean = false,
+    ): List<String> = when (intent) {
+        is UiIntent.AppendLog -> appendBoundedLine(lines, intent.line)
+        is UiIntent.OperationBegan -> emptyList()
+        is UiIntent.OperationCleared ->
+            if (state.operation?.token == intent.token) emptyList() else lines
+        is UiIntent.DeviceChanged ->
+            if (preserveOnDetach || sameStick(state.device, intent.device)) lines else emptyList()
+        else -> lines
+    }
+
+    private fun sameStick(previous: DeviceIdentity?, incoming: DeviceIdentity?): Boolean =
+        incoming != null &&
+            previous != null &&
+            incoming.identity == previous.identity &&
+            incoming.attachGeneration == previous.attachGeneration
+}
+
+/** Appends one line, trimming runaway text and dropping the oldest at [AppUiState.LOG_MAX_LINES]. */
+internal fun appendBoundedLine(lines: List<String>, line: String): List<String> {
+    val trimmed = line.take(500) // guard runaway lines
+    return if (lines.size >= AppUiState.LOG_MAX_LINES) {
+        lines.drop(lines.size - AppUiState.LOG_MAX_LINES + 1) + trimmed
+    } else {
+        lines + trimmed
+    }
+}
+
 object UiReducer {
     /**
      * Actions that rewrite the partition layout. Ambiguity blocks them unconditionally:
@@ -1678,10 +1732,6 @@ object UiReducer {
                     exfatCheckOutcome = state.exfatCheckOutcome?.takeIf { sameStick },
                     ventoyIsoSha256 = emptyMap(),
                     ventoyIsoHashingPath = null,
-                    // A different stick must not inherit the previous operation's
-                    // scoped log in the status dialog.
-                    operationLogLines =
-                        if (sameStick) state.operationLogLines else emptyList(),
                     // A failed close blocks writes for that attachment only.
                     volumeSyncUnconfirmed = state.volumeSyncUnconfirmed?.takeIf { sameStick },
                     presence = intent.presence,
@@ -2692,25 +2742,13 @@ object UiReducer {
 
         is UiIntent.Status -> ReduceResult(state.withStatus(intent.message))
 
-        is UiIntent.AppendLog -> {
-            val trimmed = intent.line.take(500) // guard runaway lines
-            fun appendRing(lines: List<String>): List<String> =
-                if (lines.size >= AppUiState.LOG_MAX_LINES) {
-                    lines.drop(lines.size - AppUiState.LOG_MAX_LINES + 1) + trimmed
-                } else {
-                    lines + trimmed
-                }
-            ReduceResult(
-                state.copy(
-                    logLines = appendRing(state.logLines),
-                    operationLogLines = appendRing(state.operationLogLines),
-                ),
-            )
-        }
+        // The journal and the operation-scoped log both live in MainViewModel flows;
+        // appending must not copy AppUiState or republish the root shell state.
+        is UiIntent.AppendLog -> ReduceResult(state)
 
-        // No confirmation, no operation gate: the user asked for an empty log now.
-        // Appends keep working afterwards, and nothing outside logLines is touched.
-        UiIntent.ClearLog -> ReduceResult(state.copy(logLines = emptyList()))
+        // No confirmation, no operation gate: the user asked for an empty journal now.
+        // ClearLog retires the full journal only; the operation-scoped log is untouched.
+        UiIntent.ClearLog -> ReduceResult(state)
 
         else -> ReduceResult(state)
     }
