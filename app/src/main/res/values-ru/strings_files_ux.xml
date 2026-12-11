@@ -5,4 +5,5 @@
     <string name="files_write_short_image">ISO/UDF</string>
     <string name="files_write_short_unknown">?</string>
     <string name="files_write_image_ro">Образ ISO/UDF только для чтения; запись не поддерживается.</string>
+    <string name="files_copy_folder_from_phone">Скопировать папку с телефона</string>
 </resources>

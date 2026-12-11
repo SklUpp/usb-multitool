@@ -5,4 +5,5 @@
     <string name="files_write_short_image">ISO/UDF</string>
     <string name="files_write_short_unknown">?</string>
     <string name="files_write_image_ro">Read-only ISO/UDF image volume; writes are not supported.</string>
+    <string name="files_copy_folder_from_phone">Copy folder from phone</string>
 </resources>

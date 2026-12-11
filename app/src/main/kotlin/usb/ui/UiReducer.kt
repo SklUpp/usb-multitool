@@ -821,6 +821,13 @@ sealed class UiIntent {
         val attachment: UiAttachmentPin,
     ) : UiIntent()
 
+    /** Import a picked phone folder (SAF tree) into [directory], preserving structure. */
+    data class UploadFolderBatch(
+        val treeUri: String,
+        val directory: String,
+        val attachment: UiAttachmentPin,
+    ) : UiIntent()
+
     /** Host parked a batch name collision; UI shows Skip/Replace(file)/Cancel. */
     data class FilesBatchConflict(val conflict: FilesConflict) : UiIntent()
 
@@ -1023,6 +1030,12 @@ sealed interface UiEffect {
     data class UploadBatchDocs(
         val directory: String,
         val uris: List<String>,
+        val attachment: UiAttachmentPin,
+    ) : UiEffect
+
+    data class UploadFolderBatch(
+        val treeUri: String,
+        val directory: String,
         val attachment: UiAttachmentPin,
     ) : UiEffect
 

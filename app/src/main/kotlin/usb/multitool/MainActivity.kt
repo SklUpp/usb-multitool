@@ -663,6 +663,50 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private val batchUploadFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        val target = batchUploadPicker.clear()
+        if (uri == null) return@registerForActivityResult
+        if (target == null) {
+            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
+            return@registerForActivityResult
+        }
+        if (target.stageVerdict(viewModel.state) != PickerVerdict.Ok) {
+            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
+            return@registerForActivityResult
+        }
+        // One-off folder pick: transient read grants for the tree are enough.
+        viewModel.onIntent(
+            UiIntent.UploadFolderBatch(
+                treeUri = uri.toString(),
+                directory = target.directory,
+                attachment = target.attachment,
+            ),
+        )
+    }
+
+    private fun launchBatchUploadFolder() {
+        val live = viewModel.state
+        val device = live.device
+        val partition = live.selectedPartition()
+        if (device == null || partition == null) {
+            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.TargetChanged)))
+            return
+        }
+        val target = UploadTarget(
+            directory = live.currentPath,
+            attachment = UiAttachmentPin(device, partition),
+        )
+        batchUploadPicker.clear()
+        batchUploadPicker.stage(target)
+        runCatching { batchUploadFolderLauncher.launch(null) }
+            .onFailure {
+                batchUploadPicker.clear()
+                viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)))
+            }
+    }
+
     private fun launchBatchUpload() {
         val live = viewModel.state
         val device = live.device
@@ -915,6 +959,7 @@ class MainActivity : ComponentActivity() {
                         }
                 },
                 onRequestBatchUpload = { launchBatchUpload() },
+                onRequestBatchUploadFolder = { launchBatchUploadFolder() },
                 onPickWindowsFile = { kind, directory ->
                     // Images and XML templates may have any name or MIME type; filtering hid
                     // real files, and the host validates the content, not the extension.

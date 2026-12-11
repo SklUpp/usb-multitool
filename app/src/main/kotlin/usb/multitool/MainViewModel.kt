@@ -1285,6 +1285,7 @@ class MainViewModel(
             is UiEffect.DeleteBatch -> deleteBatch(effect.selection)
             is UiEffect.DownloadBatch -> downloadBatch(effect.selection, effect.treeUri)
             is UiEffect.UploadBatchDocs -> uploadBatchDocs(effect)
+            is UiEffect.UploadFolderBatch -> filesCoordinator.uploadBatchFolder(effect)
             is UiEffect.ContinueFilesBatch -> continueFilesBatch(effect.decision)
             is UiEffect.GenerateAutounattend -> generateAutounattend(effect)
 

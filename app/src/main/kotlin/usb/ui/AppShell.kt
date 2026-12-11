@@ -191,6 +191,7 @@ fun AppShell(
     onRequestBatchDownload: (FilesBatchSelection) -> Unit = {},
     /** Opens OpenMultipleDocuments into the pinned current Files directory. */
     onRequestBatchUpload: () -> Unit = {},
+    onRequestBatchUploadFolder: () -> Unit = {},
     onPickBackupFolder: () -> Unit = {},
     onPickRescueFile: () -> Unit = {},
     onPickRescueMap: () -> Unit = {},
@@ -563,6 +564,7 @@ fun AppShell(
                             onRequestDownload = onRequestDownload,
                             onRequestBatchDownload = onRequestBatchDownload,
                             onRequestBatchUpload = onRequestBatchUpload,
+                            onRequestBatchUploadFolder = onRequestBatchUploadFolder,
                             onPickBackupFolder = onPickBackupFolder,
                             onPickRescueFile = onPickRescueFile,
                             onPickRescueMap = onPickRescueMap,

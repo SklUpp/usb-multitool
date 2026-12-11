@@ -7,6 +7,7 @@ import usb.files.transfer.DownloadCursor
 import usb.files.transfer.DownloadService
 import usb.files.transfer.TransferConflict
 import usb.files.transfer.TransferDecision
+import usb.files.transfer.UploadCursor
 import usb.files.transfer.UploadService
 import usb.files.transfer.VolumeMutationService
 import usb.fs.UsbFsDirEntry
@@ -141,9 +142,11 @@ object FilesOperations {
         conflict: (TransferConflict) -> TransferDecision,
         onCleanupFailure: (Throwable) -> Unit = {},
         onProgress: ((String) -> Unit)? = null,
+        resume: UploadCursor? = null,
+        onCursor: (UploadCursor) -> Unit = {},
     ) = UploadService.uploadTree(
         resolver, sources, sourceTree, destDir, volume, operation, chunkBytes, conflict,
-        onCleanupFailure, onProgress,
+        onCleanupFailure, onProgress, resume, onCursor,
     )
 
     internal fun uploadTree(

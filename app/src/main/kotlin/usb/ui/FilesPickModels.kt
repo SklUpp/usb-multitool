@@ -57,6 +57,12 @@ fun UiIntent.UploadBatchDocs.matchesAttachment(state: AppUiState): Boolean =
 fun UiEffect.UploadBatchDocs.matchesAttachment(state: AppUiState): Boolean =
     attachment.matches(state)
 
+fun UiIntent.UploadFolderBatch.matchesAttachment(state: AppUiState): Boolean =
+    attachment.matches(state)
+
+fun UiEffect.UploadFolderBatch.matchesAttachment(state: AppUiState): Boolean =
+    attachment.matches(state)
+
 /**
  * Attachment pin only: enough to service a destination already chosen in the picker.
  * Listing/current path may be empty after process death; the operation re-stats the

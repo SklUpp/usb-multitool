@@ -104,6 +104,7 @@ internal fun ShellTabs(
     onRequestDownload: (FilesDownloadBinding) -> Unit,
     onRequestBatchDownload: (FilesBatchSelection) -> Unit,
     onRequestBatchUpload: () -> Unit,
+    onRequestBatchUploadFolder: () -> Unit,
     onPickBackupFolder: () -> Unit,
     onPickRescueFile: () -> Unit,
     onPickRescueMap: () -> Unit,
@@ -186,6 +187,7 @@ internal fun ShellTabs(
                                 onRequestDownload = onRequestDownload,
                                 onRequestBatchDownload = onRequestBatchDownload,
                                 onRequestBatchUpload = onRequestBatchUpload,
+                                onRequestBatchUploadFolder = onRequestBatchUploadFolder,
                                 onRequestDeviceImage = onPickWindowsImage,
                             )
                             ShellTab.Ventoy -> VentoyScreen(

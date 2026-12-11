@@ -20,6 +20,8 @@ import usb.files.UsbVolume
 import usb.fs.UsbFsDirEntry
 import usb.operation.DiskOperation
 import usb.saf.SafBackupFolder
+import usb.saf.SafDocument
+import usb.files.transfer.UploadCursor
 import usb.service.OperationHandle
 import usb.service.OperationSubmitter
 import usb.service.OperationToken
@@ -92,15 +94,30 @@ class FilesCoordinator(
         ) : ParkedFilesBatch() {
             override val selection: FilesBatchSelection? get() = null
         }
+
+        /** Picked phone folder import; [cursor] resumes after the parked conflict. */
+        data class UploadFolder(
+            val treeUri: String,
+            val directory: String,
+            val attachment: UiAttachmentPin,
+            val cursor: UploadCursor,
+            val conflict: FilesConflict,
+        ) : ParkedFilesBatch() {
+            override val selection: FilesBatchSelection? get() = null
+        }
     }
 
     private fun ParkedFilesBatch.UploadDocs.matchesAttachment(state: AppUiState): Boolean =
+        attachment.matches(state)
+
+    private fun ParkedFilesBatch.UploadFolder.matchesAttachment(state: AppUiState): Boolean =
         attachment.matches(state)
 
     private class FilesBatchConflictPark(
         val conflict: FilesConflict,
         val cursor: usb.files.transfer.DownloadCursor? = null,
         val remainingUris: List<String> = emptyList(),
+        val uploadCursor: UploadCursor? = null,
     ) : Exception("batch conflict parked: ${conflict.pathLabel}")
 
     private inline fun withPartitionId(action: (String) -> Unit) {
@@ -537,6 +554,91 @@ class FilesCoordinator(
         }
     }
 
+    fun uploadBatchFolder(effect: UiEffect.UploadFolderBatch) {
+        if (!effect.matchesAttachment(state())) {
+            intents(UiIntent.Status(UiMessage.Key(UiMessageKey.TargetChanged)))
+            return
+        }
+        parkedBatchWork = null
+        val resolver = resolver()
+        val folder = SafBackupFolder(resolver, Uri.parse(effect.treeUri))
+        val root = folder.rootDocument()
+            ?: SafDocument(
+                uri = folder.rootUri,
+                name = folder.displayName() ?: effect.treeUri,
+                isDirectory = true,
+                sizeBytes = null,
+            )
+        val lastPark = java.util.concurrent.atomic.AtomicReference<FilesBatchConflictPark?>(null)
+        val lastCursor = java.util.concurrent.atomic.AtomicReference<UploadCursor?>(null)
+        withWritablePartitionId { partitionId ->
+            if (partitionId != effect.attachment.partitionId) {
+                intents(UiIntent.Status(UiMessage.Key(UiMessageKey.TargetChanged)))
+                return@withWritablePartitionId
+            }
+            val pin = pin()
+            submitFilesOperation(
+                title = OperationTitle.UploadBatch(1),
+                onTerminal = { _, _ -> intents(UiIntent.RefreshFiles) },
+                onSuccess = {
+                    intents(
+                        UiIntent.Status(
+                            UiMessage.Key(
+                                UiMessageKey.UploadedFile,
+                                listOf("1", effect.directory),
+                            ),
+                        ),
+                    )
+                },
+            ) { operation ->
+                require(effect.matchesAttachment(state())) { "folder import target changed" }
+                volume.write(pin, partitionId, operation) { volume ->
+                    try {
+                        FilesOperations.uploadTree(
+                            resolver = resolver,
+                            sources = listOf(root),
+                            sourceTree = folder,
+                            destDir = effect.directory,
+                            volume = volume,
+                            operation = operation,
+                            chunkBytes = TransferTuning.jniCapBytes,
+                            conflict = { conflict ->
+                                val park =
+                                    FilesBatchConflictPark(
+                                        conflict = conflict,
+                                        uploadCursor = lastCursor.get(),
+                                    )
+                                lastPark.set(park)
+                                throw park
+                            },
+                            onCursor = { lastCursor.set(it) },
+                        )
+                    } catch (park: FilesBatchConflictPark) {
+                        lastPark.compareAndSet(null, park)
+                        throw park
+                    }
+                }
+            }.also { handle ->
+                watchBatchPark(
+                    handle = handle,
+                    lastPark = lastPark,
+                    stillValid = { effect.matchesAttachment(state()) },
+                    onPark = { park ->
+                        parkedBatchWork =
+                            ParkedFilesBatch.UploadFolder(
+                                treeUri = effect.treeUri,
+                                directory = effect.directory,
+                                attachment = effect.attachment,
+                                cursor = park.uploadCursor ?: UploadCursor(),
+                                conflict = park.conflict,
+                            )
+                        intents(UiIntent.FilesBatchConflict(park.conflict))
+                    },
+                )
+            }
+        }
+    }
+
     fun continueBatch(decision: FilesConflictDecision) {
         val parked = parkedBatchWork
         parkedBatchWork = null
@@ -564,6 +666,16 @@ class FilesCoordinator(
                     FilesConflictDecision.Skip,
                     FilesConflictDecision.ReplaceFile,
                     -> resumeParkedUpload(parked, decision)
+                }
+            }
+            is ParkedFilesBatch.UploadFolder -> {
+                when (decision) {
+                    FilesConflictDecision.Cancel -> {
+                        intents(UiIntent.Status(UiMessage.Key(UiMessageKey.CancelledStatus)))
+                    }
+                    FilesConflictDecision.Skip,
+                    FilesConflictDecision.ReplaceFile,
+                    -> resumeParkedUploadFolder(parked, decision)
                 }
             }
         }
@@ -727,6 +839,100 @@ class FilesCoordinator(
                                 directory = parked.directory,
                                 remainingUris = park.remainingUris.ifEmpty { remaining.toList() },
                                 attachment = parked.attachment,
+                                conflict = park.conflict,
+                            )
+                        intents(UiIntent.FilesBatchConflict(park.conflict))
+                    },
+                )
+            }
+        }
+    }
+
+    private fun resumeParkedUploadFolder(
+        parked: ParkedFilesBatch.UploadFolder,
+        decision: FilesConflictDecision,
+    ) {
+        if (!parked.matchesAttachment(state())) {
+            intents(UiIntent.Status(UiMessage.Key(UiMessageKey.TargetChanged)))
+            return
+        }
+        val resolver = resolver()
+        val folder = SafBackupFolder(resolver, Uri.parse(parked.treeUri))
+        val root = folder.rootDocument()
+            ?: SafDocument(
+                uri = folder.rootUri,
+                name = folder.displayName() ?: parked.treeUri,
+                isDirectory = true,
+                sizeBytes = null,
+            )
+        val conflictLabel = parked.conflict.pathLabel
+        val lastPark = java.util.concurrent.atomic.AtomicReference<FilesBatchConflictPark?>(null)
+        val lastCursor = java.util.concurrent.atomic.AtomicReference<UploadCursor?>(null)
+        withWritablePartitionId { partitionId ->
+            if (partitionId != parked.attachment.partitionId) {
+                intents(UiIntent.Status(UiMessage.Key(UiMessageKey.TargetChanged)))
+                return@withWritablePartitionId
+            }
+            val pin = pin()
+            submitFilesOperation(
+                title = OperationTitle.UploadBatch(1),
+                onTerminal = { _, _ -> intents(UiIntent.RefreshFiles) },
+            ) { operation ->
+                require(parked.matchesAttachment(state())) { "folder import target changed" }
+                volume.write(pin, partitionId, operation) { volume ->
+                    var first = true
+                    try {
+                        FilesOperations.uploadTree(
+                            resolver = resolver,
+                            sources = listOf(root),
+                            sourceTree = folder,
+                            destDir = parked.directory,
+                            volume = volume,
+                            operation = operation,
+                            chunkBytes = TransferTuning.jniCapBytes,
+                            conflict = { conflict ->
+                                if (first && conflict.pathLabel == conflictLabel) {
+                                    first = false
+                                    if (conflict.isDirectory &&
+                                        decision == FilesConflictDecision.ReplaceFile
+                                    ) {
+                                        throw IOException(
+                                            FilesOperationPolicy.directoryConflictSkipOnlyMessage(
+                                                conflict.pathLabel,
+                                            ),
+                                        )
+                                    }
+                                    decision
+                                } else {
+                                    val park =
+                                        FilesBatchConflictPark(
+                                            conflict = conflict,
+                                            uploadCursor = lastCursor.get(),
+                                        )
+                                    lastPark.set(park)
+                                    throw park
+                                }
+                            },
+                            resume = parked.cursor,
+                            onCursor = { lastCursor.set(it) },
+                        )
+                    } catch (park: FilesBatchConflictPark) {
+                        lastPark.compareAndSet(null, park)
+                        throw park
+                    }
+                }
+            }.also { handle ->
+                watchBatchPark(
+                    handle = handle,
+                    lastPark = lastPark,
+                    stillValid = { parked.matchesAttachment(state()) },
+                    onPark = { park ->
+                        parkedBatchWork =
+                            ParkedFilesBatch.UploadFolder(
+                                treeUri = parked.treeUri,
+                                directory = parked.directory,
+                                attachment = parked.attachment,
+                                cursor = park.uploadCursor ?: parked.cursor,
                                 conflict = park.conflict,
                             )
                         intents(UiIntent.FilesBatchConflict(park.conflict))

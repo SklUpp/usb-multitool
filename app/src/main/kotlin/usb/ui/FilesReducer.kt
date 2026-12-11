@@ -331,6 +331,34 @@ internal object FilesReducer {
             }
         }
 
+        is UiIntent.UploadFolderBatch -> {
+            val block = UiReducer.writeBlockMessage(state)
+            val pinOk = intent.matchesAttachment(state)
+            when {
+                state.filesPickMode != null ->
+                    ReduceResult(
+                        state.withStatus(UiMessage.Key(UiMessageKey.FilesPickActive)),
+                    )
+                !state.actionsEnabled ->
+                    ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
+                !pinOk ->
+                    ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.TargetChanged)))
+                block != null -> ReduceResult(state.withStatus(block))
+                else ->
+                    ReduceResult(
+                        state.copy(pendingFilesBatchConflict = null),
+                        effects =
+                            listOf(
+                                UiEffect.UploadFolderBatch(
+                                    treeUri = intent.treeUri,
+                                    directory = intent.directory,
+                                    attachment = intent.attachment,
+                                ),
+                            ),
+                    )
+            }
+        }
+
         is UiIntent.FilesBatchConflict ->
             ReduceResult(state.copy(pendingFilesBatchConflict = intent.conflict))
 

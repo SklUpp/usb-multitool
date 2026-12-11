@@ -206,8 +206,10 @@ fun FilesScreen(
     onRequestDownload: (FilesDownloadBinding) -> Unit = {},
     onRequestBatchDownload: (FilesBatchSelection) -> Unit = {},
     onRequestBatchUpload: () -> Unit = {},
+    onRequestBatchUploadFolder: () -> Unit = {},
     onRequestDeviceImage: (String, String) -> Unit = { _, _ -> },
 ) {
+    val folderImportDescription = stringResource(R.string.files_copy_folder_from_phone)
     val pickMode = state.filesPickMode
     if (pickMode != null) {
         FilesPickScreen(
@@ -429,14 +431,28 @@ fun FilesScreen(
             )
         }
         if (showUploadFab) {
-            ExtendedFloatingActionButton(
-                onClick = onRequestBatchUpload,
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(16.dp),
-                icon = { GlyphIcon(Glyph.Upload, size = 20.dp) },
-                text = { Text(stringResource(R.string.files_copy_from_phone)) },
-            )
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                androidx.compose.material3.FloatingActionButton(
+                    onClick = onRequestBatchUploadFolder,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.semantics {
+                        contentDescription =
+                            folderImportDescription
+                    },
+                ) { GlyphIcon(Glyph.Folder, size = 20.dp) }
+                ExtendedFloatingActionButton(
+                    onClick = onRequestBatchUpload,
+                    icon = { GlyphIcon(Glyph.Upload, size = 20.dp) },
+                    text = { Text(stringResource(R.string.files_copy_from_phone)) },
+                )
+            }
         }
     }
     actionEntry?.let { entry ->
