@@ -91,6 +91,8 @@ class IsoVolume(
                     extent.lba * blockSize.toULong() + within.toULong(),
                     take,
                 )
+                // Single-extent reads (the common case) own the result already.
+                if (target == 0 && bytes.size == count) return bytes
                 bytes.copyInto(result, target)
                 target += bytes.size
                 sourceOffset += bytes.size
