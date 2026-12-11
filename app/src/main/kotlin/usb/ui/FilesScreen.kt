@@ -288,7 +288,7 @@ fun FilesScreen(
     val uploading = state.operation?.takeIf {
         it.title is OperationTitle.UploadBatch && !it.state.isTerminal()
     }
-    // The FAB owns the bottom 96 dp safe zone; without it the list keeps its normal gap.
+    // The two-FAB stack owns the bottom 144 dp safe zone; without it the list keeps its gap.
     val showUploadFab = uploading == null && canUpload
 
     if (state.filesVolumes.isEmpty()) {
