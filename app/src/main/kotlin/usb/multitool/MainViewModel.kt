@@ -1519,7 +1519,13 @@ class MainViewModel(
                         if (!attachmentIs(gen, device)) {
                             return@withContext
                         }
-                        if (this@MainViewModel.state.isRunning) {
+                        // A device-independent download must not swallow a re-probe; only
+                        // device-bound work keeps the old attachment's facts out.
+                        val runningOnDevice = this@MainViewModel.state.operation?.let {
+                            it.state == OperationState.Running &&
+                                it.title !is OperationTitle.DownloadVentoyRelease
+                        } == true
+                        if (runningOnDevice) {
                             return@withContext
                         }
                         val probedIdentity =
