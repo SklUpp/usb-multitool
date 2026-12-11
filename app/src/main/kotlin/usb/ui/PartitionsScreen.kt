@@ -2739,7 +2739,6 @@ private fun PartitionSelectStrip(
         val widths = strip.widths
         val contentWidth = strip.contentWidth
         val stripScroll = rememberScrollState()
-        val density = LocalDensity.current
         LaunchedEffect(
             state.selectedPartitionId,
             widths,

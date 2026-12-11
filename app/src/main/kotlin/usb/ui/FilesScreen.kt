@@ -1940,10 +1940,11 @@ private fun FileRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val sizeLabel = rememberFileSize(entry.sizeBytes, numberLocale)
-    val baseColors = remember(MaterialTheme.colorScheme) { ListItemDefaults.colors() }
+    val baseColors = ListItemDefaults.colors()
     val selectedContainer = MaterialTheme.colorScheme.secondaryContainer
-    val sizeTextStyle = remember(MaterialTheme.typography.bodySmall) {
-        MaterialTheme.typography.bodySmall.copy(
+    val bodySmall = MaterialTheme.typography.bodySmall
+    val sizeTextStyle = remember(bodySmall) {
+        bodySmall.copy(
             fontFamily = FontFamily.Monospace,
             fontFeatureSettings = "tnum",
         )
