@@ -2446,6 +2446,7 @@ private fun RawWriteSection(
 
     }
 }
+}
 
 private enum class RawTarget { WholeDisk, Selected, Free, Custom }
 

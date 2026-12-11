@@ -197,6 +197,7 @@ private fun VolumeSyncUnconfirmedCard(
  * Operation errors and progress stay in shell's shared status panel. Write badge shows
  * only measured states: EFI policy or driver mount facts; unknown renders no badge.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FilesScreen(
     state: AppUiState,
@@ -1301,7 +1302,6 @@ private fun FolderCard(
             }
         }
     }
-}
 
 /** One spinner row: the only listing spinner in both the browser and the picker. */
 @Composable
