@@ -737,10 +737,12 @@ class MainViewModel(
         // Reducers and the generation table assume one writer on Main. A DiskOperation body
         // (e.g. rescue-map updates) can call back from the controller's IO thread; marshal
         // instead of letting a second thread mutate the same bookkeeping.
-        // A null looper means a plain JVM test thread: it is the single writer there.
-        val looper = Looper.myLooper()
-        if (looper != null && looper != Looper.getMainLooper()) {
-            scope.launch(Dispatchers.Main.immediate) { onIntent(intent) }
+        // Disk workers are looperless threads, so compare the thread, not the looper.
+        // Only a real non-main thread is marshalled; a JVM test thread with no main looper
+        // (and Robolectric's main thread) stays synchronous.
+        val mainLooper = Looper.getMainLooper()
+        if (mainLooper != null && Thread.currentThread() !== mainLooper.thread) {
+            onIntentDeferred(intent)
             return
         }
         // A reset must beat every inspection already in flight, not just the UI fields.

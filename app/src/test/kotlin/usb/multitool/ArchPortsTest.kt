@@ -83,25 +83,36 @@ class ArchPortsTest {
     @Test
     fun uiAndMultitoolReachDiskOnlyThroughPort() {
         val module = moduleDir()
-        // Production resolution of the singleton is confined to the composition root and the
-        // ViewModel's test default; process-IO teardown is the remaining documented exception.
-        val allowed = setOf("MainActivity.kt", "MainViewModel.kt", "SafPickerCoordinator.kt")
+        // Production resolution is confined to the composition root and two documented
+        // exceptions: the ViewModel's test default and process-IO teardown. Counts make a
+        // regression inside those files (e.g. a submit reverting to get()) fail the fence.
+        val allowedCounts = mapOf(
+            "MainActivity.kt" to 1,
+            "MainViewModel.kt" to 2,
+            "SafPickerCoordinator.kt" to 1,
+        )
         val roots = listOf(
             File(module, "src/main/kotlin/usb/multitool"),
             File(module, "src/main/kotlin/usb/ui"),
         )
-        val violations = mutableListOf<String>()
-        for (root in roots) {
+        for (root in roots) assertTrue("missing source root: $root", root.isDirectory)
+        val hits = roots.flatMap { root ->
             root.walkTopDown()
-                .filter { it.isFile && it.extension == "kt" && it.name !in allowed }
-                .forEach { file ->
-                    file.readLines().forEachIndexed { index, line ->
-                        if (line.contains("DiskController.get()")) {
-                            violations += "${file.relativeTo(module)}:${index + 1}"
-                        }
-                    }
+                .filter { it.isFile && it.extension == "kt" }
+                .flatMap { file ->
+                    file.readLines().withIndex()
+                        .filter { (_, line) -> line.contains("DiskController.get()") }
+                        .map { (index, _) -> file.name to index + 1 }
+                        .asSequence()
                 }
+                .toList()
         }
-        assertTrue("direct DiskController.get() outside the port: $violations", violations.isEmpty())
+        val unexpected = hits.filter { (name, _) -> name !in allowedCounts }
+        assertTrue("direct DiskController.get() outside the port: $unexpected", unexpected.isEmpty())
+        assertEquals(
+            "resolution sites changed: $hits",
+            allowedCounts,
+            hits.groupingBy { it.first }.eachCount(),
+        )
     }
 }

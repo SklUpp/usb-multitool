@@ -1,6 +1,6 @@
 # ADR-002: Disk work through a port instead of `DiskController.get()`
 
-Status: accepted for P2 (implementation pending)
+Status: implemented (P2)
 Date: 2026-12-11
 
 ## Context
@@ -19,7 +19,7 @@ Research (P2) found the minimal capability set used by the UI side:
 | attach lifecycle | `onConnected`, `onDisconnected` | same names |
 | liveness predicate | `hasOutstandingWork()` | `hasOutstandingWork(): Boolean` |
 | shared claim | `usbClaim` | `val usbClaim: UsbExclusiveClaim` |
-| process IO | `runProcessIo` (VM + SAF picker) | `runProcessIo(onFailure, block)` |
+| process IO | `runProcessIo` (VM + SAF picker) | **not on the port** — stays on the controller |
 
 Wake/service binding (`bind`/`unbind`) is a `DiskService` concern and stays off the UI port.
 Cancellation stays on `OperationHandle.cancel()`; no controller-level cancel.
@@ -31,12 +31,14 @@ Cancellation stays on `OperationHandle.cancel()`; no controller-level cancel.
 2. `MainViewModel` receives `DiskWorkAccess` through its constructor. Production wiring uses a
    `ViewModelProvider.Factory` in `MainActivity`; the factory is the only place allowed to call
    `DiskController.get()` (composition root).
-3. Coordinators receive the same instance (`DestructiveOperationCoordinator`,
-   `SafPickerCoordinator`) instead of calling the singleton.
+3. `DestructiveOperationCoordinator` receives the same instance. `SafPickerCoordinator`
+   keeps `DiskController.get()` for `runProcessIo`: process IO is intentionally not part of
+   the UI port because it must survive ViewModel cancellation.
 4. `DiskService` keeps binding to the concrete singleton: wake-lock ownership is not a
    ViewModel concern.
-5. `ArchPortsTest` gains a rule: `usb.multitool`/`usb.ui` must not reference `DiskController.get()`
-   outside the composition-root file.
+5. `ArchPortsTest` fences `DiskController.get()` by file **and count**: `MainActivity` (1,
+   composition root), `MainViewModel` (2: test default + process-IO teardown),
+   `SafPickerCoordinator` (1, process IO). Any extra resolution fails the build.
 
 ## Invariants the port must preserve
 

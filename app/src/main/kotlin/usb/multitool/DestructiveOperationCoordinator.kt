@@ -23,7 +23,6 @@ import usb.partition.PartitionWriter
 import usb.partition.VirtualPartition
 import usb.partition.isProtectedSystemPartition
 import usb.ui.AppUiState
-import usb.service.DiskController
 import usb.device.withWriteTracking
 import usb.ui.DestructiveAction
 import usb.ui.ExfatCheckOutcome
