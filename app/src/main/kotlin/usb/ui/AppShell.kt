@@ -288,12 +288,6 @@ fun AppShell(
                 }
             }
         }
-        val openBackupSettings = remember(navBackStack) {
-            {
-                settingsReturnTab = ShellTab.Diagnostics.name
-                navBackStack.openRoute(AppRoute.Settings)
-            }
-        }
         val requestEject = remember(onIntent) { { onIntent(UiIntent.RequestEject) } }
         val requestEjectRescan = remember(onIntent) { { onIntent(UiIntent.RequestEjectRescan) } }
         val readOnlyReturn = remember(operationOriginTab, lastWorkTab) {
@@ -573,7 +567,6 @@ fun AppShell(
                             onStartRescueBackup = onStartRescueBackup,
                             onCreateGptCopy = onCreateGptCopy,
                             backupFolderGrantValid = backupFolderGrantValid,
-                            onOpenBackupSettings = openBackupSettings,
                             onBackFromSettings = backFromSettings,
                             onRequestUsbPermission = onRequestUsbPermission,
                             onOpenSmartDetails = {

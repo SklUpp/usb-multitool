@@ -32,6 +32,7 @@ class VentoyPluginSectionsUiTest {
     )
 
     private fun loaded() = VentoyPluginSectionsUi(
+        hasTheme = true,
         themeFile = "/ventoy/theme/alt.txt",
         menuAlias = listOf(VentoyPluginAliasUi("/ISO/a.iso", "Alpha")),
         autoMemdisk = listOf("/ISO/mem.iso"),

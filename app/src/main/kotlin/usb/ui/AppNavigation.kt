@@ -351,10 +351,30 @@ internal fun VentoyPluginsRoute(
         val loaded = sections ?: return@LaunchedEffect
         // After a successful deletion the re-read has no such section: drop the flag so the
         // fields become editable again instead of staying disabled for the visit.
-        if (!loaded.hasTheme) removeTheme = false
-        if (loaded.menuAlias.isEmpty()) removeMenuAlias = false
-        if (loaded.autoMemdisk.isEmpty()) removeAutoMemdisk = false
-        if (loaded.injection.isEmpty()) removeInjection = false
+        // A deleted section is gone from the re-read; clear both the flag and the stale
+        // draft value, otherwise the next Save silently writes the section back.
+        if (!loaded.hasTheme) {
+            if (removeTheme) themeFile = ""
+            removeTheme = false
+        }
+        if (loaded.menuAlias.isEmpty()) {
+            if (removeMenuAlias) {
+                menuAliasImage = ""
+                menuAliasLabel = ""
+            }
+            removeMenuAlias = false
+        }
+        if (loaded.autoMemdisk.isEmpty()) {
+            if (removeAutoMemdisk) autoMemdiskImage = ""
+            removeAutoMemdisk = false
+        }
+        if (loaded.injection.isEmpty()) {
+            if (removeInjection) {
+                injectionImage = ""
+                injectionArchive = ""
+            }
+            removeInjection = false
+        }
         if (themeFile.isBlank()) themeFile = loaded.themeFile.orEmpty()
         loaded.menuAlias.firstOrNull()?.let { alias ->
             if (menuAliasImage.isBlank()) menuAliasImage = alias.imagePath
@@ -512,8 +532,19 @@ internal fun VentoyPluginsRoute(
                     label = { Text(stringResource(R.string.vd_plugins_auto_memdisk_image_label)) },
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
                     singleLine = true,
+                    enabled = !removeAutoMemdisk,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (removeAutoMemdisk || sections?.autoMemdisk.orEmpty().isNotEmpty()) {
+                    SwitchRow(
+                        label = stringResource(
+                            R.string.vd_plugins_remove_auto_memdisk,
+                            sections?.autoMemdisk.orEmpty().size,
+                        ),
+                        checked = removeAutoMemdisk,
+                        onCheckedChange = { removeAutoMemdisk = it },
+                    )
+                }
                 OutlinedTextField(
                     value = injectionImage,
                     onValueChange = { injectionImage = it },

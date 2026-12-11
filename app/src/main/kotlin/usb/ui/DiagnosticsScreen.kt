@@ -129,7 +129,6 @@ fun DiagnosticsScreen(
     onPickRescueMap: () -> Unit = {},
     onPickRescueFolder: () -> Unit = {},
     onPickGptFile: () -> Unit = {},
-    onOpenBackupSettings: () -> Unit = {},
     onStartRescueBackup: () -> Unit = {},
     onCreateGptCopy: () -> Unit = {},
     /** Live persisted-grant check from the shell; required so a stale snapshot cannot ship. */
@@ -410,7 +409,6 @@ fun DiagnosticsScreen(
                 backupFolderGrantValid = backupFolderGrantValid,
                 onIntent = onIntent,
                 onPickBackupFolder = onPickBackupFolder,
-                onOpenBackupSettings = onOpenBackupSettings,
                 onStartRescueBackup = onStartRescueBackup,
                 onCreateGptCopy = onCreateGptCopy,
             )
@@ -559,13 +557,13 @@ private fun BackupCard(
     backupFolderGrantValid: () -> Boolean,
     onIntent: (UiIntent) -> Unit,
     onPickBackupFolder: () -> Unit,
-    onOpenBackupSettings: () -> Unit,
     onStartRescueBackup: () -> Unit,
     onCreateGptCopy: () -> Unit,
 ) {
     // The persisted SAF grant can vanish after startup while [AppUiState.backupFolderUsable]
     // still holds the old snapshot. Create clicks re-check the live grant: a lost grant
-    // publishes that fact and opens Settings, so no SAF chooser ever starts from here.
+    // publishes that fact and opens the folder picker, which is the only screen that can
+    // restore access (Settings has no backup control).
     val requestCreate: (() -> Unit) -> Unit = { create ->
         if (backupFolderGrantValid()) {
             create()
@@ -577,7 +575,7 @@ private fun BackupCard(
                     usable = false,
                 ),
             )
-            onOpenBackupSettings()
+            onPickBackupFolder()
         }
     }
     val backupFolderReady = state.backupFolderUsable
@@ -632,8 +630,8 @@ private fun BackupCard(
             }
         }
         if (!backupFolderReady) {
-            // Folder choice lives in Settings; create actions stay blocked until a usable
-            // tree is available. Restore keeps its own file path.
+            // Create actions stay blocked until a usable tree is available; the chooser
+            // below restores access. Restore keeps its own file path.
             val noticeText = stringResource(
                 if (state.backupFolderUri == null) {
                     R.string.msg_choose_backup_folder
@@ -641,8 +639,8 @@ private fun BackupCard(
                     R.string.msg_backup_folder_permission_lost
                 },
             )
-            val openSettingsLabel =
-                stringResource(R.string.diagnostics_backup_open_settings)
+            val chooseFolderLabel =
+                stringResource(R.string.diagnostics_backup_choose_folder)
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -664,11 +662,11 @@ private fun BackupCard(
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(
-                        onClick = onOpenBackupSettings,
+                        onClick = onPickBackupFolder,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(
-                            text = openSettingsLabel,
+                            text = chooseFolderLabel,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                     }

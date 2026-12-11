@@ -188,7 +188,7 @@
     <string name="usb_empty_filesystems">Поддерживаемые ФС: FAT, exFAT, NTFS, ext4.</string>
     <string name="usb_empty_bot_note">Приложение использует USB BOT (bulk-only transport). Мосты только с UAS не поддерживаются.</string>
     <string name="usb_empty_grant">Разрешить доступ к USB</string>
-    <string name="usb_empty_open_settings">Открыть настройки и справку</string>
+    <string name="usb_empty_open_settings">Открыть настройки</string>
     <string name="status_overwrite_title">Перезапись связи Ventoy</string>
     <string name="status_link_exists">Ссылка для %1$s уже существует.</string>
     <string name="status_overwrite">Перезаписать связь</string>

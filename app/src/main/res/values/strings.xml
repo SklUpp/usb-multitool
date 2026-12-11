@@ -188,7 +188,7 @@
     <string name="usb_empty_filesystems">Supported filesystems: FAT, exFAT, NTFS, ext4.</string>
     <string name="usb_empty_bot_note">This app uses USB BOT (bulk-only transport). UAS-only bridges are not supported.</string>
     <string name="usb_empty_grant">Grant USB permission</string>
-    <string name="usb_empty_open_settings">Open settings and guide</string>
+    <string name="usb_empty_open_settings">Open settings</string>
     <string name="status_overwrite_title">Ventoy link overwrite</string>
     <string name="status_link_exists">Link for %1$s already exists.</string>
     <string name="status_overwrite">Overwrite link</string>
