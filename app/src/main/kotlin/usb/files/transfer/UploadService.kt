@@ -305,6 +305,8 @@ object UploadService {
             ?: 0
         var resumePath: List<String>? =
             resume?.remainingRelative?.takeIf { resume.activeRoot != null && it.isNotEmpty() }
+        val resumeRemainingChildren =
+            resume?.remainingChildren?.takeIf { !it.isEmpty() && resumePath != null }
         try {
             for (source in sources.drop(startIndex)) {
                 if (!operation.isActive()) throw CancellationException("Upload cancelled")
@@ -322,6 +324,7 @@ object UploadService {
                     onProgress = onProgress,
                     relativePath = emptyList(),
                     resumePath = resumePath,
+                    resumeRemainingChildren = resumeRemainingChildren,
                     park = park,
                     onCursor = onCursor,
                     topRoot = source.name,
@@ -354,6 +357,7 @@ object UploadService {
         depth: Int = 0,
         relativePath: List<String> = emptyList(),
         resumePath: List<String>? = null,
+        resumeRemainingChildren: List<String>? = null,
         park: UploadParkState? = null,
         onCursor: (UploadCursor) -> Unit = {},
         topRoot: String? = null,
@@ -391,18 +395,29 @@ object UploadService {
             require(visited.add(dirKey)) { "SAF upload cycle at ${source.uri}" }
             try {
                 val children = sourceTree.listChildren(source.uri)
-                val startAt = resumePath
-                    ?.let { pending -> children.indexOfFirst { it.name == pending.first() } }
-                    ?.takeIf { it >= 0 }
-                    ?: 0
-                for ((index, child) in children.withIndex().drop(startAt)) {
+                val pendingName = resumePath?.firstOrNull()
+                // Provider listings have no order guarantee: when resuming at the level that
+                // parked, only names recorded in the cursor are still outstanding.
+                val pendingIsDirect = pendingName != null && resumePath?.size == 1
+                val ordered = if (pendingIsDirect && !resumeRemainingChildren.isNullOrEmpty()) {
+                    children.filter { it.name in resumeRemainingChildren }
+                } else {
+                    children
+                }
+                val startAt = if (pendingName != null && !pendingIsDirect) {
+                    ordered.indexOfFirst { it.name == pendingName }.takeIf { it >= 0 } ?: 0
+                } else {
+                    0
+                }
+                for ((index, child) in ordered.withIndex().drop(startAt)) {
                     if (!operation.isActive()) throw CancellationException("Upload cancelled")
                     val childName = FilesOperationPolicy.requireChildName(child.name, destDirReady)
-                    val childResume = if (resumePath != null && index == startAt) {
-                        resumePath.drop(1).takeIf { it.isNotEmpty() }
+                    val childResume = if (child.name == pendingName) {
+                        resumePath?.drop(1)?.takeIf { it.isNotEmpty() }
                     } else {
                         null
                     }
+                    park?.remainingChildren = ordered.drop(index).map { it.name }
                     uploadSafNode(
                         resolver = resolver,
                         source = child,
@@ -418,6 +433,7 @@ object UploadService {
                         depth = depth + 1,
                         relativePath = relativePath + childName,
                         resumePath = childResume,
+                        resumeRemainingChildren = null,
                         park = park,
                         onCursor = onCursor,
                         topRoot = topRoot,

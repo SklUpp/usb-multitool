@@ -462,6 +462,7 @@ class FilesOperationsBatchTest {
                 remainingRoots = listOf("docs"),
                 activeRoot = "docs",
                 remainingRelative = listOf("nested", "b.bin"),
+                remainingChildren = listOf("b.bin"),
                 ancestorUris = listOf(docs.toString()),
             ),
         )

@@ -561,14 +561,6 @@ class FilesCoordinator(
         }
         parkedBatchWork = null
         val resolver = resolver()
-        val folder = SafBackupFolder(resolver, Uri.parse(effect.treeUri))
-        val root = folder.rootDocument()
-            ?: SafDocument(
-                uri = folder.rootUri,
-                name = folder.displayName() ?: effect.treeUri,
-                isDirectory = true,
-                sizeBytes = null,
-            )
         val lastPark = java.util.concurrent.atomic.AtomicReference<FilesBatchConflictPark?>(null)
         val lastCursor = java.util.concurrent.atomic.AtomicReference<UploadCursor?>(null)
         withWritablePartitionId { partitionId ->
@@ -593,6 +585,14 @@ class FilesCoordinator(
             ) { operation ->
                 require(effect.matchesAttachment(state())) { "folder import target changed" }
                 volume.write(pin, partitionId, operation) { volume ->
+                    // Resolve the picked tree on the disk dispatcher: displayName() and
+                    // rootDocument() both issue ContentResolver queries.
+                    val folder = SafBackupFolder(resolver, Uri.parse(effect.treeUri))
+                    val root = folder.rootDocument()
+                    if (root == null) {
+                        intents(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
+                        throw IOException("selected source folder is not readable")
+                    }
                     try {
                         FilesOperations.uploadTree(
                             resolver = resolver,
@@ -857,14 +857,6 @@ class FilesCoordinator(
             return
         }
         val resolver = resolver()
-        val folder = SafBackupFolder(resolver, Uri.parse(parked.treeUri))
-        val root = folder.rootDocument()
-            ?: SafDocument(
-                uri = folder.rootUri,
-                name = folder.displayName() ?: parked.treeUri,
-                isDirectory = true,
-                sizeBytes = null,
-            )
         val conflictLabel = parked.conflict.pathLabel
         val lastPark = java.util.concurrent.atomic.AtomicReference<FilesBatchConflictPark?>(null)
         val lastCursor = java.util.concurrent.atomic.AtomicReference<UploadCursor?>(null)
@@ -880,6 +872,12 @@ class FilesCoordinator(
             ) { operation ->
                 require(parked.matchesAttachment(state())) { "folder import target changed" }
                 volume.write(pin, partitionId, operation) { volume ->
+                    val folder = SafBackupFolder(resolver, Uri.parse(parked.treeUri))
+                    val root = folder.rootDocument()
+                    if (root == null) {
+                        intents(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
+                        throw IOException("selected source folder is not readable")
+                    }
                     var first = true
                     try {
                         FilesOperations.uploadTree(

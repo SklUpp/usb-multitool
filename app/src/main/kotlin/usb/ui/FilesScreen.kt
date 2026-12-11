@@ -1173,7 +1173,7 @@ private fun FolderCard(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = if (bottomOverlay) 96.dp else 12.dp),
+                contentPadding = PaddingValues(bottom = if (bottomOverlay) 144.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 userScrollEnabled = true
             ) {

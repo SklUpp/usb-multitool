@@ -35,6 +35,7 @@ internal class UploadParkState(
     var remainingRoots: List<String>,
     var activeRoot: String? = null,
     var remainingRelative: List<String> = emptyList(),
+    var remainingChildren: List<String> = emptyList(),
     var ancestorUris: List<String> = emptyList(),
 ) {
     fun snapshot(): UploadCursor =
@@ -42,6 +43,7 @@ internal class UploadParkState(
             remainingRoots = remainingRoots,
             activeRoot = activeRoot,
             remainingRelative = remainingRelative,
+            remainingChildren = remainingChildren,
             ancestorUris = ancestorUris,
         )
 

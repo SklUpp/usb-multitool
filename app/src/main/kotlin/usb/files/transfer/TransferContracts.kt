@@ -28,12 +28,15 @@ data class DownloadCursor(
 /**
  * Park/resume cursor for SAF→USB tree uploads. [remainingRoots] are sibling names at the
  * destination level and keep the active root at their head (same shape as [DownloadCursor]);
- * when [activeRoot] is set, [remainingRelative] continues inside that source root and
- * [ancestorUris] preserves the source-URI chain for cycle-safe resume.
+ * when [activeRoot] is set, [remainingRelative] continues inside that source root,
+ * [remainingChildren] snapshots the unresolved sibling names of the directory that holds
+ * the pending entry (provider listings carry no order guarantee), and [ancestorUris]
+ * preserves the source-URI chain for cycle-safe resume.
  */
 data class UploadCursor(
     val remainingRoots: List<String> = emptyList(),
     val activeRoot: String? = null,
     val remainingRelative: List<String> = emptyList(),
+    val remainingChildren: List<String> = emptyList(),
     val ancestorUris: List<String> = emptyList(),
 )

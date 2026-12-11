@@ -31,6 +31,15 @@ class UploadCursorTest {
     }
 
     @Test
+    fun pendingKeepsUnresolvedSiblingSnapshot() {
+        val park = UploadParkState(listOf("dir"))
+        park.beginRoot("dir", "content://tree/dir")
+        park.remainingChildren = listOf("b.bin", "c.bin")
+        park.pending(listOf("b.bin"), listOf("content://tree/dir"))
+        assertEquals(listOf("b.bin", "c.bin"), park.snapshot().remainingChildren)
+    }
+
+    @Test
     fun finishingRootAdvancesAndClearsInsideState() {
         val park = UploadParkState(listOf("dir", "next"))
         park.beginRoot("dir", "content://tree/dir")
