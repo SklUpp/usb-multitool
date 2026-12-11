@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -187,142 +188,11 @@ internal fun <T> ExposedChoiceDropdown(
                         expanded = false
                         onSelect(value)
                     },
+                    // Announce which option is active; the menu itself has no other cue.
+                    modifier = Modifier.semantics { this.selected = value == selected },
                     contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                 )
             }
-        }
-    }
-}
-
-/** Label/value fact row; monospace keeps LBA, byte counts and IDs column-aligned. */
-@Composable
-internal fun Md3InfoRow(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    monospaceValue: Boolean = false,
-) {
-    // One dense fact row shared with every screen; a ListItem wasted 56 dp per fact.
-    InfoRow(
-        label = label,
-        value = value,
-        monospaceValue = monospaceValue,
-        modifier = modifier,
-    )
-}
-
-/** Switch row: [ListItem] semantics plus a real M3 [Switch] on the trailing edge. */
-@Composable
-internal fun Md3SwitchRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    hint: String? = null,
-) {
-    SwitchRow(
-        label = label,
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        enabled = enabled,
-        hint = hint,
-        modifier = modifier,
-    )
-}
-
-/** Compact status chip with a container/content pair from [LocalStatusColors] or the scheme. */
-@Composable
-internal fun Md3StatusChip(
-    text: String,
-    modifier: Modifier = Modifier,
-    container: Color = MaterialTheme.colorScheme.secondaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-) {
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = container,
-        contentColor = contentColor,
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** Count/state badge; same geometry as [Md3StatusChip] but capped for long labels. */
-@Composable
-internal fun Md3Badge(
-    text: String,
-    modifier: Modifier = Modifier,
-    container: Color = MaterialTheme.colorScheme.secondaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-) {
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = container,
-        contentColor = contentColor,
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
- * Centered empty state: optional glyph, headline and supporting hint. Used instead of a bare
- * left-aligned text line so an empty tab reads as a deliberate M3 state.
- */
-@Composable
-internal fun Md3EmptyHint(
-    text: String,
-    modifier: Modifier = Modifier,
-    glyph: AppGlyph? = null,
-    supporting: String? = null,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        glyph?.let {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(56.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    AppIcon(it, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        supporting?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }

@@ -75,8 +75,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -1183,7 +1185,10 @@ private fun GlobalSettingsEditorDialog(
                             text = it,
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.bringIntoViewRequester(applyProblemRequester),
+                            modifier = Modifier
+                                .bringIntoViewRequester(applyProblemRequester)
+                                // A validation failure appears without a tap: announce it.
+                                .semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
                     LazyColumn(
@@ -1316,7 +1321,9 @@ private fun GlobalSettingsEditorDialog(
                                     text = it,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.bringIntoViewRequester(customProblemRequester),
+                                    modifier = Modifier
+                                        .bringIntoViewRequester(customProblemRequester)
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
                                 )
                             }
                             Row(

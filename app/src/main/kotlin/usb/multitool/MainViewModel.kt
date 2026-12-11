@@ -3893,6 +3893,7 @@ class MainViewModel(
                                 requestToken = effect.requestToken,
                                 epoch = expectedEpoch,
                                 sections = VentoyPluginSectionsUi(
+                                    hasTheme = document.theme != null,
                                     themeFile = document.theme?.file,
                                     menuAlias = document.menuAlias.map {
                                         VentoyPluginAliasUi(it.imagePath, it.alias)

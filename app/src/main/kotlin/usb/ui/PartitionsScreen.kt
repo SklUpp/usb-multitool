@@ -2688,7 +2688,7 @@ private fun PartitionSelectStrip(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .clip(stripShape)
             .border(1.dp, outlineVariant, stripShape),
     ) {
@@ -2773,7 +2773,7 @@ private fun PartitionSelectStrip(
                     },
                 )
                 .width(contentWidth)
-                .height(52.dp),
+                .heightIn(min = 52.dp),
         ) {
             segments.forEachIndexed { index, segment ->
                 val partition = segment.partition
@@ -2800,10 +2800,23 @@ private fun PartitionSelectStrip(
                 val segmentWidth = widths[index]
                 val segmentSizeLabel = sizeLabel(segment)
                 val description = when {
-                    partition != null -> stringResource(
-                        R.string.partitions_strip_item_a11y_name,
-                        partition.name.ifBlank { partition.id },
-                    )
+                    partition != null -> buildString {
+                        append(
+                            stringResource(
+                                R.string.partitions_strip_item_a11y_name,
+                                partition.name.ifBlank { partition.id },
+                            ),
+                        )
+                        // Colour alone must not carry the special/reserved distinction.
+                        if (partition.special) {
+                            append(", ")
+                            append(stringResource(R.string.partitions_strip_legend_special))
+                        }
+                        if (partition.reserved) {
+                            append(", ")
+                            append(stringResource(R.string.partitions_strip_legend_reserved))
+                        }
+                    }
                     free != null && freeCreatable -> stringResource(
                         R.string.partitions_strip_free_tap_a11y,
                         segmentSizeLabel,

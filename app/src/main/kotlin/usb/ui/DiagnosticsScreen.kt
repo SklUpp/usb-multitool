@@ -186,6 +186,7 @@ fun DiagnosticsScreen(
                         hint = stringResource(R.string.diagnostics_self_test_hint),
                         enabled = state.actionsEnabled,
                         highlighted = true,
+                        actionLabel = stringResource(R.string.diagnostics_self_test_action),
                         onClick = { onIntent(UiIntent.RunSelfTest) },
                         modifier = Modifier.weight(1f),
                     )
@@ -194,6 +195,7 @@ fun DiagnosticsScreen(
                         title = stringResource(R.string.diagnostics_read_scan),
                         hint = stringResource(R.string.diagnostics_read_scan_hint),
                         enabled = state.actionsEnabled,
+                        actionLabel = stringResource(R.string.diagnostics_read_scan_action),
                         onClick = { onIntent(UiIntent.StartReadScan) },
                         modifier = Modifier.weight(1f),
                     )
@@ -942,7 +944,6 @@ private fun GptRepairCard(
             state.partitionScheme == usb.partition.TableScheme.GPT &&
             !state.partitionTableDamaged
         val repairLabel = stringResource(R.string.diagnostics_gpt_repair)
-        val repairA11y = stringResource(R.string.diagnostics_gpt_repair_a11y)
         FilledTonalButton(
             onClick = {
                 onIntent(UiIntent.RequestDestructive(DestructiveAction.GPT_REPAIR))
@@ -950,8 +951,7 @@ private fun GptRepairCard(
             enabled = repairEnabled,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .semantics { contentDescription = repairA11y },
+                .heightIn(min = 48.dp),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
         ) {
             GlyphIcon(glyph = Glyph.Gpt, size = 18.dp)
@@ -1018,6 +1018,7 @@ private fun DiagTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    actionLabel: String = title,
 ) {
     // Disabled tiles follow the M3 disabled tokens: a neutral onSurface container at 0.12
     // and content at 0.38, so a tile never looks tappable and never reads as an error.
@@ -1026,6 +1027,7 @@ private fun DiagTile(
         highlighted -> MaterialTheme.colorScheme.primaryContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
+    val recommendedLabel = stringResource(R.string.diagnostics_recommended)
     val content = if (highlighted) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
@@ -1041,9 +1043,18 @@ private fun DiagTile(
             .heightIn(min = 84.dp)
             .clickable(
                 enabled = enabled,
-                onClickLabel = title,
+                onClickLabel = actionLabel,
                 role = Role.Button,
                 onClick = onClick,
+            )
+            .then(
+                if (highlighted) {
+                    Modifier.semantics {
+                        stateDescription = recommendedLabel
+                    }
+                } else {
+                    Modifier
+                },
             ),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {

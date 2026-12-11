@@ -4,6 +4,7 @@
      Fill follows the content tint; geometry uses the 960-unit symbol grid. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
+    android:autoMirrored="true"
     android:height="24dp"
     android:viewportWidth="960"
     android:viewportHeight="960">

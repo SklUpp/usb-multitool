@@ -1647,6 +1647,8 @@ data class VentoyPluginInjectionUi(val imagePath: String, val archivePath: Strin
  * on-stick file; saving merges these sections and never rewrites other keys.
  */
 data class VentoyPluginSectionsUi(
+    /** A `theme` object exists even when it carries no `file` key. */
+    val hasTheme: Boolean = false,
     val themeFile: String? = null,
     val menuAlias: List<VentoyPluginAliasUi> = emptyList(),
     val autoMemdisk: List<String> = emptyList(),

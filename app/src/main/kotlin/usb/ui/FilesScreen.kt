@@ -288,7 +288,6 @@ fun FilesScreen(
     }
     // The FAB owns the bottom 96 dp safe zone; without it the list keeps its normal gap.
     val showUploadFab = uploading == null && canUpload
-    val uploadDescription = stringResource(R.string.files_copy_from_phone)
 
     if (state.filesVolumes.isEmpty()) {
         val probing = state.operation?.takeIf {
@@ -434,8 +433,7 @@ fun FilesScreen(
                 onClick = onRequestBatchUpload,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(16.dp)
-                    .semantics { contentDescription = uploadDescription },
+                    .padding(16.dp),
                 icon = { GlyphIcon(Glyph.Upload, size = 20.dp) },
                 text = { Text(stringResource(R.string.files_copy_from_phone)) },
             )

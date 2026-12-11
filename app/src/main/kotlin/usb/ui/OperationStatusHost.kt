@@ -28,9 +28,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -345,7 +347,8 @@ internal fun OperationStatusHost(
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
-                    maxLines = 2,
+                    // Large font scales need a third line for the refusal/failure reason.
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
@@ -369,7 +372,15 @@ internal fun OperationStatusHost(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = progressDescription },
+                        .semantics {
+                            contentDescription = progressDescription
+                            if (total > 0L) {
+                                progressBarRangeInfo = ProgressBarRangeInfo(
+                                    current = animatedFraction.value,
+                                    range = 0f..1f,
+                                )
+                            }
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -410,5 +421,6 @@ private fun ProgressPercentText(fraction: State<Float>) {
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }

@@ -103,6 +103,8 @@ internal fun RouteTopAppBar(
     val backLabel = stringResource(R.string.settings_back)
     TopAppBar(
         title = { Text(title) },
+        // Long route titles (SMART, plugins, MOK) must not clip at large font scales.
+        expandedHeight = adaptiveTopAppBarHeight(),
         navigationIcon = {
             IconButton(
                 onClick = onBack,
@@ -347,6 +349,12 @@ internal fun VentoyPluginsRoute(
     // revision key makes an unchanged file's re-read fill blanks again.
     LaunchedEffect(state.ventoyPluginSectionsRevision) {
         val loaded = sections ?: return@LaunchedEffect
+        // After a successful deletion the re-read has no such section: drop the flag so the
+        // fields become editable again instead of staying disabled for the visit.
+        if (!loaded.hasTheme) removeTheme = false
+        if (loaded.menuAlias.isEmpty()) removeMenuAlias = false
+        if (loaded.autoMemdisk.isEmpty()) removeAutoMemdisk = false
+        if (loaded.injection.isEmpty()) removeInjection = false
         if (themeFile.isBlank()) themeFile = loaded.themeFile.orEmpty()
         loaded.menuAlias.firstOrNull()?.let { alias ->
             if (menuAliasImage.isBlank()) menuAliasImage = alias.imagePath
@@ -459,7 +467,7 @@ internal fun VentoyPluginsRoute(
                     enabled = !removeTheme,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (sections?.themeFile != null) {
+                if (removeTheme || sections?.hasTheme == true) {
                     SwitchRow(
                         label = stringResource(R.string.vd_plugins_remove_theme),
                         checked = removeTheme,
@@ -488,9 +496,12 @@ internal fun VentoyPluginsRoute(
                     enabled = !removeMenuAlias,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                sections?.menuAlias?.takeIf { it.isNotEmpty() }?.let { existing ->
+                if (removeMenuAlias || sections?.menuAlias.orEmpty().isNotEmpty()) {
                     SwitchRow(
-                        label = stringResource(R.string.vd_plugins_remove_menu_alias, existing.size),
+                        label = stringResource(
+                            R.string.vd_plugins_remove_menu_alias,
+                            sections?.menuAlias.orEmpty().size,
+                        ),
                         checked = removeMenuAlias,
                         onCheckedChange = { removeMenuAlias = it },
                     )
@@ -525,9 +536,12 @@ internal fun VentoyPluginsRoute(
                     enabled = !removeInjection,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                sections?.injection?.takeIf { it.isNotEmpty() }?.let { existing ->
+                if (removeInjection || sections?.injection.orEmpty().isNotEmpty()) {
                     SwitchRow(
-                        label = stringResource(R.string.vd_plugins_remove_injection, existing.size),
+                        label = stringResource(
+                            R.string.vd_plugins_remove_injection,
+                            sections?.injection.orEmpty().size,
+                        ),
                         checked = removeInjection,
                         onCheckedChange = { removeInjection = it },
                     )

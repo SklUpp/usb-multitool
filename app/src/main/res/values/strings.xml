@@ -1125,4 +1125,7 @@
     <string name="msg_cannot_read_usb_detail">Cannot read the USB device: %1$s</string>
     <string name="msg_cannot_read_partition_table_detail">Cannot read the partition table: %1$s</string>
     <string name="diagnostics_exfat_repair_hint">Run Check first; Repair is enabled only when the check reports errors on this partition.</string>
+    <string name="diagnostics_recommended">Recommended</string>
+    <string name="diagnostics_self_test_action">Run self-test</string>
+    <string name="diagnostics_read_scan_action">Run read scan</string>
 </resources>
