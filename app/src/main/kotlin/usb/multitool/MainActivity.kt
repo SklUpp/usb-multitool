@@ -79,67 +79,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { /* result handled by state */ }
 
-    private val imagePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        if (uri == null) {
-            viewModel.onSafImagePickCancelled()
-            return@registerForActivityResult
-        }
-        // One-off pick: the transient read grant is enough; do not retain it.
-        viewModel.onSafImagePicked(uri)
-    }
-
-    private var rescuePickMapOnly = false
-    private val rescueFolderPicker = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
-        // One-off pick: keep only the transient grant.
-        viewModel.onRescueArchiveFolderPicked(uri, quiet = false)
-    }
-    private val rescueFilePicker = registerForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        val mapOnly = rescuePickMapOnly
-        rescuePickMapOnly = false
-        if (uri == null) return@registerForActivityResult
-        // One-off pick: keep only the transient grant.
-        viewModel.onRescueFilePicked(uri, mapOnly)
-    }
-
-    private val gptFilePicker = registerForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
-        // One-off pick: keep only the transient grant.
-        viewModel.onGptBackupPicked(uri)
-    }
-
     /**
-     * SAF document chosen as read-only Ventoy settings import input; Apply writes USB target.
-     *
-     * No attachment pin is kept here. The reducer pins the picked file to the live
-     * attachment when it accepts the selection and drops it when that stick is replaced, so
-     * a result that arrives after an Activity re-creation (or after a re-attach bumps the
-     * attach generation) is still delivered instead of being discarded on the way in.
+     * The single SAF launch/result owner. Every OpenDocument/OpenDocumentTree/
+     * OpenMultipleDocuments/CreateDocument request in this Activity goes through it so
+     * request generations, cancellation and process-death routing live in one place.
      */
-    private val ventoySettingsPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        // Picker cancel is silent by contract; nothing was chosen, so nothing is claimed.
-        if (uri == null) return@registerForActivityResult
-        // One-off pick: keep only the transient grant; the display-name query is binder I/O.
-        pickerEventsScope.launch {
-            val displayName = withContext(Dispatchers.IO) { documentDisplayName(uri) }
-            viewModel.onIntent(
-                UiIntent.SelectVentoySettingsDocument(
-                    uri = uri.toString(),
-                    displayName = displayName,
-                ),
-            )
-        }
-    }
+    private val safPicks = SafPickerFunnel(this)
 
     private fun documentDisplayName(uri: Uri): String? =
         runCatching {
@@ -162,53 +107,6 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Backup picker queue owns action pin and process-death marker lifecycle. */
-
-    private val backupFolderPicker = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { uri: Uri? ->
-        // Consumed for every result (including cancel) so a stale context cannot outlive it.
-        val pending = backupFolderLaunches.take()
-        if (uri == null) {
-            backupFolderLaunches.clearLostAction()
-            return@registerForActivityResult
-        }
-        pickerEventsScope.launch {
-            // Fail closed before touching the grant/folder: the stick may have been swapped
-            // while the system picker was in front.
-            if (pending != null) {
-                val check = checkBackupTarget(pending)
-                if (check != BackupTargetCheck.Attached) {
-                    backupFolderLaunches.clearLostAction()
-                    viewModel.onIntent(
-                        UiIntent.Status(UiMessage.Key(backupTargetMessage(check))),
-                    )
-                    return@launch
-                }
-            }
-            // Grant persistence and provider queries are binder I/O (Dispatchers.IO inside).
-            if (!viewModel.onBackupFolderPicked(uri)) {
-                return@launch
-            }
-            if (pending == null) {
-                // The action died with the old process: keep the folder choice but say so.
-                if (backupFolderLaunches.takeLostAction()) {
-                    viewModel.onIntent(
-                        UiIntent.Status(UiMessage.Key(UiMessageKey.BackupFolderActionLost)),
-                    )
-                }
-                return@launch
-            }
-            // Persisting the grant/querying the tree took time; re-check before the write starts.
-            val check = checkBackupTarget(pending)
-            if (check != BackupTargetCheck.Attached) {
-                viewModel.onIntent(
-                    UiIntent.Status(UiMessage.Key(backupTargetMessage(check))),
-                )
-                return@launch
-            }
-            viewModel.requestPinnedBackupAction(pending.action, pending)
-        }
-    }
 
     private enum class BackupTargetCheck { Attached, Changed, Unverifiable }
 
@@ -262,10 +160,7 @@ class MainActivity : ComponentActivity() {
      * Falls back to the in-memory journal when no trace file exists yet, so the export is
      * never an empty file on a fresh install.
      */
-    private val traceExportLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("text/plain"),
-    ) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
+    private fun onTraceExportPicked(uri: Uri) {
         val fallbackLines = viewModel.journalLines.toList()
         pickerEventsScope.launch {
             val written = withContext(Dispatchers.IO) {
@@ -287,20 +182,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** SMART report content snapshotted at launch time; SAF writing runs off main. */
-    private var pendingDiagnosticsReport: Pair<DiagnosticsExportFormat, String>? = null
-
-    private val diagnosticsExportLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
-    ) { uri: Uri? ->
-        val pending = pendingDiagnosticsReport
-        pendingDiagnosticsReport = null
-        if (uri == null || pending == null) return@registerForActivityResult
+    /** SAF writing of a SMART report snapshotted at launch time; runs off main. */
+    private fun onDiagnosticsExportPicked(uri: Uri, text: String) {
         pickerEventsScope.launch {
             val written = withContext(Dispatchers.IO) {
                 runCatching {
                     contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(pending.second.toByteArray(Charsets.UTF_8))
+                        out.write(text.toByteArray(Charsets.UTF_8))
                     } ?: error("cannot open the export target")
                 }.isSuccess
             }
@@ -357,14 +245,24 @@ class MainActivity : ComponentActivity() {
             logLines = viewModel.journalLines,
             facts = facts,
         )
-        pendingDiagnosticsReport = format to text
-        runCatching {
-            diagnosticsExportLauncher.launch("usb-multitool-smart-report.${format.extension}")
-        }.onFailure {
-            pendingDiagnosticsReport = null
-            viewModel.onIntent(
-                UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)),
-            )
+        val result = safPicks.launch(
+            SafLaunchRequest.CreateDocument(
+                kind = SafPickKind.DiagnosticsExport,
+                mime = SafCreateMime.Binary,
+                suggestedName = "usb-multitool-smart-report.${format.extension}",
+            ) { outcome ->
+                when (outcome) {
+                    is SafOutcome.Picked -> onDiagnosticsExportPicked(outcome.uri, text)
+                    is SafOutcome.Dismissed ->
+                        if (outcome.reason == SafDismissReason.LaunchFailed) {
+                            safPickerUnavailable()
+                        }
+                    is SafOutcome.PickedMany -> Unit
+                }
+            },
+        )
+        if (result == SafLaunchResult.Busy) {
+            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerBusy)))
         }
     }
 
@@ -390,6 +288,7 @@ class MainActivity : ComponentActivity() {
                         ),
                     )
                 } ?: viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerTimedOut)))
+                releaseWindowsImportLaunch()
             },
             onInvalidated = { context ->
                 val session = context.pickSessionId
@@ -403,16 +302,22 @@ class MainActivity : ComponentActivity() {
                         ),
                     )
                 }
+                releaseWindowsImportLaunch()
             },
         )
     }
 
-    /** SAF document picked for a phone-to-stick import (ActivityResultContracts.OpenDocument). */
-    private val windowsImportLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? -> onWindowsImportResult(uri) }
+    /**
+     * Retire our side of a Windows pick exactly once: clear the restored launch gate and
+     * drop the funnel latch so the next import is not reported busy forever.
+     */
+    private fun releaseWindowsImportLaunch() {
+        windowsImportLaunchOutstanding = false
+        windowsImportLaunchCode = -1
+        safPicks.cancel(SafPickKind.WindowsImport)
+    }
 
-    /** Shared by the registered launcher and the recovery test seam. */
+    /** Shared by the funnel and the recovery test seam. */
     internal fun onWindowsImportResult(uri: Uri?) {
         windowsImportLaunchOutstanding = false
         val expected = windowsImportLaunchCode
@@ -561,18 +466,31 @@ class MainActivity : ComponentActivity() {
             return
         }
         windowsImportLaunchOutstanding = true
-        if (runCatching { windowsImportLauncher.launch(arrayOf("*/*")) }.isFailure) {
-            windowsImportLaunchOutstanding = false
-            windowsImportLaunchCode = -1
-            windowsImportCoordinator.launchFailed()
-            viewModel.onIntent(
-                UiIntent.WindowsImportPickerFinished(
-                    effect.pickSessionId,
-                    cancelled = false,
-                    failure = UiMessageKey.ImportPickerUnavailable,
-                    launchSource = usb.ui.FilesPickLaunchSource.Phone,
+        when (
+            launchSaf(
+                SafLaunchRequest.OpenDocument(
+                    SafPickKind.WindowsImport,
+                    arrayOf("*/*"),
+                    ::handleSafOutcome,
                 ),
             )
+        ) {
+            SafLaunchResult.Launched -> Unit
+            SafLaunchResult.Failed ->
+                // The dismissal handler retired the coordinator and published the failure.
+                Unit
+            SafLaunchResult.Busy -> {
+                windowsImportCoordinator.launchFailed()
+                releaseWindowsImportLaunch()
+                viewModel.onIntent(
+                    UiIntent.WindowsImportPickerFinished(
+                        effect.pickSessionId,
+                        cancelled = false,
+                        failure = UiMessageKey.ImportPickerBusy,
+                        launchSource = usb.ui.FilesPickLaunchSource.Phone,
+                    ),
+                )
+            }
         }
     }
 
@@ -608,11 +526,23 @@ class MainActivity : ComponentActivity() {
         windowsImportLaunchCode =
             (start as usb.ui.WindowsImportLaunch.Starting).context.requestCode
         windowsImportLaunchOutstanding = true
-        if (runCatching { windowsImportLauncher.launch(arrayOf("*/*")) }.isFailure) {
-            windowsImportLaunchOutstanding = false
-            windowsImportLaunchCode = -1
-            windowsImportCoordinator.launchFailed()
-            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)))
+        when (
+            launchSaf(
+                SafLaunchRequest.OpenDocument(
+                    SafPickKind.WindowsImport,
+                    arrayOf("*/*"),
+                    ::handleSafOutcome,
+                ),
+            )
+        ) {
+            SafLaunchResult.Launched -> Unit
+            SafLaunchResult.Failed ->
+                // The dismissal handler retired the coordinator and published the failure.
+                Unit
+            SafLaunchResult.Busy -> {
+                windowsImportCoordinator.launchFailed()
+                releaseWindowsImportLaunch()
+            }
         }
     }
     /** Multi/dir download pin before OpenDocumentTree; cleared on detach/result. */
@@ -621,41 +551,36 @@ class MainActivity : ComponentActivity() {
     /** Upload pin before OpenMultipleDocuments; cleared on detach/result. */
     private val batchUploadPicker: PickerSlot<UploadTarget>
         get() = viewModel.safPicker.batchUpload
-    private val batchDownloadTreeLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { uri: Uri? ->
+    private fun onBatchDownloadPicked(uri: Uri) {
         val selection = batchDownloadPicker.clear()
-        if (uri == null) return@registerForActivityResult
         if (selection == null) {
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
-            return@registerForActivityResult
+            return
         }
         if (selection.stageVerdict(viewModel.state) != PickerVerdict.Ok) {
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
-            return@registerForActivityResult
+            return
         }
         // One-off batch target: transient write grant is enough.
         viewModel.onIntent(UiIntent.DownloadBatch(selection, uri.toString()))
     }
 
-    private val batchUploadDocsLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris: List<Uri> ->
+    private fun onBatchUploadDocumentsPicked(uris: List<Uri>) {
         val target = batchUploadPicker.clear()
         if (uris.isEmpty()) {
             viewModel.onIntent(
                 UiIntent.Status(UiMessage.Key(UiMessageKey.UploadSelectionEmpty)),
             )
-            return@registerForActivityResult
+            return
         }
         // One-off multi-document pick: transient read grants only.
         if (target == null) {
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
-            return@registerForActivityResult
+            return
         }
         if (target.verdict(viewModel.state) != PickerVerdict.Ok) {
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.TargetChanged)))
-            return@registerForActivityResult
+            return
         }
         viewModel.queueBatchUpload(
             UiIntent.UploadBatchDocs(
@@ -666,14 +591,11 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private val batchUploadFolderLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { uri: Uri? ->
+    private fun onBatchUploadFolderPicked(uri: Uri) {
         val target = batchUploadPicker.clear()
-        if (uri == null) return@registerForActivityResult
         if (target == null) {
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
-            return@registerForActivityResult
+            return
         }
         // One-off folder pick: transient read grants for the tree are enough.
         viewModel.onIntent(
@@ -686,6 +608,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchBatchUploadFolder() {
+        if (batchUploadPicker.pending != null) {
+            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickActive)))
+            return
+        }
         val live = viewModel.state
         val device = live.device
         val partition = live.selectedPartition()
@@ -698,15 +624,26 @@ class MainActivity : ComponentActivity() {
             attachment = UiAttachmentPin(device, partition),
         )
         batchUploadPicker.clear()
-        batchUploadPicker.stage(target)
-        runCatching { batchUploadFolderLauncher.launch(null) }
-            .onFailure {
-                batchUploadPicker.clear()
-                viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)))
-            }
+        if (batchUploadPicker.stage(target) == null) {
+            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickActive)))
+            return
+        }
+        when (
+            launchSaf(
+                SafLaunchRequest.OpenTree(SafPickKind.BatchUploadFolder, ::handleSafOutcome),
+            )
+        ) {
+            SafLaunchResult.Launched -> Unit
+            SafLaunchResult.Busy,
+            SafLaunchResult.Failed -> batchUploadPicker.clear()
+        }
     }
 
     private fun launchBatchUpload() {
+        if (batchUploadPicker.pending != null) {
+            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickActive)))
+            return
+        }
         val live = viewModel.state
         val device = live.device
         val partition = live.selectedPartition()
@@ -719,12 +656,23 @@ class MainActivity : ComponentActivity() {
             attachment = UiAttachmentPin(device, partition),
         )
         batchUploadPicker.clear()
-        batchUploadPicker.stage(target)
-        runCatching { batchUploadDocsLauncher.launch(arrayOf("*/*")) }
-            .onFailure {
-                batchUploadPicker.clear()
-                viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)))
-            }
+        if (batchUploadPicker.stage(target) == null) {
+            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickActive)))
+            return
+        }
+        when (
+            launchSaf(
+                SafLaunchRequest.OpenMultipleDocuments(
+                    SafPickKind.BatchUploadDocuments,
+                    arrayOf("*/*"),
+                    ::handleSafOutcome,
+                ),
+            )
+        ) {
+            SafLaunchResult.Launched -> Unit
+            SafLaunchResult.Busy,
+            SafLaunchResult.Failed -> batchUploadPicker.clear()
+        }
     }
 
     private val usbAttachController by lazy {
@@ -757,6 +705,9 @@ class MainActivity : ComponentActivity() {
                     override fun onSelectionCleared() {
                         batchDownloadPicker.clear()
                         batchUploadPicker.clear()
+                        safPicks.cancel(SafPickKind.BatchDownload)
+                        safPicks.cancel(SafPickKind.BatchUploadDocuments)
+                        safPicks.cancel(SafPickKind.BatchUploadFolder)
                     }
 
                     override fun onUasOnlyAttached(device: UsbDevice) {
@@ -768,20 +719,184 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private val downloadLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
-    ) { uri: Uri? ->
+    private fun onDownloadPicked(uri: Uri) {
         val binding = viewModel.pendingDownloadBinding
         if (binding == null) {
-            if (uri != null) viewModel.discardPickedDownload(uri)
+            viewModel.discardPickedDownload(uri)
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.StaleStagedImage)))
-            return@registerForActivityResult
-        }
-        if (uri == null) {
-            viewModel.pickerLaunchFailed(binding)
-            return@registerForActivityResult
+            return
         }
         viewModel.submitDownloadResult(binding, uri)
+    }
+
+    /** Applies a chosen backup tree, re-checking the pinned action before any write starts. */
+    private fun onBackupFolderPicked(uri: Uri) {
+        // Consumed for every result (including cancel) so a stale context cannot outlive it.
+        val pending = backupFolderLaunches.take()
+        pickerEventsScope.launch {
+            // Fail closed before touching the grant/folder: the stick may have been swapped
+            // while the system picker was in front.
+            if (pending != null) {
+                val check = checkBackupTarget(pending)
+                if (check != BackupTargetCheck.Attached) {
+                    backupFolderLaunches.clearLostAction()
+                    viewModel.onIntent(
+                        UiIntent.Status(UiMessage.Key(backupTargetMessage(check))),
+                    )
+                    return@launch
+                }
+            }
+            // Grant persistence and provider queries are binder I/O (Dispatchers.IO inside).
+            if (!viewModel.onBackupFolderPicked(uri)) {
+                return@launch
+            }
+            if (pending == null) {
+                // The action died with the old process: keep the folder choice but say so.
+                if (backupFolderLaunches.takeLostAction()) {
+                    viewModel.onIntent(
+                        UiIntent.Status(UiMessage.Key(UiMessageKey.BackupFolderActionLost)),
+                    )
+                }
+                return@launch
+            }
+            // Persisting the grant/querying the tree took time; re-check before the write starts.
+            val check = checkBackupTarget(pending)
+            if (check != BackupTargetCheck.Attached) {
+                viewModel.onIntent(
+                    UiIntent.Status(UiMessage.Key(backupTargetMessage(check))),
+                )
+                return@launch
+            }
+            viewModel.requestPinnedBackupAction(pending.action, pending)
+        }
+    }
+
+    private fun onBackupFolderDismissed() {
+        backupFolderLaunches.take()
+        backupFolderLaunches.clearLostAction()
+    }
+
+    /**
+     * Single launch entry for every SAF request. Busy is reported here; launch failure is
+     * published by the funnel as a typed dismissal so the purpose handler can retire its
+     * own pending context.
+     */
+    private fun launchSaf(request: SafLaunchRequest): SafLaunchResult {
+        val result = safPicks.launch(request)
+        if (result == SafLaunchResult.Busy) {
+            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerBusy)))
+        }
+        return result
+    }
+
+    private fun safPickerUnavailable() {
+        viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)))
+    }
+
+    /** Typed result dispatcher: the funnel already selected exactly one pending purpose. */
+    private fun handleSafOutcome(outcome: SafOutcome) {
+        when (outcome) {
+            is SafOutcome.Picked -> handleSafPicked(outcome)
+            is SafOutcome.PickedMany -> handleSafPickedMany(outcome)
+            is SafOutcome.Dismissed -> handleSafDismissed(outcome)
+        }
+    }
+
+    private fun handleSafPicked(outcome: SafOutcome.Picked) {
+        when (outcome.kind) {
+            SafPickKind.Image -> viewModel.onSafImagePicked(outcome.uri)
+            SafPickKind.RescueFolder ->
+                viewModel.onRescueArchiveFolderPicked(outcome.uri, quiet = false)
+            SafPickKind.RescueFile ->
+                viewModel.onRescueFilePicked(outcome.uri, mapOnly = false)
+            SafPickKind.RescueMap ->
+                viewModel.onRescueFilePicked(outcome.uri, mapOnly = true)
+            SafPickKind.GptBackup -> viewModel.onGptBackupPicked(outcome.uri)
+            SafPickKind.VentoySettings -> onVentoySettingsPicked(outcome.uri)
+            SafPickKind.BackupFolder -> onBackupFolderPicked(outcome.uri)
+            SafPickKind.WindowsImport -> onWindowsImportResult(outcome.uri)
+            SafPickKind.BatchDownload -> onBatchDownloadPicked(outcome.uri)
+            SafPickKind.BatchUploadDocuments -> Unit
+            SafPickKind.BatchUploadFolder -> onBatchUploadFolderPicked(outcome.uri)
+            SafPickKind.Download -> onDownloadPicked(outcome.uri)
+            SafPickKind.TraceExport -> onTraceExportPicked(outcome.uri)
+            // The request-specific closure owns the report payload.
+            SafPickKind.DiagnosticsExport -> Unit
+        }
+    }
+
+    private fun handleSafPickedMany(outcome: SafOutcome.PickedMany) {
+        when (outcome.kind) {
+            SafPickKind.BatchUploadDocuments -> onBatchUploadDocumentsPicked(outcome.uris)
+            else -> Unit
+        }
+    }
+
+    private fun handleSafDismissed(outcome: SafOutcome.Dismissed) {
+        val launchFailed = outcome.reason == SafDismissReason.LaunchFailed
+        when (outcome.kind) {
+            SafPickKind.Image ->
+                if (launchFailed) {
+                    safPickerUnavailable()
+                } else {
+                    viewModel.onSafImagePickCancelled()
+                }
+            SafPickKind.RescueFolder,
+            SafPickKind.RescueFile,
+            SafPickKind.RescueMap,
+            SafPickKind.GptBackup,
+            SafPickKind.VentoySettings,
+            SafPickKind.TraceExport -> if (launchFailed) safPickerUnavailable()
+            SafPickKind.BackupFolder ->
+                if (launchFailed) {
+                    backupFolderLaunches.cancel()
+                    safPickerUnavailable()
+                } else {
+                    onBackupFolderDismissed()
+                }
+            SafPickKind.WindowsImport ->
+                if (launchFailed) {
+                    windowsImportCoordinator.launchFailed()
+                    releaseWindowsImportLaunch()
+                    safPickerUnavailable()
+                } else {
+                    onWindowsImportResult(null)
+                }
+            SafPickKind.BatchDownload -> {
+                batchDownloadPicker.clear()
+                if (launchFailed) safPickerUnavailable()
+            }
+            SafPickKind.BatchUploadDocuments,
+            SafPickKind.BatchUploadFolder -> {
+                batchUploadPicker.clear()
+                if (launchFailed) safPickerUnavailable()
+            }
+            SafPickKind.Download -> {
+                val binding = viewModel.pendingDownloadBinding
+                if (binding != null) {
+                    viewModel.pickerLaunchFailed(binding)
+                } else {
+                    viewModel.onIntent(
+                        UiIntent.Status(UiMessage.Key(UiMessageKey.StaleStagedImage)),
+                    )
+                }
+                if (launchFailed) safPickerUnavailable()
+            }
+            // The request-specific closure owns the report payload.
+            SafPickKind.DiagnosticsExport -> Unit
+        }
+    }
+
+    private fun onVentoySettingsPicked(uri: Uri) {
+        pickerEventsScope.launch {
+            val displayName = withContext(Dispatchers.IO) { documentDisplayName(uri) }
+            viewModel.onIntent(
+                UiIntent.SelectVentoySettingsDocument(
+                    uri = uri.toString(),
+                    displayName = displayName,
+                ),
+            )
+        }
     }
 
     /**
@@ -806,11 +921,19 @@ class MainActivity : ComponentActivity() {
             )
         when (start) {
             is BackupFolderLaunch.Starting -> {
-                if (runCatching { backupFolderPicker.launch(null) }.isFailure) {
-                    backupFolderLaunches.cancel()
-                    viewModel.onIntent(
-                        UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)),
+                when (
+                    launchSaf(
+                        SafLaunchRequest.OpenTree(
+                            SafPickKind.BackupFolder,
+                            ::handleSafOutcome,
+                        ),
                     )
+                ) {
+                    SafLaunchResult.Launched -> Unit
+                    SafLaunchResult.Failed ->
+                        // The dismissal handler cancelled the queued action and reported it.
+                        Unit
+                    SafLaunchResult.Busy -> backupFolderLaunches.cancel()
                 }
             }
             BackupFolderLaunch.Busy ->
@@ -870,9 +993,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureSystemBars(resolveDarkTheme())
-        // The map-vs-image choice can be pending while the picker is in front across
-        // Activity recreation; lose it and the result would be applied as the wrong kind.
-        rescuePickMapOnly = savedInstanceState?.getBoolean(STATE_RESCUE_PICK_MAP_ONLY) ?: false
         // Transfer knobs are read once per operation, so persisted values must be live
         // before the first disk action; the SharedPreferences read stays off the main thread.
         pickerEventsScope.launch(Dispatchers.IO) {
@@ -902,19 +1022,43 @@ class MainActivity : ComponentActivity() {
         windowsImportLaunchOutstanding =
             (savedInstanceState?.getBoolean(STATE_WINDOWS_IMPORT_OUTSTANDING, false) ?: false) &&
                 windowsImportLaunchCode >= 0
+        // A system result re-delivered after recreation is routed by its saved purpose, not
+        // by whichever screen is visible. Export payloads are not recoverable and stay inert.
+        safPicks.restore(savedState) { kind ->
+            if (kind == SafPickKind.DiagnosticsExport) {
+                null
+            } else {
+                { outcome -> handleSafOutcome(outcome) }
+            }
+        }
         pickerEventsScope.launch {
             viewModel.pickerEvents.collect { event ->
                 when (event) {
                     is UiEffect.DownloadPickerReady -> {
                         if (!viewModel.claimPickerLaunch(event.requestId, event.binding)) return@collect
-                        try {
-                            downloadLauncher.launch(event.suggestedName)
-                        } catch (_: RuntimeException) {
-                            viewModel.pickerLaunchFailed(event.binding, event.requestId)
-                            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)))
+                        when (
+                            launchSaf(
+                                SafLaunchRequest.CreateDocument(
+                                    kind = SafPickKind.Download,
+                                    mime = SafCreateMime.Binary,
+                                    suggestedName = event.suggestedName,
+                                    onOutcome = ::handleSafOutcome,
+                                ),
+                            )
+                        ) {
+                            SafLaunchResult.Launched -> Unit
+                            SafLaunchResult.Failed ->
+                                // The dismissal handler released the claimed slot.
+                                Unit
+                            SafLaunchResult.Busy ->
+                                viewModel.pickerLaunchFailed(event.binding, event.requestId)
                         }
                     }
-                    is UiEffect.CancelPendingWindowsImport -> windowsImportCoordinator.cancelByPickSession(event.pickSessionId)
+                    is UiEffect.CancelPendingWindowsImport -> {
+                        if (windowsImportCoordinator.cancelByPickSession(event.pickSessionId)) {
+                            releaseWindowsImportLaunch()
+                        }
+                    }
                     is UiEffect.LaunchWindowsImport -> launchPinnedWindowsImport(event)
                     else -> Unit
                 }
@@ -939,7 +1083,13 @@ class MainActivity : ComponentActivity() {
                 },
                 onPickImage = {
                     // A raw image may be called anything; filtering by MIME hid real files.
-                    imagePickerLauncher.launch(arrayOf("*/*"))
+                    launchSaf(
+                        SafLaunchRequest.OpenDocument(
+                            SafPickKind.Image,
+                            arrayOf("*/*"),
+                            ::handleSafOutcome,
+                        ),
+                    )
                 },
                 onRequestUsbPermission = {
                     usbAttachController.requestPermissionForAttached()
@@ -948,15 +1098,31 @@ class MainActivity : ComponentActivity() {
                 viewModel.stageDownloadForPicker(binding)
             },
                 onRequestBatchDownload = { selection ->
-                    batchDownloadPicker.clear()
-                    batchDownloadPicker.stage(selection)
-                    runCatching { batchDownloadTreeLauncher.launch(null) }
-                        .onFailure {
-                            batchDownloadPicker.clear()
+                    if (batchDownloadPicker.pending != null) {
+                        viewModel.onIntent(
+                            UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickActive)),
+                        )
+                    } else {
+                        batchDownloadPicker.clear()
+                        if (batchDownloadPicker.stage(selection) == null) {
                             viewModel.onIntent(
-                                UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)),
+                                UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickActive)),
                             )
+                        } else {
+                            when (
+                                launchSaf(
+                                    SafLaunchRequest.OpenTree(
+                                        SafPickKind.BatchDownload,
+                                        ::handleSafOutcome,
+                                    ),
+                                )
+                            ) {
+                                SafLaunchResult.Launched -> Unit
+                                SafLaunchResult.Busy,
+                                SafLaunchResult.Failed -> batchDownloadPicker.clear()
+                            }
                         }
+                    }
                 },
                 onRequestBatchUpload = { launchBatchUpload() },
                 onRequestBatchUploadFolder = { launchBatchUploadFolder() },
@@ -974,28 +1140,52 @@ class MainActivity : ComponentActivity() {
                 },
                 onPickVentoySettingsFile = {
                     // Any name and MIME type: the engine validates the JSON, not the label.
-                    ventoySettingsPickerLauncher.launch(arrayOf("*/*"))
+                    launchSaf(
+                        SafLaunchRequest.OpenDocument(
+                            SafPickKind.VentoySettings,
+                            arrayOf("*/*"),
+                            ::handleSafOutcome,
+                        ),
+                    )
                 },
                 onPickBackupFolder = {
                     openBackupFolderPicker(BackupFolderAction.ChangeFolder)
                 },
                 onPickRescueFile = {
-                    rescuePickMapOnly = false
-                    rescueFilePicker.launch(arrayOf("*/*"))
+                    launchSaf(
+                        SafLaunchRequest.OpenDocument(
+                            SafPickKind.RescueFile,
+                            arrayOf("*/*"),
+                            ::handleSafOutcome,
+                        ),
+                    )
                 },
                 onPickRescueFolder = {
-                    runCatching { rescueFolderPicker.launch(null) }
-                        .onFailure {
-                            viewModel.onIntent(
-                                UiIntent.Status(UiMessage.Key(UiMessageKey.ImportPickerUnavailable)),
-                            )
-                        }
+                    launchSaf(
+                        SafLaunchRequest.OpenTree(
+                            SafPickKind.RescueFolder,
+                            ::handleSafOutcome,
+                        ),
+                    )
                 },
                 onPickRescueMap = {
-                    rescuePickMapOnly = true
-                    rescueFilePicker.launch(arrayOf("*/*"))
+                    launchSaf(
+                        SafLaunchRequest.OpenDocument(
+                            SafPickKind.RescueMap,
+                            arrayOf("*/*"),
+                            ::handleSafOutcome,
+                        ),
+                    )
                 },
-                onPickGptFile = { gptFilePicker.launch(arrayOf("*/*")) },
+                onPickGptFile = {
+                    launchSaf(
+                        SafLaunchRequest.OpenDocument(
+                            SafPickKind.GptBackup,
+                            arrayOf("*/*"),
+                            ::handleSafOutcome,
+                        ),
+                    )
+                },
                 onStartRescueBackup = {
                     viewModel.startCreateWithBackupFolder(BackupFolderAction.RescueBackup)
                 },
@@ -1006,7 +1196,14 @@ class MainActivity : ComponentActivity() {
                 // path still re-verifies it in requireBackupFolder() before opening the disk.
                 backupFolderGrantValid = { viewModel.hasUsableBackupFolder() },
                 onExportTrace = {
-                    traceExportLauncher.launch("usb-multitool-trace.log")
+                    launchSaf(
+                        SafLaunchRequest.CreateDocument(
+                            kind = SafPickKind.TraceExport,
+                            mime = SafCreateMime.Text,
+                            suggestedName = "usb-multitool-trace.log",
+                            onOutcome = ::handleSafOutcome,
+                        ),
+                    )
                 },
                 onExportDiagnostics = ::exportDiagnostics,
             )
@@ -1060,7 +1257,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(STATE_WINDOWS_IMPORT_OUTSTANDING, windowsImportLaunchOutstanding)
         viewModel.safPicker.save(outState)
         backupFolderLaunches.saveState(outState)
-        outState.putBoolean(STATE_RESCUE_PICK_MAP_ONLY, rescuePickMapOnly)
+        safPicks.save(outState)
     }
 
     override fun onStart() {
@@ -1095,7 +1292,6 @@ class MainActivity : ComponentActivity() {
         // for it at startup because Ventoy assets and downloads are app-private now.
     }
     companion object {
-        private const val STATE_RESCUE_PICK_MAP_ONLY = "usb.multitool.RESCUE_PICK_MAP_ONLY"
         private const val STATE_WINDOWS_IMPORT_LAUNCH_CODE =
             "usb.multitool.WINDOWS_IMPORT_LAUNCH_CODE"
         private const val STATE_WINDOWS_IMPORT_OUTSTANDING =
