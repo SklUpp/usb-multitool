@@ -49,6 +49,7 @@ import usb.device.TransferTuning
 import usb.device.UsbDisk
 import usb.device.withWriteTracking
 import usb.service.DiskController
+import usb.service.DiskWorkAccess
 import usb.operation.DiskOperation
 import usb.service.OperationHandle
 import usb.service.OperationToken
@@ -130,6 +131,8 @@ internal fun isGptBackupName(name: String): Boolean =
 class MainViewModel(
     application: Application,
     private val savedStateHandle: SavedStateHandle,
+    /** Disk port; production default is the process singleton, tests inject a fake. */
+    private val disk: DiskWorkAccess = DiskController.get(),
 ) : AndroidViewModel(application) {
     /** Unit tests may construct without a host-owned handle. */
     constructor(application: Application) : this(application, SavedStateHandle())
@@ -374,7 +377,7 @@ class MainViewModel(
             scope = scope,
             volume = filesSession,
             runner = filesOperationRunner,
-            submitter = DiskController.get(),
+            submitter = disk,
             pin = ::currentAttachmentPin,
             state = { state },
             intents = { onIntent(it) },
@@ -496,7 +499,7 @@ class MainViewModel(
             openMounted = { partitionId, writable, pin, lease ->
                 usbOpenBoundary.openMountedFilesVolume(partitionId, writable, pin, lease)
             },
-            claim = DiskController.get().usbClaim,
+            claim = disk.usbClaim,
         )
     private val filesOperationRunner = FilesOperationRunner(filesSession)
     private val usbOpenBoundary: UsbOpenBoundary by lazy {
@@ -578,6 +581,7 @@ class MainViewModel(
         scope.cancel()
         // Close off the main thread: umount/sync can block for seconds–minutes.
         // Process-lifetime DiskController scope survives this ViewModel cancel.
+        // Process-IO scope is not on the UI port (see ADR-002): teardown must survive VM cancel.
         DiskController.get().runProcessIo {
             val error = try {
                 sessionToClose.close()
@@ -1196,7 +1200,7 @@ class MainViewModel(
                     }
                 }
                 val token = nextOperationToken()
-                val handle = DiskController.get().submit(op, token)
+                val handle = disk.submit(op, token)
                 activeHandles.add(handle)
                 onIntent(
                     UiIntent.OperationBegan(
@@ -1405,7 +1409,7 @@ class MainViewModel(
         if (isNewDevice) {
             scope.launch(Dispatchers.IO) { closeFilesVolumeUpToEpoch(previousFence) }
         }
-        DiskController.get().onConnected(key)
+        disk.onConnected(key)
         if (manager != null) {
             usbManager = manager
         }
@@ -1570,7 +1574,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         scope.launch {
             try {
@@ -1784,7 +1788,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         scope.launch {
             try {
@@ -1851,7 +1855,7 @@ class MainViewModel(
         // bumps the generation first (pending permission) still cannot hide this stale mount.
         val detachedFence = filesSession.mountFence()
         scope.launch(Dispatchers.IO) { closeFilesVolumeUpToEpoch(detachedFence) }
-        DiskController.get().onDisconnected()
+        disk.onDisconnected()
         onIntent(UiIntent.DeviceChanged(presence = DevicePresence.Disconnected))
     }
 
@@ -1893,7 +1897,7 @@ class MainViewModel(
             return
         }
         if (state.isRunning || state.operation?.state == OperationState.Queued ||
-            DiskController.get().executor.hasOutstandingWork() || activeHandles.isNotEmpty()
+            disk.hasOutstandingWork() || activeHandles.isNotEmpty()
         ) {
             onIntent(
                 UiIntent.EjectResulted(
@@ -2274,7 +2278,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         windowsImageHandle = handle
         activeHandles.add(handle)
         scope.launch {
@@ -2351,7 +2355,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         scope.launch {
             try {
@@ -2505,7 +2509,7 @@ class MainViewModel(
                 val token = nextOperationToken()
                 val handle =
                     try {
-                        DiskController.get().submit(op, token)
+                        disk.submit(op, token)
                     } catch (failure: Throwable) {
                         finishInspection()
                         return@launch
@@ -2832,7 +2836,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandle = handle
         activeHandles.add(handle)
         onIntent(
@@ -2982,7 +2986,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandle = handle
         activeHandles.add(handle)
         onIntent(
@@ -3061,7 +3065,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         onIntent(
             UiIntent.OperationBegan(
@@ -3154,7 +3158,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         onIntent(
             UiIntent.OperationBegan(
@@ -3228,7 +3232,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         scope.launch {
             try {
@@ -3350,7 +3354,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         scope.launch {
             try {
@@ -3410,7 +3414,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         onIntent(UiIntent.OperationBegan(OperationProgress(
             state = OperationState.Queued, title = opTitle, token = token, cancelable = false,
@@ -3531,7 +3535,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         onIntent(
             UiIntent.OperationBegan(
@@ -3846,7 +3850,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         scope.launch {
             try {
@@ -3927,7 +3931,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         scope.launch {
             try {
@@ -3991,7 +3995,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         scope.launch {
             try {
@@ -4178,7 +4182,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         scope.launch {
             try {
@@ -4291,7 +4295,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         onIntent(
             UiIntent.OperationBegan(
@@ -4397,7 +4401,7 @@ class MainViewModel(
             }
         }
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         onIntent(
             UiIntent.OperationBegan(
@@ -4534,7 +4538,7 @@ class MainViewModel(
         val pinSnapshot = attachment.snapshot()
         pinGen = pinSnapshot.generation
         pinDevice = pinSnapshot.device
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         if (cancelable) activeHandle = handle
         activeHandles.add(handle)
         onIntent(
@@ -4790,7 +4794,7 @@ class MainViewModel(
 
     private fun submitBindingOperation(op: DiskOperation, title: OperationTitle, xmlName: String) {
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(op, token)
+        val handle = disk.submit(op, token)
         activeHandles.add(handle)
         onIntent(
             UiIntent.OperationBegan(
@@ -4953,7 +4957,7 @@ class MainViewModel(
         )
         val operation = submission.operation
         val token = nextOperationToken()
-        val handle = DiskController.get().submit(operation, token)
+        val handle = disk.submit(operation, token)
         if (!quiet) activeHandle = handle
         activeHandles.add(handle)
         if (FilesOperationPolicy.publishOperationProgress(quiet)) {
@@ -5204,7 +5208,7 @@ class MainViewModel(
         }
         val token = nextOperationToken()
         onToken?.invoke(token)
-        val handle = DiskController.get().submit(operation, token)
+        val handle = disk.submit(operation, token)
         if (cancelable) activeHandle = handle
         activeHandles.add(handle)
         onIntent(
