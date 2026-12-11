@@ -259,6 +259,8 @@ object UploadService {
         conflict: (TransferConflict) -> TransferDecision,
         onCleanupFailure: (Throwable) -> Unit = {},
         onProgress: ((String) -> Unit)? = null,
+        resume: UploadCursor? = null,
+        onCursor: (UploadCursor) -> Unit = {},
     ) {
         uploadTree(
             resolver = resolver,
@@ -271,6 +273,8 @@ object UploadService {
             conflict = conflict,
             onCleanupFailure = onCleanupFailure,
             onProgress = onProgress,
+            resume = resume,
+            onCursor = onCursor,
         )
     }
 
@@ -285,10 +289,24 @@ object UploadService {
         conflict: (TransferConflict) -> TransferDecision,
         onCleanupFailure: (Throwable) -> Unit = {},
         onProgress: ((String) -> Unit)? = null,
+        resume: UploadCursor? = null,
+        onCursor: (UploadCursor) -> Unit = {},
     ) {
         val parent = FilesOperationPolicy.normalizeVolumePathExact(destDir)
+        val park = UploadParkState(
+            remainingRoots = resume?.remainingRoots ?: sources.map { it.name },
+            activeRoot = resume?.activeRoot,
+            remainingRelative = resume?.remainingRelative.orEmpty(),
+            ancestorUris = resume?.ancestorUris.orEmpty(),
+        )
+        val startIndex = resume?.activeRoot
+            ?.let { active -> sources.indexOfFirst { it.name == active } }
+            ?.takeIf { it >= 0 }
+            ?: 0
+        var resumePath: List<String>? =
+            resume?.remainingRelative?.takeIf { resume.activeRoot != null && it.isNotEmpty() }
         try {
-            for (source in sources) {
+            for (source in sources.drop(startIndex)) {
                 if (!operation.isActive()) throw CancellationException("Upload cancelled")
                 val name = FilesOperationPolicy.requireChildName(source.name, parent)
                 uploadSafNode(
@@ -302,7 +320,15 @@ object UploadService {
                     conflict = conflict,
                     onCleanupFailure = onCleanupFailure,
                     onProgress = onProgress,
+                    relativePath = emptyList(),
+                    resumePath = resumePath,
+                    park = park,
+                    onCursor = onCursor,
+                    topRoot = source.name,
+                    visited = resume?.ancestorUris?.toMutableSet() ?: mutableSetOf(),
                 )
+                resumePath = null
+                park.finishRoot()
             }
             if (operation.mutationAttempted) volume.sync()
         } catch (failure: Throwable) {
@@ -327,6 +353,11 @@ object UploadService {
         onProgress: ((String) -> Unit)?,
         visited: MutableSet<String> = mutableSetOf(),
         depth: Int = 0,
+        relativePath: List<String> = emptyList(),
+        resumePath: List<String>? = null,
+        park: UploadParkState? = null,
+        onCursor: (UploadCursor) -> Unit = {},
+        topRoot: String? = null,
     ) {
         require(depth < MAX_SAF_TREE_DEPTH) {
             "SAF upload deeper than $MAX_SAF_TREE_DEPTH at $destPath"
@@ -337,8 +368,17 @@ object UploadService {
             destPath,
         )
         val existing = volume.statOrNull(destPath)
+        park?.let { state ->
+            state.activeRoot = topRoot
+            state.pending(relativePath, visited.toList())
+            onCursor(state.snapshot())
+        }
         if (source.isDirectory) {
-            val destDirReady = resolveUploadDirectory(
+            // On resume this directory was created by this batch: reuse it instead of
+            // asking again about a now-nonempty destination.
+            val destDirReady = if (resumePath != null && existing?.isDirectory == true) {
+                destPath
+            } else resolveUploadDirectory(
                 destPath = destPath,
                 name = name,
                 existing = existing,
@@ -351,9 +391,19 @@ object UploadService {
             val dirKey = source.uri.toString()
             require(visited.add(dirKey)) { "SAF upload cycle at ${source.uri}" }
             try {
-                for (child in sourceTree.listChildren(source.uri)) {
+                val children = sourceTree.listChildren(source.uri)
+                val startAt = resumePath
+                    ?.let { pending -> children.indexOfFirst { it.name == pending.first() } }
+                    ?.takeIf { it >= 0 }
+                    ?: 0
+                for ((index, child) in children.withIndex().drop(startAt)) {
                     if (!operation.isActive()) throw CancellationException("Upload cancelled")
                     val childName = FilesOperationPolicy.requireChildName(child.name, destDirReady)
+                    val childResume = if (resumePath != null && index == startAt) {
+                        resumePath.drop(1).takeIf { it.isNotEmpty() }
+                    } else {
+                        null
+                    }
                     uploadSafNode(
                         resolver = resolver,
                         source = child,
@@ -367,6 +417,11 @@ object UploadService {
                         onProgress = onProgress,
                         visited = visited,
                         depth = depth + 1,
+                        relativePath = relativePath + childName,
+                        resumePath = childResume,
+                        park = park,
+                        onCursor = onCursor,
+                        topRoot = topRoot,
                     )
                 }
                 onProgress?.invoke(destPath)

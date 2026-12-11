@@ -43,6 +43,22 @@ class UploadCursorTest {
     }
 
     @Test
+    fun pendingRecordsPathAndAncestorsBeforeConflict() {
+        val park = UploadParkState(listOf("dir"))
+        park.activeRoot = "dir"
+        park.pending(listOf("sub", "file.bin"), listOf("content://tree/dir"))
+        assertEquals(
+            UploadCursor(
+                remainingRoots = listOf("dir"),
+                activeRoot = "dir",
+                remainingRelative = listOf("sub", "file.bin"),
+                ancestorUris = listOf("content://tree/dir"),
+            ),
+            park.snapshot(),
+        )
+    }
+
+    @Test
     fun settlingUnknownChildKeepsCursorStable() {
         val park = UploadParkState(listOf("dir"))
         park.beginRoot("dir", "content://tree/dir")

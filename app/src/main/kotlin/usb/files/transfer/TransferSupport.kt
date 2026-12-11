@@ -52,6 +52,12 @@ internal class UploadParkState(
         ancestorUris = listOf(ancestor)
     }
 
+    /** Record the pending entry (path segments under the active root) before a conflict. */
+    fun pending(path: List<String>, ancestors: List<String>) {
+        remainingRelative = path
+        ancestorUris = ancestors
+    }
+
     /** Drop the first settled child name; resume must not re-copy it. */
     fun settle(name: String) {
         remainingRelative = remainingRelative.toMutableList().also { pending ->
