@@ -1,5 +1,7 @@
 package usb.multitool
 
+import usb.saf.SafMetadata
+
 import usb.files.AttachmentChangedException
 import usb.files.AttachmentPin
 import usb.files.AttachmentState
@@ -4925,36 +4927,8 @@ class MainViewModel(
             }
         }.getOrNull()
 
-    private fun contentInfo(resolver: ContentResolver, uri: Uri): Pair<String?, Long?> {
-        val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-        val cursor = try {
-            resolver.query(uri, columns, null, null, null)
-        } catch (_: RuntimeException) {
-            // Metadata is optional; the stream itself is still opened (and may fail loudly).
-            null
-        } ?: return Pair(null, null)
-        return cursor.use { query ->
-            if (!query.moveToFirst()) {
-                Pair(null, null)
-            } else {
-                val nameIndex = query.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeIndex = query.getColumnIndex(OpenableColumns.SIZE)
-                val name =
-                    if (nameIndex >= 0 && !query.isNull(nameIndex)) {
-                        query.getString(nameIndex)
-                    } else {
-                        null
-                    }
-                val size =
-                    if (sizeIndex >= 0 && !query.isNull(sizeIndex)) {
-                        query.getLong(sizeIndex)
-                    } else {
-                        null
-                    }
-                Pair(name, size)
-            }
-        }
-    }
+    private fun contentInfo(resolver: ContentResolver, uri: Uri): Pair<String?, Long?> =
+        SafMetadata.contentInfo(resolver, uri)
 
     /**
      * Enqueue one real FAT operation on the shared disk thread. The mounted volume and

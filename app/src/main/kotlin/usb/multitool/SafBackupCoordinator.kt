@@ -1,5 +1,7 @@
 package usb.multitool
 
+import usb.saf.SafMetadata
+
 import android.content.ContentResolver
 import android.content.Intent
 import android.content.SharedPreferences
@@ -645,36 +647,8 @@ class SafBackupCoordinator(
                 }
             }.getOrNull()
 
-        fun contentInfo(resolver: ContentResolver, uri: Uri): Pair<String?, Long?> {
-            val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-            val cursor = try {
-                resolver.query(uri, columns, null, null, null)
-            } catch (_: RuntimeException) {
-                // Metadata is optional; the stream itself is still opened (and may fail loudly).
-                null
-            } ?: return Pair(null, null)
-            return cursor.use { query ->
-                if (!query.moveToFirst()) {
-                    Pair(null, null)
-                } else {
-                    val nameIndex = query.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val sizeIndex = query.getColumnIndex(OpenableColumns.SIZE)
-                    val name =
-                        if (nameIndex >= 0 && !query.isNull(nameIndex)) {
-                            query.getString(nameIndex)
-                        } else {
-                            null
-                        }
-                    val size =
-                        if (sizeIndex >= 0 && !query.isNull(sizeIndex)) {
-                            query.getLong(sizeIndex)
-                        } else {
-                            null
-                        }
-                    Pair(name, size)
-                }
-            }
-        }
+        fun contentInfo(resolver: ContentResolver, uri: Uri): Pair<String?, Long?> =
+            SafMetadata.contentInfo(resolver, uri)
 
         fun logLine(message: String): String {
             val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
