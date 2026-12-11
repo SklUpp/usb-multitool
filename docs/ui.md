@@ -174,3 +174,19 @@ non-cancelable.
 - Overwrite-решение link XML — одна подтверждалка `DestructiveConfirmation`
   (candidate-dialog удалён); destructive-template opt-in переживает повтор.
 - exFAT-проверка выбирает том в своей карточке, не меняя глобальный Files-выбор.
+
+## Инварианты навигации и решений (2026-12-12)
+
+- Одно решение на экран: `AppUiState.pendingDecision` (`Destructive`, `EfiWrite`,
+  `WindowsUnlink`, `IsoOverwrite`, `DiskLayout`, `BatchConflict`) и единственный
+  `DecisionHost` в `AppShell`. Экраны не держат собственных диалогов согласия;
+  confirm несёт `decisionGeneration`, поэтому устаревший ответ инертен, а
+  dismiss — единственный путь отмены (batch conflict освобождает park эффектом).
+- Память навигации — один `ShellNavigationMemory`: стек маршрутов, последняя
+  рабочая вкладка и origin операции; Settings остаётся производным маршрутом и
+  не пишется ни в стек как вкладка, ни в persisted work tab.
+- Выбор файлов один: browse-выбор, pick-строка и паркованный конфликт живут в
+  `FilesSelection`; pick-поверхность рендерится внутри Files, отдельного экрана
+  нет. Delete подтверждает типы/размеры, снятые при открытии диалога.
+- Прогресс Ventoy-загрузки идёт через общий `OperationProgress`; смена
+  подключения не сбрасывает загрузку и не мешает повторному probe.
