@@ -518,6 +518,11 @@ internal object VentoyTransitions {
             ),
         )
 
+    /**
+     * Validate the staged control list and park it as the single live decision. The
+     * decision carries the exact write plan, so no later staging edit can change what
+     * an accepted review submits.
+     */
     fun requestApplyVentoyControls(state: AppUiState): ReduceResult =
         when {
             !state.actionsEnabled ->
@@ -529,7 +534,7 @@ internal object VentoyTransitions {
                 // fence so a mismatched stick cannot be overwritten by accident.
                 val live = state.ventoyDataPartition()
                 if (state.ventoySettingsSource.isDefaultPath() && live != null) {
-                    emitApplyVentoyControls(
+                    parkApplyVentoyControls(
                         state.copy(
                             ventoySettingsSourcePartitionId = live.id,
                             ventoySettingsSourceStartLba = live.startLba,
@@ -551,26 +556,52 @@ internal object VentoyTransitions {
                     state.ventoyGlobalSettings is VentoyGlobalSettings.Empty) ->
                 // A validated phone or USB JSON is an import source. Apply copies its whole
                 // document to the stick's standard config; pending rows remain optional edits.
-                emitApplyVentoyControls(state)
+                parkApplyVentoyControls(state)
             state.pendingVentoyControls.isEmpty() ->
                 ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.NoVentoyControlChange)))
             else ->
-                emitApplyVentoyControls(state)
+                parkApplyVentoyControls(state)
         }
 
-    private fun emitApplyVentoyControls(state: AppUiState): ReduceResult =
-        ReduceResult(
-            state,
-            effects = listOf(
-                UiEffect.ApplyVentoyControls(
-                    settings = state.pendingVentoyControls,
-                    source = state.ventoySettingsSource,
-                    identity = state.ventoySettingsSourceIdentity,
-                    attachGeneration = state.ventoySettingsSourceAttachGeneration,
-                    partitionId = state.ventoySettingsSourcePartitionId ?: state.ventoyDataPartition()?.id,
-                    partitionStartLba = state.ventoySettingsSourceStartLba ?: state.ventoyDataPartition()?.startLba,
-                    partitionSectorCount = state.ventoySettingsSourceSectorCount ?: state.ventoyDataPartition()?.sectorCount,
-                ),
-            ),
+    private fun parkApplyVentoyControls(state: AppUiState): ReduceResult =
+        ReduceResult(state.withDecision(PendingDecision.VentoyApply(applyPlan(state))))
+
+    private fun applyPlan(state: AppUiState): UiEffect.ApplyVentoyControls =
+        UiEffect.ApplyVentoyControls(
+            settings = state.pendingVentoyControls,
+            source = state.ventoySettingsSource,
+            identity = state.ventoySettingsSourceIdentity,
+            attachGeneration = state.ventoySettingsSourceAttachGeneration,
+            partitionId = state.ventoySettingsSourcePartitionId ?: state.ventoyDataPartition()?.id,
+            partitionStartLba = state.ventoySettingsSourceStartLba ?: state.ventoyDataPartition()?.startLba,
+            partitionSectorCount = state.ventoySettingsSourceSectorCount ?: state.ventoyDataPartition()?.sectorCount,
         )
+
+    /**
+     * Confirm the frozen apply plan. The decision is cleared first, so its own presence
+     * never vetoes the confirm; the plan's partition pin must still describe live
+     * geometry, or the write is refused instead of addressing pre-repartition bytes.
+     */
+    fun confirmVentoyApply(
+        state: AppUiState,
+        decision: PendingDecision.VentoyApply,
+    ): ReduceResult {
+        val base = state.withoutDecision()
+        return when {
+            !base.actionsEnabled ->
+                ReduceResult(base.withStatus(UiReducer.presenceMessage(base.presence)))
+            !base.planGeometryMatches(decision.plan) ->
+                ReduceResult(base.withStatus(UiMessage.Key(UiMessageKey.SettingsSourceStale)))
+            else -> ReduceResult(base, effects = listOf(decision.plan))
+        }
+    }
+
+    private fun AppUiState.planGeometryMatches(plan: UiEffect.ApplyVentoyControls): Boolean {
+        val partitionId = plan.partitionId ?: return true
+        val partition = partitions.firstOrNull { it.id == partitionId } ?: return false
+        if (partition.readOnly || partition.isEfiType) return false
+        if (plan.partitionStartLba != null && partition.startLba != plan.partitionStartLba) return false
+        if (plan.partitionSectorCount != null && partition.sectorCount != plan.partitionSectorCount) return false
+        return true
+    }
 }

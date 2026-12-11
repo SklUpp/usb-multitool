@@ -104,13 +104,13 @@ class VentoySettingsImportTest {
             ),
         ).state
 
-        val apply = UiReducer.reduce(loaded, UiIntent.RequestApplyVentoyControls)
+        val requested = UiReducer.reduce(loaded, UiIntent.RequestApplyVentoyControls)
 
-        val effect = apply.effects.single() as UiEffect.ApplyVentoyControls
-        assertEquals(picked, effect.source)
+        val plan = requested.state.ventoyApplyPlan()
+        assertEquals(picked, plan?.source)
         // The write is pinned to the attachment that accepted the pick.
-        assertEquals(stick.identity, effect.identity)
-        assertEquals(stick.attachGeneration, effect.attachGeneration)
+        assertEquals(stick.identity, plan?.identity)
+        assertEquals(stick.attachGeneration, plan?.attachGeneration)
     }
 
     @Test

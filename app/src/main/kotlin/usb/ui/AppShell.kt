@@ -738,6 +738,13 @@ private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
                 onReplace = { onIntent(UiIntent.ConfirmDecision(generation)) },
                 onCancel = { onIntent(UiIntent.DismissDecision) },
             )
+        is PendingDecision.VentoyApply ->
+            VentoyApplyDecisionDialog(
+                plan = decision.plan,
+                actionsEnabled = state.actionsReady,
+                onConfirm = { onIntent(UiIntent.ConfirmDecision(generation)) },
+                onCancel = { onIntent(UiIntent.DismissDecision) },
+            )
         is PendingDecision.DiskLayout ->
             LayoutConfirmDialog(
                 confirmation = decision.confirmation,
@@ -748,6 +755,62 @@ private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
         is PendingDecision.BatchConflict ->
             BatchConflictDecisionDialog(decision.conflict, onIntent)
     }
+}
+
+/**
+ * Exact staged control list frozen when the review opened. Confirm writes that plan
+ * verbatim; dismiss only clears it.
+ */
+@Composable
+private fun VentoyApplyDecisionDialog(
+    plan: UiEffect.ApplyVentoyControls,
+    actionsEnabled: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val removeLabel = stringResource(R.string.action_remove)
+    AppAlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.settings_apply_review_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                plan.settings.forEach { setting ->
+                    Text(
+                        text = "${setting.key} = ${controlValueText(setting.key, setting.value, removeLabel)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                    )
+                }
+                // A whole-document import has no staged rows; name the file being written.
+                if (plan.settings.isEmpty()) {
+                    Text(
+                        text = plan.source.label(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = actionsEnabled) {
+                Text(stringResource(R.string.settings_apply_review_write))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }
 
 /** Explicit acknowledgement and the unbypassable WIPE hold-off, keyed by generation. */

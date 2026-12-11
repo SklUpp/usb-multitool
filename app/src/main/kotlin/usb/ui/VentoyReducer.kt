@@ -1205,32 +1205,6 @@ internal object VentoyReducer {
             VentoyTransitions.stageVentoyControl(state, intent)
         is UiIntent.DiscardStagedVentoyControl ->
             VentoyTransitions.discardStagedVentoyControl(state, intent)
-        is UiIntent.CommitAndApplyVentoyControls -> {
-            if (intent.duplicateKeys.isNotEmpty()) {
-                ReduceResult(state.withStatus(UiMessage.Key(
-                    UiMessageKey.DuplicateVentoyKeys,
-                    listOf(intent.duplicateKeys.joinToString()),
-                )))
-            } else {
-                mergeCommittedVentoyControls(
-                    state,
-                    intent.removedKeys,
-                    intent.settings,
-                    intent.discardedKeys,
-                )?.let { problem ->
-                    ReduceResult(state.withStatus(UiMessage.Raw(problem)))
-                } ?: VentoyTransitions.requestApplyVentoyControls(
-                    state.copy(
-                        pendingVentoyControls = mergeVentoyControlPending(
-                            state.pendingVentoyControls,
-                            intent.removedKeys,
-                            intent.settings,
-                            intent.discardedKeys,
-                        ),
-                    ).withStatus(null),
-                )
-            }
-        }
         is UiIntent.CommitVentoyControls -> {
             if (intent.duplicateKeys.isNotEmpty()) {
                 ReduceResult(state.withStatus(UiMessage.Key(

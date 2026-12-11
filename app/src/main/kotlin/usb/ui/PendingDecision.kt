@@ -6,9 +6,9 @@ package usb.ui
  * live dialog nor leave its payload behind.
  *
  * Payloads that only the open dialog may act on (raw XML bytes, generation params, the
- * inspected import proposal, the parked batch conflict) live inside the variant. Clearing
- * the decision therefore clears them atomically, and no payload can outlive its dialog or
- * its attachment.
+ * inspected import proposal, the frozen ventoy apply plan, the parked batch conflict)
+ * live inside the variant. Clearing the decision therefore clears them atomically, and
+ * no payload can outlive its dialog or its attachment.
  */
 sealed interface PendingDecision {
     /**
@@ -28,6 +28,13 @@ sealed interface PendingDecision {
 
     /** Inspected SAF import whose target already exists; the dialog asks to replace it. */
     data class IsoOverwrite(val proposal: IsoImportProposal) : PendingDecision
+
+    /**
+     * Staged `ventoy.json` control list awaiting the write confirmation. [plan] is the
+     * exact write frozen when the review opened; edits made to the staging area while
+     * the dialog is live cannot change what confirm submits.
+     */
+    data class VentoyApply(val plan: UiEffect.ApplyVentoyControls) : PendingDecision
 
     /** Target-PC disk layout acknowledgement, with the generation it authorises. */
     data class DiskLayout(

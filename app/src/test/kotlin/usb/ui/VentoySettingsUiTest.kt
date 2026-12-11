@@ -148,10 +148,19 @@ class VentoySettingsUiTest {
 
     @Test
     fun applyEffectCarriesTheStagedSnapshot() {
-        val reduced =
+        val requested =
             UiReducer.reduce(ready(pending = controls), UiIntent.RequestApplyVentoyControls)
-        val effect = reduced.effects.filterIsInstance<UiEffect.ApplyVentoyControls>().single()
+        assertEquals(controls, requested.state.ventoyApplyPlan()?.settings)
+        assertTrue(requested.effects.isEmpty())
+
+        val confirmed =
+            UiReducer.reduce(
+                requested.state,
+                UiIntent.ConfirmDecision(requested.state.decisionGeneration),
+            )
+        val effect = confirmed.effects.filterIsInstance<UiEffect.ApplyVentoyControls>().single()
         assertEquals(controls, effect.settings)
+        assertNull(confirmed.state.ventoyApplyPlan())
     }
 
     @Test
@@ -297,7 +306,13 @@ class VentoySettingsUiTest {
                 failure = OperationFailure.SafIo,
             ),
         ).state
-        val retry = UiReducer.reduce(partial, UiIntent.RequestApplyVentoyControls)
+        val requested = UiReducer.reduce(partial, UiIntent.RequestApplyVentoyControls)
+        assertEquals(controls, requested.state.ventoyApplyPlan()?.settings)
+        val retry =
+            UiReducer.reduce(
+                requested.state,
+                UiIntent.ConfirmDecision(requested.state.decisionGeneration),
+            )
         val effect = retry.effects.filterIsInstance<UiEffect.ApplyVentoyControls>().single()
         assertEquals(controls, effect.settings)
 
@@ -452,16 +467,16 @@ class VentoySettingsUiTest {
                 selected,
                 UiIntent.StageVentoyControl("VTOY_WIN11_BYPASS_CHECK", "1"),
             ).state
-        val effect =
+        val plan =
             UiReducer.reduce(staged, UiIntent.RequestApplyVentoyControls)
-                .effects.filterIsInstance<UiEffect.ApplyVentoyControls>()
-                .single()
+                .state
+                .ventoyApplyPlan()
         assertEquals(
             VentoySettingsSource.UsbFile("/custom/ventoy-config.json"),
-            effect.source,
+            plan?.source,
         )
-        assertEquals("Test Stick", effect.identity)
-        assertEquals(1L, effect.attachGeneration)
+        assertEquals("Test Stick", plan?.identity)
+        assertEquals(1L, plan?.attachGeneration)
     }
 
     @Test
@@ -791,7 +806,10 @@ class VentoySettingsUiTest {
             committed.pendingVentoyControls,
         )
         val apply = UiReducer.reduce(committed, UiIntent.RequestApplyVentoyControls)
-        assertTrue(apply.effects.any { it is UiEffect.ApplyVentoyControls })
+        assertEquals(
+            listOf(VentoyControlSetting("VTOY_WIN11_BYPASS_CHECK", "1")),
+            apply.state.ventoyApplyPlan()?.settings,
+        )
     }
 
     @Test
@@ -930,11 +948,11 @@ class VentoySettingsUiTest {
                         ),
                     ),
             )
-        val apply = UiReducer.reduce(stale, UiIntent.RequestApplyVentoyControls)
-        val effect = apply.effects.filterIsInstance<UiEffect.ApplyVentoyControls>().single()
-        assertEquals(8192uL, effect.partitionStartLba)
-        assertEquals(2_000_000uL, effect.partitionSectorCount)
-        assertNull(apply.state.statusMessage)
+        val requested = UiReducer.reduce(stale, UiIntent.RequestApplyVentoyControls)
+        val plan = requested.state.ventoyApplyPlan()
+        assertEquals(8192uL, plan?.partitionStartLba)
+        assertEquals(2_000_000uL, plan?.partitionSectorCount)
+        assertNull(requested.state.statusMessage)
     }
 
     @Test

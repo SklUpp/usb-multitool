@@ -13,6 +13,7 @@ import usb.ventoy.AutounattendState
 import usb.ventoy.BindProblem
 import usb.ventoy.FolderReadProblem
 import usb.ventoy.UnreadableProblem
+import usb.ventoy.VentoyControlSetting
 
 /**
  * Ventoy UI state: same-stick retain (identity+attachGeneration), Probing clear, SelectPartition
@@ -2317,5 +2318,98 @@ class VentoyUiStateTest {
         assertNull(next.ventoyFolders)
         assertNull(next.ventoyFoldersError)
         assertFalse(next.ventoyFoldersLoading)
+    }
+
+    @Test
+    fun applyReviewParksFrozenPlanAndConfirmWritesExactlyIt() {
+        val first = VentoyControlSetting("VTOY_WIN11_BYPASS_CHECK", "1")
+        val requested =
+            UiReducer.reduce(
+                ready().copy(pendingVentoyControls = listOf(first)),
+                UiIntent.RequestApplyVentoyControls,
+            )
+        assertEquals(listOf(first), requested.state.ventoyApplyPlan()?.settings)
+        assertTrue(requested.effects.isEmpty())
+
+        // Staging edits made while the review is open must not rewrite its plan.
+        val edited =
+            UiReducer.reduce(
+                requested.state,
+                UiIntent.StageVentoyControl("KEEP_ME", "yes"),
+            ).state
+        assertEquals(2, edited.pendingVentoyControls.size)
+
+        val confirmed =
+            UiReducer.reduce(
+                edited,
+                UiIntent.ConfirmDecision(edited.decisionGeneration),
+            )
+        val effect = confirmed.effects.filterIsInstance<UiEffect.ApplyVentoyControls>().single()
+        assertEquals(listOf(first), effect.settings)
+        assertNull(confirmed.state.ventoyApplyPlan())
+    }
+
+    @Test
+    fun staleApplyConfirmIsInertAndKeepsTheDecision() {
+        val requested =
+            UiReducer.reduce(
+                ready().copy(
+                    pendingVentoyControls = listOf(
+                        VentoyControlSetting("VTOY_WIN11_BYPASS_CHECK", "1"),
+                    ),
+                ),
+                UiIntent.RequestApplyVentoyControls,
+            )
+        val stale =
+            UiReducer.reduce(
+                requested.state,
+                UiIntent.ConfirmDecision(requested.state.decisionGeneration - 1),
+            )
+        assertTrue(stale.effects.isEmpty())
+        assertNotNull(stale.state.ventoyApplyPlan())
+    }
+
+    @Test
+    fun dismissApplyReviewCancelsWithoutWriting() {
+        val requested =
+            UiReducer.reduce(
+                ready().copy(
+                    pendingVentoyControls = listOf(
+                        VentoyControlSetting("VTOY_WIN11_BYPASS_CHECK", "1"),
+                    ),
+                ),
+                UiIntent.RequestApplyVentoyControls,
+            )
+        val dismissed = UiReducer.reduce(requested.state, UiIntent.DismissDecision)
+        assertTrue(dismissed.effects.none { it is UiEffect.ApplyVentoyControls })
+        assertNull(dismissed.state.ventoyApplyPlan())
+    }
+
+    @Test
+    fun applyConfirmRefusesAfterPartitionGeometryChanges() {
+        val requested =
+            UiReducer.reduce(
+                ready().copy(
+                    pendingVentoyControls = listOf(
+                        VentoyControlSetting("VTOY_WIN11_BYPASS_CHECK", "1"),
+                    ),
+                ),
+                UiIntent.RequestApplyVentoyControls,
+            )
+        val repartitioned =
+            requested.state.copy(
+                partitions = listOf(partition().copy(startLba = 8192uL)),
+            )
+        val confirmed =
+            UiReducer.reduce(
+                repartitioned,
+                UiIntent.ConfirmDecision(repartitioned.decisionGeneration),
+            )
+        assertTrue(confirmed.effects.isEmpty())
+        assertNull(confirmed.state.ventoyApplyPlan())
+        assertEquals(
+            UiMessage.Key(UiMessageKey.SettingsSourceStale),
+            confirmed.state.statusMessage,
+        )
     }
 }

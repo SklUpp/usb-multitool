@@ -178,10 +178,12 @@ non-cancelable.
 ## Инварианты навигации и решений (2026-12-12)
 
 - Одно решение на экран: `AppUiState.pendingDecision` (`Destructive`, `EfiWrite`,
-  `WindowsUnlink`, `IsoOverwrite`, `DiskLayout`, `BatchConflict`) и единственный
-  `DecisionHost` в `AppShell`. Экраны не держат собственных диалогов согласия;
-  confirm несёт `decisionGeneration`, поэтому устаревший ответ инертен, а
+  `WindowsUnlink`, `IsoOverwrite`, `VentoyApply`, `DiskLayout`, `BatchConflict`) и
+  единственный `DecisionHost` в `AppShell`. Экраны не держат собственных диалогов
+  согласия; confirm несёт `decisionGeneration`, поэтому устаревший ответ инертен, а
   dismiss — единственный путь отмены (batch conflict освобождает park эффектом).
+  `VentoyApply` хранит ровно тот план записи, который был заморожен при открытии
+  review: правки staging во время диалога не меняют подтверждаемую запись.
 - Память навигации — один `ShellNavigationMemory`: стек маршрутов, последняя
   рабочая вкладка и origin операции; Settings остаётся производным маршрутом и
   не пишется ни в стек как вкладка, ни в persisted work tab.

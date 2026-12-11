@@ -22,6 +22,9 @@ internal fun AppUiState.generationPayload(): PendingAutounattendGeneration? =
         else -> null
     }
 
+internal fun AppUiState.ventoyApplyPlan(): UiEffect.ApplyVentoyControls? =
+    (pendingDecision as? PendingDecision.VentoyApply)?.plan
+
 internal fun AppUiState.isoProposal(): IsoImportProposal? =
     (pendingDecision as? PendingDecision.IsoOverwrite)?.proposal
 

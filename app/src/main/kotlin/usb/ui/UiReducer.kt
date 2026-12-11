@@ -533,13 +533,7 @@ sealed class UiIntent {
          */
         val discardedKeys: Set<String> = emptySet(),
     ) : UiIntent()
-    data class CommitAndApplyVentoyControls(
-        val removedKeys: Set<String>,
-        val settings: List<VentoyControlSetting>,
-        val duplicateKeys: Set<String> = emptySet(),
-        val discardedKeys: Set<String> = emptySet(),
-    ) : UiIntent()
-    /** Legacy direct apply path retained for retry/partial operation callers. */
+    /** Validate the staged controls and park the exact write plan for confirmation. */
     data object RequestApplyVentoyControls : UiIntent()
     /** Manual Plugson control-key catalog refresh; never auto-runs and never writes ventoy.json. */
     data object RefreshVentoyControlKeyCatalog : UiIntent()
@@ -1691,6 +1685,7 @@ object UiReducer {
                     }
                 is PendingDecision.WindowsUnlink -> null
                 is PendingDecision.IsoOverwrite -> decision.takeIf { keepVentoy && !pickLost }
+                is PendingDecision.VentoyApply -> decision.takeIf { keepVentoy && !pickLost }
                 is PendingDecision.DiskLayout -> null
                 is PendingDecision.BatchConflict ->
                     decision.takeIf { keepVentoy && !pickLost && !ejectStillPinned }
@@ -2339,6 +2334,8 @@ object UiReducer {
                         VentoyReducer.confirmWindowsUnlink(state, decision.imagePaths)
                     is PendingDecision.IsoOverwrite ->
                         VentoyReducer.confirmIsoOverwrite(state, decision.proposal)
+                    is PendingDecision.VentoyApply ->
+                        VentoyTransitions.confirmVentoyApply(state, decision)
                     is PendingDecision.DiskLayout ->
                         VentoyReducer.confirmDiskLayout(state, decision)
                     // A conflict is answered with Skip/Replace/Cancel, never a write.

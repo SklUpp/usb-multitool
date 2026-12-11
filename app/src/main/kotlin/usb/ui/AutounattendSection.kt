@@ -718,10 +718,6 @@ internal fun GlobalSettingsCard(
     var sourceMenuOpen by remember { mutableStateOf(false) }
     var editorOpen by remember { mutableStateOf(false) }
     var editorBaseline by remember { mutableStateOf<List<VentoyControlSetting>?>(null) }
-    var applyReviewOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(state.pendingVentoyControls) {
-        if (state.pendingVentoyControls.isEmpty()) applyReviewOpen = false
-    }
     LaunchedEffect(state.operation?.state, state.operation?.title) {
         if (editorOpen && state.operation?.title == OperationTitle.SetVentoyGlobalSetting && state.operation?.state == OperationState.Completed) {
             editorOpen = false
@@ -731,7 +727,6 @@ internal fun GlobalSettingsCard(
     LaunchedEffect(state.device?.identity, state.device?.attachGeneration) {
         sourceMenuOpen = false
         editorOpen = false
-        applyReviewOpen = false
         editorBaseline = null
     }
     // unrelated selection cannot re-apply here.
@@ -913,17 +908,7 @@ internal fun GlobalSettingsCard(
                     // Staged successfully; keep pending and drop the cancel baseline.
                     editorOpen = false
                     editorBaseline = null
-                    applyReviewOpen = true
-                },
-            )
-        }
-        if (applyReviewOpen) {
-            VentoyApplyDialog(
-                pending = pending,
-                enabled = state.actionsEnabled && !sourceLoading,
-                onDismiss = { applyReviewOpen = false },
-                onWrite = {
-                    applyReviewOpen = false
+                    // The reducer freezes this exact plan; the host renders the review.
                     onIntent(UiIntent.RequestApplyVentoyControls)
                 },
             )
@@ -1093,8 +1078,8 @@ private fun GlobalSettingsEditorDialog(
             applyProblem = context.resources.getString(R.string.settings_problem_no_changes)
         } else {
             applyProblem = null
-            // Stage only: card Write / RequestApplyVentoyControls persists to the stick.
-            // CommitAndApply here emptied pending and left Write permanently inactive.
+            // Stage only: the parked apply decision asks before anything reaches the stick.
+            // Applying here would empty pending before the review could render it.
             onIntent(
                 UiIntent.CommitVentoyControls(
                     removedKeys = renamedOrDeleted + knownRemoved,
@@ -2022,7 +2007,7 @@ private val BooleanControlKeys = setOf(
 )
 
 @Composable
-private fun controlValueText(key: String, value: String?, removedLabel: String): String =
+internal fun controlValueText(key: String, value: String?, removedLabel: String): String =
     if (key in BooleanControlKeys) {
         when (value) {
             null -> stringResource(R.string.settings_default_on)
@@ -2154,50 +2139,6 @@ private fun VentoyFileSettingsPreview(entries: List<VentoySetting>) {
             )
         }
     }
-}
-
-/** Confirms the exact staged control list before the destructive USB write. */
-@Composable
-private fun VentoyApplyDialog(
-    pending: List<VentoyControlSetting>,
-    enabled: Boolean,
-    onDismiss: () -> Unit,
-    onWrite: () -> Unit,
-) {
-    if (pending.isEmpty()) return
-    val removeLabel = stringResource(R.string.action_remove)
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_apply_review_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                pending.forEach { setting ->
-                    Text(
-                        text = "${setting.key} = ${controlValueText(setting.key, setting.value, removeLabel)}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onWrite, enabled = enabled) {
-                Text(stringResource(R.string.settings_apply_review_write))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    )
 }
 
 /**
