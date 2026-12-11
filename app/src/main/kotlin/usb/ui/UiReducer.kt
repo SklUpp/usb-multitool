@@ -734,6 +734,8 @@ sealed class UiIntent {
 
     /** Open the read-only info/preview sheet for [name], or close it when null. */
     data class PreviewFile(val name: String?) : UiIntent()
+    /** Host answer for [UiEffect.ReadFilePreview]; ignored when the sheet moved on. */
+    data class SetFilePreviewBytes(val name: String, val bytes: ByteArray) : UiIntent()
 
     /** Persist the extended ventoy.json plugin fields; the host mounts and rewrites the file. */
     data class SaveVentoyPlugins(val plugins: VentoyPluginSettings) : UiIntent()
@@ -983,6 +985,8 @@ sealed interface UiEffect {
     ) : UiEffect
 
     data class LoadFiles(val path: String) : UiEffect
+    /** Read-only preview of one small file; answer via [UiIntent.SetFilePreviewBytes]. */
+    data class ReadFilePreview(val path: String, val name: String) : UiEffect
     data class LaunchWindowsImport(
         val kind: WindowsImportKind = WindowsImportKind.Image,
         val directory: String,
@@ -2618,18 +2622,41 @@ object UiReducer {
             val target = intent.name?.let { name ->
                 state.files.firstOrNull { it.name == name }
             }
+            val preview = target?.let { entry ->
+                FilePreviewTarget(
+                    name = entry.name,
+                    isDirectory = entry.isDirectory,
+                    sizeBytes = entry.sizeBytes,
+                    directory = state.currentPath,
+                )
+            }
             ReduceResult(
-                state.copy(
-                    filePreview = target?.let { entry ->
-                        FilePreviewTarget(
-                            name = entry.name,
-                            isDirectory = entry.isDirectory,
-                            sizeBytes = entry.sizeBytes,
-                            directory = state.currentPath,
-                        )
-                    },
-                ),
+                state.copy(filePreview = preview),
+                effects = if (preview != null && !preview.isDirectory &&
+                    preview.sizeBytes <= FilePreviewTarget.PREVIEW_MAX_BYTES.toULong()
+                ) {
+                    listOf(UiEffect.ReadFilePreview(preview.directory, preview.name))
+                } else {
+                    emptyList()
+                },
             )
+        }
+
+        is UiIntent.SetFilePreviewBytes -> {
+            val current = state.filePreview
+            if (current == null || current.name != intent.name) {
+                ReduceResult(state)
+            } else {
+                ReduceResult(
+                    state.copy(
+                        filePreview = current.copy(
+                            bytes = intent.bytes,
+                            truncated = current.sizeBytes >
+                                FilePreviewTarget.PREVIEW_MAX_BYTES.toULong(),
+                        ),
+                    ),
+                )
+            }
         }
 
         is UiIntent.SaveVentoyPlugins -> {

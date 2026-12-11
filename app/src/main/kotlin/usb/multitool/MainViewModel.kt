@@ -19,6 +19,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
+import usb.ui.FilePreviewTarget
 import usb.ui.ShellTab
 import usb.ui.VentoyPluginAliasUi
 import usb.ui.VentoyPluginInjectionUi
@@ -1326,6 +1327,7 @@ class MainViewModel(
                     unbindAutounattend(effect.xmlName, effect.imagePaths.first())
                 }
             }
+            is UiEffect.ReadFilePreview -> readFilePreview(effect)
             UiEffect.RunSelfTest -> runSelfTest()
             UiEffect.RecheckVentoyInstalledRelease -> refreshPartitions()
         }
@@ -1339,6 +1341,26 @@ class MainViewModel(
             val (name, size) = contentInfo(resolver, uri)
             onIntentDeferred(UiIntent.AppendLog(logLine("Image picked: ${name ?: "unnamed"}")))
             onIntentDeferred(UiIntent.SetImage(uri.toString(), name, size))
+        }
+    }
+
+    /**
+     * Reads at most [FilePreviewTarget.PREVIEW_MAX_BYTES] under the files lock. The answer
+     * is dropped when the attachment changed or the sheet already shows another file.
+     */
+    private fun readFilePreview(effect: UiEffect.ReadFilePreview) {
+        val pin = currentAttachmentPin() ?: return
+        val partitionId = state.selectedPartitionId ?: return
+        val path = FilesOperationPolicy.resolveInsideTree(effect.path, effect.name)
+        scope.launch(Dispatchers.IO) {
+            val bytes = runCatching {
+                filesSession.withLock {
+                    filesSession.read(pin, partitionId)
+                        .read(path, 0L, FilePreviewTarget.PREVIEW_MAX_BYTES)
+                }
+            }.getOrNull() ?: return@launch
+            if (currentAttachmentPin() != pin) return@launch
+            onIntent(UiIntent.SetFilePreviewBytes(effect.name, bytes))
         }
     }
 
