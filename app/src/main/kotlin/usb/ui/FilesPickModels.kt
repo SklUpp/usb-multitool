@@ -157,8 +157,8 @@ data class FilesSelection(
      * Confirmed result for [mode]. A file pick needs the exact live [file] ticked here; a
      * folder pick confirms the selected directory itself (root included).
      */
-    fun toPickSelection(mode: FilesPickMode, file: FileEntry? = null): FilesPickSelection? =
-        when (mode.target) {
+    fun toPickSelection(mode: FilesPickMode, file: FileEntry? = null): FilesPickSelection? {
+        return when (mode.target) {
             FilesPickTarget.Folder -> {
                 val path = safePickPath(directory) ?: return null
                 val name = if (path == "/") "/" else path.substringAfterLast('/')
@@ -175,6 +175,7 @@ data class FilesSelection(
                 )
             }
         }
+    }
 }
 
 /**

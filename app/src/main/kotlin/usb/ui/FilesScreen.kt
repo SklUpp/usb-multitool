@@ -188,6 +188,16 @@ fun FilesScreen(
     ) {
         mutableStateOf<FilesSelection?>(null)
     }
+    // Types and sizes approved by the confirm dialog; a same-name refresh must not
+    // silently turn a file into the directory that gets deleted recursively.
+    var pendingDeleteItems by remember(
+        state.selectedPartitionId,
+        state.filesScreen.currentPath,
+        state.device?.identity,
+        state.device?.attachGeneration,
+    ) {
+        mutableStateOf<List<FilesBatchItem>?>(null)
+    }
     var renameTarget by remember(
         state.selectedPartitionId,
         state.filesScreen.currentPath,
@@ -419,11 +429,15 @@ fun FilesScreen(
                     }
                 },
                 onDeleteSelection = { entries ->
-                    filesSelectionOrNull(state, entries)?.let { pendingDeleteSelection = it }
+                    filesSelectionOrNull(state, entries)?.let {
+                        pendingDeleteSelection = it
+                        pendingDeleteItems = entries.map(FileEntry::toBatchItem)
+                    }
                 },
                 onSort = { order -> onIntent(UiIntent.SetFilesSort(order)) },
                 onSelectAllFiles = { onIntent(UiIntent.SelectAllFiles) },
                 onClearSelection = { onIntent(UiIntent.ClearFilesSelection) },
+                onCancelSafImport = { onIntent(UiIntent.CancelWindowsIsoImport) },
                 onToggleFileSelection = { name -> onIntent(UiIntent.ToggleFileSelection(name)) },
                 bottomOverlay = showUploadFab,
                 modifier = Modifier
@@ -539,7 +553,10 @@ fun FilesScreen(
             },
             onDelete = {
                 actionEntry = null
-                filesSelectionOrNull(state, listOf(entry))?.let { pendingDeleteSelection = it }
+                filesSelectionOrNull(state, listOf(entry))?.let {
+                    pendingDeleteSelection = it
+                    pendingDeleteItems = listOf(entry.toBatchItem())
+                }
             },
             onPreview = {
                 actionEntry = null
@@ -624,20 +641,34 @@ fun FilesScreen(
             else -> pluralStringResource(R.plurals.files_delete_files_confirm, count, count)
         }
         AppAlertDialog(
-            onDismissRequest = { pendingDeleteSelection = null },
+            onDismissRequest = {
+                pendingDeleteSelection = null
+                pendingDeleteItems = null
+            },
             iconContentColor = MaterialTheme.colorScheme.error,
             tonalElevation = 6.dp,
             title = { Text(stringResource(R.string.action_delete)) },
             text = { Text(confirmText, modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = {
-                    if (pinned.matches(state)) onIntent(UiIntent.DeleteBatch(pinned))
-                    else onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
+                    val live = pinned.entries(state)
+                    if (pinned.matches(state) &&
+                        pendingDeleteItems != null &&
+                        live.map(FileEntry::toBatchItem) == pendingDeleteItems
+                    ) {
+                        onIntent(UiIntent.DeleteBatch(pinned))
+                    } else {
+                        onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
+                    }
                     pendingDeleteSelection = null
+                    pendingDeleteItems = null
                 }) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteSelection = null }) {
+                TextButton(onClick = {
+                    pendingDeleteSelection = null
+                    pendingDeleteItems = null
+                }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
@@ -718,6 +749,9 @@ private fun FilesPickActionBar(
             }
             ?.names
             ?.firstOrNull()
+            ?.takeIf { name ->
+                state.filesScreen.files.any { it.name == name && !it.isDirectory }
+            }
     val hint = stringResource(
         if (selectsFile) R.string.files_pick_hint else R.string.files_pick_folder_hint,
     )
@@ -871,6 +905,7 @@ private fun FolderCard(
     onSelectAllFiles: () -> Unit = {},
     onClearSelection: () -> Unit = {},
     onToggleFileSelection: (String) -> Unit = {},
+    onCancelSafImport: () -> Unit = {},
     /** True while the upload FAB owns the bottom safe zone; otherwise the list keeps its gap. */
     bottomOverlay: Boolean = false,
     modifier: Modifier = Modifier,
@@ -1032,7 +1067,7 @@ private fun FolderCard(
                                     modifier = Modifier.weight(1f),
                                 )
                                 TextButton(
-                                    onClick = { onIntent(UiIntent.CancelWindowsIsoImport) },
+                                    onClick = onCancelSafImport,
                                     enabled = true,
                                 ) {
                                     Text(stringResource(R.string.action_cancel))

@@ -112,6 +112,9 @@ internal object FilesPickTransitions {
                                 partitionId = partition.id,
                                 startLba = partition.startLba,
                                 sectorCount = partition.sectorCount,
+                                // A parked batch conflict belongs to the host, not this
+                                // screen; carrying it keeps its dialog reachable.
+                                conflict = state.filesScreen.selection.conflict,
                             ),
                         )
                     ),
