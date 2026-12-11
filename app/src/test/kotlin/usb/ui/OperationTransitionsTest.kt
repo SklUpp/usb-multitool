@@ -219,8 +219,9 @@ class OperationTransitionsTest {
             listOf("device ready", "old operation line", "new operation line"),
             journal,
         )
-        // The status dialog's operation-scoped log still resets on each new operation.
-        assertEquals(emptyList<String>(), operationLog)
+        // The status dialog's operation-scoped log still resets on each new operation,
+        // then receives the new operation's first line.
+        assertEquals(listOf("new operation line"), operationLog)
         assertEquals(emptyList<String>(), OperationLogReducer.reduce(
             listOf("old operation line"),
             ready(),

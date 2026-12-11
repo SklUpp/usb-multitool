@@ -908,6 +908,227 @@ class FilesOperationsBatchTest {
     }
 
     @Test
+    fun uploadNewFileStagesPartSiblingThenRenames() {
+        val volume = MemoryVolume()
+        val uri = Uri.parse("content://usb.batch.test.doc/new-atomic")
+        val resolver = RecordingResolver(
+            contents = mapOf(uri to byteArrayOf(1, 2, 3)),
+            names = mapOf(uri to "phone.bin"),
+        )
+        FilesOperations.upload(
+            resolver = resolver.resolver,
+            uri = uri,
+            target = "/phone.bin",
+            volume = volume,
+            operation = DiskOperation("upload-atomic"),
+            chunkBytes = 2,
+        )
+        assertEquals(byteArrayOf(1, 2, 3).toList(), volume.read("/phone.bin", 0, 3).toList())
+        // The final name is only written by the rename, never by the stream itself.
+        assertTrue(volume.events.none { it == "write:/phone.bin" })
+        assertTrue(volume.events.contains("write:/.phone.bin.part"))
+        assertTrue(volume.events.contains("rename:/.phone.bin.part->/phone.bin"))
+        assertNull(volume.statOrNull("/.phone.bin.part"))
+    }
+
+    @Test
+    fun uploadNewFileFailureRemovesPartSiblingAndFinalName() {
+        val volume = MemoryVolume()
+        val uri = Uri.parse("content://usb.batch.test.doc/new-failing")
+        val resolver = RecordingResolver.inputsOnly()
+        resolver.failAfterFirstRead(uri)
+        val op = DiskOperation("upload-atomic-fail")
+        assertThrows(IOException::class.java) {
+            FilesOperations.upload(
+                resolver = resolver.resolver,
+                uri = uri,
+                target = "/phone.bin",
+                volume = volume,
+                operation = op,
+                chunkBytes = 8,
+            )
+        }
+        assertNull(volume.statOrNull("/phone.bin"))
+        assertNull(volume.statOrNull("/.phone.bin.part"))
+        assertTrue(volume.events.contains("delete:/.phone.bin.part"))
+        assertTrue(volume.events.none { it.startsWith("rename:") })
+    }
+
+    @Test
+    fun uploadLongNameFallsBackToShortPartSibling() {
+        val name = "x".repeat(250)
+        val volume = MemoryVolume()
+        val uri = Uri.parse("content://usb.batch.test.doc/long-name")
+        val resolver = RecordingResolver(
+            contents = mapOf(uri to byteArrayOf(4, 5)),
+            names = mapOf(uri to name),
+        )
+        FilesOperations.upload(
+            resolver = resolver.resolver,
+            uri = uri,
+            target = "/$name",
+            volume = volume,
+            operation = DiskOperation("upload-long-name"),
+            chunkBytes = 8,
+        )
+        assertEquals(byteArrayOf(4, 5).toList(), volume.read("/$name", 0, 2).toList())
+        // The deterministic ".name.part" would exceed 255 units; use `.up-p-` instead.
+        assertTrue(volume.events.any { it.startsWith("write:/.up-p-") })
+        assertTrue(volume.events.none { it.contains(".part") })
+        assertTrue(volume.list("/").single().name == name)
+    }
+
+    @Test
+    fun uploadNonAsciiLongNameFallsBackOnUtf8ByteCap() {
+        // 84 CJK chars: part name is 90 UTF-16 units but 258 UTF-8 bytes.
+        val name = "中".repeat(84)
+        val volume = MemoryVolume()
+        val uri = Uri.parse("content://usb.batch.test.doc/cjk-long-name")
+        val resolver = RecordingResolver(
+            contents = mapOf(uri to byteArrayOf(6, 7)),
+            names = mapOf(uri to name),
+        )
+        FilesOperations.upload(
+            resolver = resolver.resolver,
+            uri = uri,
+            target = "/$name",
+            volume = volume,
+            operation = DiskOperation("upload-cjk-long-name"),
+            chunkBytes = 8,
+        )
+        assertEquals(byteArrayOf(6, 7).toList(), volume.read("/$name", 0, 2).toList())
+        assertTrue(volume.events.any { it.startsWith("write:/.up-p-") })
+        assertTrue(volume.events.none { it.contains(".part") })
+        assertTrue(volume.list("/").single().name == name)
+    }
+
+    @Test
+    fun uploadFreshFileWithUserPartSiblingFailsInsteadOfDeletingIt() {
+        val volume = MemoryVolume()
+        // `.phone.bin.part` is a legal user file; a fresh upload must not reclaim it.
+        volume.write("/.phone.bin.part", byteArrayOf(5, 5), create = true)
+        val uri = Uri.parse("content://usb.batch.test.doc/fresh-part")
+        val resolver = RecordingResolver(
+            contents = mapOf(uri to byteArrayOf(1)),
+            names = mapOf(uri to "phone.bin"),
+        )
+        val thrown = assertThrows(IllegalArgumentException::class.java) {
+            FilesOperations.upload(
+                resolver = resolver.resolver,
+                uri = uri,
+                target = "/phone.bin",
+                volume = volume,
+                operation = DiskOperation("upload-fresh-part"),
+                chunkBytes = 8,
+            )
+        }
+        assertTrue(thrown.message!!.contains("/.phone.bin.part"))
+        assertEquals(byteArrayOf(5, 5).toList(), volume.read("/.phone.bin.part", 0, 2).toList())
+        assertNull(volume.statOrNull("/phone.bin"))
+        assertTrue(volume.events.none { it.startsWith("write:") })
+        assertTrue(volume.events.none { it.startsWith("delete:") })
+    }
+
+    @Test
+    fun uploadNewFileRenameFailureLeavesTargetAbsentAndSuppressesCleanup() {
+        val cleanup = IllegalStateException("cleanup failed")
+        val volume = object : MemoryVolume() {
+            override fun rename(from: String, to: String) {
+                throw IllegalStateException("rename failed")
+            }
+
+            override fun delete(path: String) {
+                super.delete(path)
+                throw cleanup
+            }
+        }
+        val uri = Uri.parse("content://usb.batch.test.doc/rename-fail")
+        val resolver = RecordingResolver(
+            contents = mapOf(uri to byteArrayOf(1, 2, 3)),
+            names = mapOf(uri to "phone.bin"),
+        )
+        val primary = assertThrows(IllegalStateException::class.java) {
+            FilesOperations.upload(
+                resolver = resolver.resolver,
+                uri = uri,
+                target = "/phone.bin",
+                volume = volume,
+                operation = DiskOperation("upload-rename-fail"),
+                chunkBytes = 2,
+            )
+        }
+        assertEquals("rename failed", primary.message)
+        assertEquals(cleanup, primary.suppressed.single())
+        // The completed stream never surfaced under the final name.
+        assertNull(volume.statOrNull("/phone.bin"))
+        // Cleanup deleted the marker before its own failure was suppressed.
+        assertNull(volume.statOrNull("/.phone.bin.part"))
+        assertTrue(volume.events.contains("delete:/.phone.bin.part"))
+    }
+
+    @Test
+    fun uploadResumeReclaimsStalePartSiblingWithoutConflict() {
+        val volume = MemoryVolume()
+        volume.mkdir("/dest")
+        // Simulated process death left the deterministic marker behind.
+        volume.write("/dest/.a.bin.part", byteArrayOf(9, 9, 9), create = true)
+        val saf = MemorySafFolder()
+        val a = saf.createExclusiveFile(saf.root, "a.bin", "application/octet-stream")
+        val resolver = RecordingResolver.inputsOnly(mapOf(a to byteArrayOf(7, 8)))
+        val conflicts = mutableListOf<String>()
+        FilesOperations.uploadTree(
+            resolver = resolver.resolver,
+            sources = listOf(SafDocument(a, "a.bin", false, 0L)),
+            sourceTree = saf,
+            destDir = "/dest",
+            volume = volume,
+            operation = DiskOperation("up-tree-stale-part"),
+            chunkBytes = 8,
+            conflict = { conflict ->
+                conflicts += conflict.pathLabel
+                usb.files.transfer.TransferDecision.Skip
+            },
+            resume = usb.files.transfer.UploadCursor(
+                remainingRoots = listOf("a.bin"),
+                activeRoot = "a.bin",
+                remainingRelative = listOf("a.bin"),
+                ancestorUris = listOf(saf.root.toString()),
+            ),
+        )
+        assertTrue(conflicts.isEmpty())
+        assertEquals(byteArrayOf(7, 8).toList(), volume.read("/dest/a.bin", 0, 2).toList())
+        assertNull(volume.statOrNull("/dest/.a.bin.part"))
+    }
+
+    @Test
+    fun uploadResumedFlatBatchPreservesUserPartSiblingAndFailsClosed() {
+        val volume = MemoryVolume()
+        // A parked flat batch resumes with the remaining URI list; nothing in it was
+        // mid-upload, so a legal `.a.bin.part` must survive and the upload must fail.
+        volume.write("/.a.bin.part", byteArrayOf(9), create = true)
+        val a = Uri.parse("content://usb.batch.test.doc/flat-resume")
+        val resolver = RecordingResolver.inputsOnly(
+            contents = mapOf(a to byteArrayOf(1, 2)),
+            names = mapOf(a to "a.bin"),
+        )
+        val thrown = assertThrows(IllegalArgumentException::class.java) {
+            FilesOperations.uploadDocuments(
+                resolver = resolver.resolver,
+                uris = listOf(a),
+                destDir = "/",
+                volume = volume,
+                operation = DiskOperation("up-docs-resume-part"),
+                chunkBytes = 8,
+                conflict = { error("unexpected $it") },
+            )
+        }
+        assertTrue(thrown.message!!.contains("/.a.bin.part"))
+        assertEquals(byteArrayOf(9).toList(), volume.read("/.a.bin.part", 0, 1).toList())
+        assertNull(volume.statOrNull("/a.bin"))
+        assertTrue(volume.events.none { it.startsWith("delete:") })
+    }
+
+    @Test
     fun uploadTreatsZeroReportedSizeAsUnknown() {
         val volume = MemoryVolume()
         val uri = Uri.parse("content://usb.batch.test.doc/zero-size")

@@ -40,6 +40,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -1179,6 +1180,24 @@ private fun FolderCard(
     val rowsState = state.filesListingState.name
     val rowsFailure = state.filesFailure
     val locked = state.deviceBusy
+    val rowEnabled = canAct && !locked
+    val baseRowColors = ListItemDefaults.colors()
+    val normalRowColors = baseRowColors.copy(
+        containerColor = Color.Transparent,
+        headlineColor = if (rowEnabled) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        },
+        supportingTextColor = if (rowEnabled) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+        },
+    )
+    val selectedRowColors = normalRowColors.copy(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+    )
     val selectedEntries = remember(state.files, state.selectedFileNames) {
         state.selectedFileEntries()
     }
@@ -1281,7 +1300,6 @@ private fun FolderCard(
                     }
                     else -> {
                         val selectedNames = state.selectedFileNames
-                        val rowEnabled = canAct && !locked
                         items(
                             visibleRows,
                             key = { it.name },
@@ -1293,6 +1311,11 @@ private fun FolderCard(
                                 onNavigate = { onNavigate(entry) },
                                 onAction = { onAction(entry) },
                                 isSelected = entry.name in selectedNames,
+                                rowColors = if (entry.name in selectedNames) {
+                                    selectedRowColors
+                                } else {
+                                    normalRowColors
+                                },
                                 onToggleSelection = { onToggleFileSelection(entry.name) },
                             )
                         }
@@ -1370,12 +1393,15 @@ private fun FolderSubblock(
     val searchDescription = stringResource(R.string.files_filter_hint)
     val sortDescription = stringResource(R.string.files_sort_label)
     var sortOpen by remember { mutableStateOf(false) }
-    val sortOptions = listOf(
-        FilesSortOrder.NameAsc to stringResource(R.string.files_sort_name_asc),
-        FilesSortOrder.NameDesc to stringResource(R.string.files_sort_name_desc),
-        FilesSortOrder.SizeDesc to stringResource(R.string.files_sort_size_desc),
-        FilesSortOrder.Type to stringResource(R.string.files_sort_type),
-    )
+    val resources = LocalContext.current
+    val sortOptions = remember(resources) {
+        listOf(
+            FilesSortOrder.NameAsc to resources.getString(R.string.files_sort_name_asc),
+            FilesSortOrder.NameDesc to resources.getString(R.string.files_sort_name_desc),
+            FilesSortOrder.SizeDesc to resources.getString(R.string.files_sort_size_desc),
+            FilesSortOrder.Type to resources.getString(R.string.files_sort_type),
+        )
+    }
     val clearSearchDescription = stringResource(R.string.files_search_clear)
     val closeSearchDescription = stringResource(R.string.files_search_close)
     val pathA11y = stringResource(R.string.files_current_path, pathLabel)
@@ -1916,6 +1942,7 @@ private fun FileRow(
     onAction: () -> Unit = {},
     showActions: Boolean = true,
     isSelected: Boolean = false,
+    rowColors: ListItemColors? = null,
     onToggleSelection: () -> Unit = {},
 ) {
     val numberLocale = LocalAppNumberLocale.current
@@ -1940,8 +1967,6 @@ private fun FileRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val sizeLabel = rememberFileSize(entry.sizeBytes, numberLocale)
-    val baseColors = ListItemDefaults.colors()
-    val selectedContainer = MaterialTheme.colorScheme.secondaryContainer
     val bodySmall = MaterialTheme.typography.bodySmall
     val sizeTextStyle = remember(bodySmall) {
         bodySmall.copy(
@@ -1949,13 +1974,15 @@ private fun FileRow(
             fontFeatureSettings = "tnum",
         )
     }
-    val rowColors = remember(baseColors, contentColor, supportingColor, isSelected, selectedContainer) {
-        baseColors.copy(
-            containerColor = if (isSelected) selectedContainer else Color.Transparent,
-            headlineColor = contentColor,
-            supportingTextColor = supportingColor,
-        )
-    }
+    val effectiveRowColors = rowColors ?: ListItemDefaults.colors().copy(
+        containerColor = if (isSelected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            Color.Transparent
+        },
+        headlineColor = contentColor,
+        supportingTextColor = supportingColor,
+    )
     ListItem(
         headlineContent = {
             Text(
@@ -2008,7 +2035,7 @@ private fun FileRow(
         } else {
             null
         },
-        colors = rowColors,
+        colors = effectiveRowColors,
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)

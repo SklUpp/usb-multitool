@@ -29,21 +29,80 @@ object UploadService {
         operation: DiskOperation,
         chunkBytes: Int,
         onCleanupFailure: (Throwable) -> Unit = {},
+        /**
+         * New uploads land in a deterministic `.name.part` sibling and are renamed to
+         * [target] only after the stream is complete (ADR-003 decision 4). Replacement
+         * uploads already stage through `t`/`b` siblings, so they pass `false`.
+         */
+        atomicNewUpload: Boolean = true,
+        /**
+         * True only when resuming this exact target: an existing `.name.part` is then
+         * this engine's interrupted marker and may be reclaimed. Fresh uploads fail
+         * closed, because `.name.part` is a legal user file name.
+         */
+        reclaimStalePart: Boolean = false,
     ) {
+        // Allocate/validate the staging name before taking an admission slot: the
+        // fallback allocator probes the volume (stat/list) and may fail.
+        val partTarget =
+            if (atomicNewUpload) uploadPartSibling(volume, target) else target
         // Providers often report 0 for documents whose size is not known yet. A real
         // empty file still works through the unknown-size path (stream ends at once).
         val expected = OpenableSafHelpers.openableSizeBytes(resolver, uri)?.takeIf { it > 0L }
         val handle = MeasurementHandle()
         val cancelSource: () -> Unit = { handle.cancel() }
         operation.onInactive(cancelSource)
+        var partOwned = false
         var source: java.io.InputStream? = null
         var primary: Throwable? = null
         try {
             if (!handle.isActive()) throw CancellationException("Upload cancelled")
+            if (atomicNewUpload) {
+                require(volume.statOrNull(target) == null) {
+                    FilesOperationPolicy.duplicateMessage(target)
+                }
+                if (reclaimStalePart) {
+                    // The cursor says this exact target was in flight: an existing
+                    // deterministic sibling is our interrupted marker and is disposable.
+                    removeStaleUploadPart(volume, partTarget)
+                } else {
+                    // `.name.part` is a legal user file; a fresh upload must never
+                    // delete it. Fail closed with the normal duplicate-name message.
+                    require(volume.statOrNull(partTarget) == null) {
+                        FilesOperationPolicy.duplicateMessage(partTarget)
+                    }
+                }
+            }
             source = resolver.openInputStream(uri) ?: error("cannot open $uri for reading")
             handle.attach(source)
-            upload(source, target, volume, operation, chunkBytes, expected, onCleanupFailure)
+            upload(
+                source,
+                partTarget,
+                volume,
+                operation,
+                chunkBytes,
+                expected,
+                onCleanupFailure,
+                displayName = target.substringAfterLast('/'),
+            )
+            if (atomicNewUpload) {
+                partOwned = true
+                if (!handle.isActive()) throw CancellationException("Upload cancelled")
+                if (volume.statOrNull(target) != null) {
+                    throw IOException(FilesOperationPolicy.duplicateMessage(target))
+                }
+                volume.rename(partTarget, target)
+                partOwned = false
+            }
         } catch (failure: Throwable) {
+            if (partOwned) {
+                runCatching {
+                    if (volume.statOrNull(partTarget) != null) volume.delete(partTarget)
+                }.onFailure { cleanup ->
+                    failure.addSuppressed(cleanup)
+                    onCleanupFailure(cleanup)
+                }
+            }
             primary = failure
             throw failure
         } finally {
@@ -69,13 +128,15 @@ object UploadService {
         knownSizeBytes: Long? = null,
         onCleanupFailure: (Throwable) -> Unit = {},
         targetAlreadyOwned: Boolean = false,
+        /** Final user-visible name when [target] is a staging sibling. */
+        displayName: String? = null,
     ) {
         if (!targetAlreadyOwned) {
             require(volume.statOrNull(target) == null) { FilesOperationPolicy.duplicateMessage(target) }
         }
         OpenableSafHelpers.requireFreeSpaceBeforeWrite(volume, knownSizeBytes)
         val plannedTotal = knownSizeBytes?.takeIf { it >= 0L } ?: -1L
-        operation.beginCurrentFile(plannedTotal, target.substringAfterLast('/'))
+        operation.beginCurrentFile(plannedTotal, displayName ?: target.substringAfterLast('/'))
         val buffer = ByteArray(chunkBytes)
         var offset = 0L
         var created = targetAlreadyOwned
@@ -137,6 +198,36 @@ object UploadService {
     }
 
 
+    /** Conservative per-component name cap (FAT/exFAT/NTFS/ext all allow 255). */
+    private const val MAX_PART_NAME_UNITS = 255
+
+    /**
+     * Deterministic sibling that marks an in-progress new upload of [target]:
+     * `/dir/name` → `/dir/.name.part`. When the derived name would exceed the
+     * conservative 255-unit cap (FAT/exFAT/NTFS/ext), fall back to a collision-free
+     * short allocator name. Ownership rule: only a resume attempt may reclaim an
+     * existing deterministic marker; fresh uploads fail closed instead of deleting a
+     * legal user file named `.name.part`.
+     */
+    internal fun uploadPartSibling(volume: UsbFsVolume, target: String): String {
+        val normalized = FilesOperationPolicy.normalizeVolumePathExact(target)
+        val name = normalized.substringAfterLast('/')
+        require(normalized != "/" && name.isNotEmpty()) { "invalid upload target \"$target\"" }
+        val parent = parentOf(normalized)
+        val partName = ".$name.part"
+        if (partName.length > MAX_PART_NAME_UNITS ||
+            partName.toByteArray(Charsets.UTF_8).size > MAX_PART_NAME_UNITS
+        ) {
+            return uniqueUploadSibling(volume, parent, "p")
+        }
+        return if (parent == "/") "/$partName" else "$parent/$partName"
+    }
+
+    /** Delete an interrupted upload marker before reusing its deterministic name. */
+    internal fun removeStaleUploadPart(volume: UsbFsVolume, partTarget: String) {
+        if (volume.statOrNull(partTarget) != null) volume.delete(partTarget)
+    }
+
     internal fun uniqueUploadSibling(volume: UsbFsVolume, parent: String, kind: String): String {
         val base = if (parent.isEmpty() || parent == "/") "/" else parent
         val nonce = "${System.currentTimeMillis().toString(36)}-${System.nanoTime().toString(36)}"
@@ -197,6 +288,9 @@ object UploadService {
                 operation = operation,
                 chunkBytes = chunkBytes,
                 onCleanupFailure = onCleanupFailure,
+                // Replacements already own a `t` staging sibling; keep the old direct
+                // write contract instead of nesting a `.part` inside the `t` temp.
+                atomicNewUpload = false,
             )
             tempOwned = true
             if (!operation.isActive()) throw CancellationException("Upload cancelled")
@@ -325,6 +419,7 @@ object UploadService {
                     relativePath = emptyList(),
                     resumePath = resumePath,
                     resumeRemainingChildren = resumeRemainingChildren,
+                    resumeTarget = resumePath?.isNotEmpty() == true,
                     park = park,
                     onCursor = onCursor,
                     topRoot = source.name,
@@ -358,6 +453,8 @@ object UploadService {
         relativePath: List<String> = emptyList(),
         resumePath: List<String>? = null,
         resumeRemainingChildren: List<String>? = null,
+        /** True only for the node the resume cursor parked on (may own a `.part`). */
+        resumeTarget: Boolean = false,
         park: UploadParkState? = null,
         onCursor: (UploadCursor) -> Unit = {},
         topRoot: String? = null,
@@ -434,6 +531,7 @@ object UploadService {
                         relativePath = relativePath + childName,
                         resumePath = childResume,
                         resumeRemainingChildren = resumeRemainingChildren,
+                        resumeTarget = child.name == pendingName,
                         park = park,
                         onCursor = onCursor,
                         topRoot = topRoot,
@@ -476,6 +574,8 @@ object UploadService {
                 operation = operation,
                 chunkBytes = chunkBytes,
                 onCleanupFailure = onCleanupFailure,
+                // Only the node the cursor parked on may reclaim its marker.
+                reclaimStalePart = resumeTarget,
             )
         }
     }

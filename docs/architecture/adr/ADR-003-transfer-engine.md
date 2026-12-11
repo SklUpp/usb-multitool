@@ -51,8 +51,14 @@ The transfer layer already has the pieces but not one model:
   and optional cursor parameters on the existing overloads.
 - Decision 2 is partial: park is still `ParkedFilesBatch.UploadFolder` and conflict identity
   is still `pathLabel`; `TransferPark` was not introduced.
-- Decision 4 is not implemented: new uploads write the final name and delete on failure;
-  no `.part` marker, so process death mid-upload can leave a truncated final-named file.
+- Decision 4 is implemented for new uploads: the resolver upload stages into the
+  deterministic `.name.part` sibling (falling back to a collision-free `.up-p-` sibling
+  when the derived name would exceed 255 UTF-16 units or 255 UTF-8 bytes), syncs, then
+  `volume.rename`s it to the final name. Failure/cancel deletes the marker. A fresh upload
+  fails closed if a legal user file named `.name.part` already exists; only a tree-resume
+  cursor node for that exact target reclaims the marker. Flat parked-batch resumes always
+  fail closed, because none of their remaining targets was mid-upload. Replacement uploads
+  keep the `t`/`b` scheme and direct writes.
 - Decision 5 is not implemented: `BatchSafFolder` still mixes read and write.
 - Cycle-safe resume seeds the cycle set at the resume root instead of replaying
   `ancestorUris`; `ancestorUris` is published for future durable park only.
@@ -68,7 +74,9 @@ The transfer layer already has the pieces but not one model:
 ## Consequences
 
 - Folder import preserves structure and survives conflict dialogs.
-- `.part` leftovers need an ownership rule and a cleanup path; free-space checks count the
-  final size only once (part file is renamed, not copied).
+- `.part` leftovers are reclaimed only by a tree-resume cursor node for the exact pending
+  target; fresh uploads and flat parked-batch resumes fail closed instead of deleting a
+  legal user file with the same name. Free-space checks count the final size only once
+  (part file is renamed, not copied).
 - Park is still in-memory: process death loses cursor and transient grant. Durable resume is a
   separate pipeline (serialized park + persisted grant), not part of P3.
