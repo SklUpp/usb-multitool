@@ -788,8 +788,9 @@ private fun VentoyApplyDecisionDialog(
                         ),
                     )
                 }
-                // A whole-document import has no staged rows; name the file being written.
-                if (plan.settings.isEmpty()) {
+                // A whole-document import writes its source file even when the editor
+                // staged extra rows; name that file whenever it is not the default one.
+                if (plan.source !is usb.ventoy.VentoySettingsSource.Default) {
                     Text(
                         text = plan.source.label(),
                         style = MaterialTheme.typography.labelSmall.copy(
