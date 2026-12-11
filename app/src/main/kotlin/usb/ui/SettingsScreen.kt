@@ -79,6 +79,13 @@ internal fun SettingsScreen(
                 themeMode = themeMode,
                 onSelectThemeMode = onSelectThemeMode,
             )
+            if (state.deviceBusy) {
+                Text(
+                    text = stringResource(R.string.settings_performance_busy_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             SettingsPerformance(enabled = !state.deviceBusy)
             // The backup folder is chosen where backups run (Diagnostics) so the two
             // screens cannot disagree about the current grant.

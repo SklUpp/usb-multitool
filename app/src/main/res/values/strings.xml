@@ -6,8 +6,6 @@
 
     <string name="app_version_label">v%1$s</string>
     <string name="app_version_unknown">Version unknown</string>
-    <string name="app_version_open">Version %1$s, open the project page on GitHub.</string>
-    <string name="app_version_open_unknown">Installed version unknown, open the project page on GitHub.</string>
     <string name="app_version_no_browser">No app can open the project page.</string>
 
     <string name="log_title_count">Log, %1$d</string>
@@ -170,7 +168,6 @@
     <string name="action_choose">Choose</string>
     <string name="action_change">Change</string>
     <string name="action_create">Create</string>
-    <string name="header_ready">Ready</string>
     <string name="header_ejecting">Syncing and closing…</string>
     <string name="header_ejected">Ejected — safe to unplug</string>
     <string name="header_permission">USB permission required</string>
@@ -1133,4 +1130,5 @@
     <string name="diagnostics_recommended">Recommended</string>
     <string name="diagnostics_self_test_action">Run self-test</string>
     <string name="diagnostics_read_scan_action">Run read scan</string>
+    <string name="settings_performance_busy_hint">Performance controls unlock when the current device operation finishes.</string>
 </resources>

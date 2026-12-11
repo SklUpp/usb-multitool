@@ -337,16 +337,19 @@ internal fun VentoyPluginsRoute(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var themeFile by rememberSaveable { mutableStateOf(state.ventoyPlugins.themeFile) }
-    var menuAliasImage by rememberSaveable { mutableStateOf(state.ventoyPlugins.menuAliasImage) }
-    var menuAliasLabel by rememberSaveable { mutableStateOf(state.ventoyPlugins.menuAliasLabel) }
-    var autoMemdiskImage by rememberSaveable { mutableStateOf(state.ventoyPlugins.autoMemdiskImage) }
-    var injectionImage by rememberSaveable { mutableStateOf(state.ventoyPlugins.injectionImage) }
-    var injectionArchive by rememberSaveable { mutableStateOf(state.ventoyPlugins.injectionArchive) }
-    var removeTheme by rememberSaveable { mutableStateOf(false) }
-    var removeMenuAlias by rememberSaveable { mutableStateOf(false) }
-    var removeAutoMemdisk by rememberSaveable { mutableStateOf(false) }
-    var removeInjection by rememberSaveable { mutableStateOf(false) }
+    // Drafts belong to one stick: a detach/attach must not carry values typed for stick A
+    // into a save on stick B, where the fields are non-blank and prefill would skip them.
+    val draftKey = state.device?.attachGeneration
+    var themeFile by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.themeFile) }
+    var menuAliasImage by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.menuAliasImage) }
+    var menuAliasLabel by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.menuAliasLabel) }
+    var autoMemdiskImage by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.autoMemdiskImage) }
+    var injectionImage by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.injectionImage) }
+    var injectionArchive by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.injectionArchive) }
+    var removeTheme by rememberSaveable(draftKey) { mutableStateOf(false) }
+    var removeMenuAlias by rememberSaveable(draftKey) { mutableStateOf(false) }
+    var removeAutoMemdisk by rememberSaveable(draftKey) { mutableStateOf(false) }
+    var removeInjection by rememberSaveable(draftKey) { mutableStateOf(false) }
     var removeConfirmOpen by remember { mutableStateOf(false) }
     // The host always edits the default /ventoy/ventoy.json; a custom global settings
     // source must not look as if these fields belong to it.

@@ -6,8 +6,6 @@
 
     <string name="app_version_label">v%1$s</string>
     <string name="app_version_unknown">Версия неизвестна</string>
-    <string name="app_version_open">Версия %1$s, открыть страницу проекта на GitHub.</string>
-    <string name="app_version_open_unknown">Установленная версия неизвестна, открыть страницу проекта на GitHub.</string>
     <string name="app_version_no_browser">Нет приложения, которое может открыть страницу проекта.</string>
 
     <string name="log_title_count">Журнал, %1$d</string>
@@ -170,7 +168,6 @@
     <string name="action_choose">Выбрать</string>
     <string name="action_change">Изменить</string>
     <string name="action_create">Создать</string>
-    <string name="header_ready">Готово</string>
     <string name="header_ejecting">Синхронизация и закрытие…</string>
     <string name="header_ejected">Извлечено — можно отключать</string>
     <string name="header_permission">Нужно разрешение USB</string>
@@ -1134,4 +1131,5 @@
     <string name="diagnostics_recommended">Рекомендуется</string>
     <string name="diagnostics_self_test_action">Запустить самотест</string>
     <string name="diagnostics_read_scan_action">Запустить чтение</string>
+    <string name="settings_performance_busy_hint">Настройки производительности станут доступны после завершения текущей операции с устройством.</string>
 </resources>
