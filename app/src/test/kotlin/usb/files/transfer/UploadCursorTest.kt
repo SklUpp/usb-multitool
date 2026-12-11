@@ -1,0 +1,53 @@
+package usb.files.transfer
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Cursor math for resumable SAF→USB tree uploads (pure JVM). */
+class UploadCursorTest {
+    @Test
+    fun beginsWithSiblingRoots() {
+        val park = UploadParkState(listOf("a", "b"))
+        assertEquals(UploadCursor(remainingRoots = listOf("a", "b")), park.snapshot())
+    }
+
+    @Test
+    fun activeRootCarriesAncestorChainAndPendingChildren() {
+        val park = UploadParkState(listOf("dir"))
+        park.beginRoot("dir", "content://tree/dir")
+        park.remainingRelative = listOf("x.bin", "y.bin")
+        park.settle("x.bin")
+        assertEquals(
+            UploadCursor(
+                remainingRoots = listOf("dir"),
+                activeRoot = "dir",
+                remainingRelative = listOf("y.bin"),
+                ancestorUris = listOf("content://tree/dir"),
+            ),
+            park.snapshot(),
+        )
+    }
+
+    @Test
+    fun finishingRootAdvancesAndClearsInsideState() {
+        val park = UploadParkState(listOf("dir", "next"))
+        park.beginRoot("dir", "content://tree/dir")
+        park.finishRoot()
+        val snapshot = park.snapshot()
+        assertEquals(listOf("next"), snapshot.remainingRoots)
+        assertNull(snapshot.activeRoot)
+        assertTrue(snapshot.remainingRelative.isEmpty())
+        assertTrue(snapshot.ancestorUris.isEmpty())
+    }
+
+    @Test
+    fun settlingUnknownChildKeepsCursorStable() {
+        val park = UploadParkState(listOf("dir"))
+        park.beginRoot("dir", "content://tree/dir")
+        park.remainingRelative = listOf("keep.bin")
+        park.settle("other.bin")
+        assertEquals(listOf("keep.bin"), park.snapshot().remainingRelative)
+    }
+}

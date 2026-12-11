@@ -30,6 +30,45 @@ internal object TransferSupport {
     }
 }
 
+/** Mutable upload park position; [snapshot] is published before every conflict. */
+internal class UploadParkState(
+    var remainingRoots: List<String>,
+    var activeRoot: String? = null,
+    var remainingRelative: List<String> = emptyList(),
+    var ancestorUris: List<String> = emptyList(),
+) {
+    fun snapshot(): UploadCursor =
+        UploadCursor(
+            remainingRoots = remainingRoots,
+            activeRoot = activeRoot,
+            remainingRelative = remainingRelative,
+            ancestorUris = ancestorUris,
+        )
+
+    /** Enter [root]; [ancestor] is its tree-scoped document URI. */
+    fun beginRoot(root: String, ancestor: String) {
+        activeRoot = root
+        remainingRelative = emptyList()
+        ancestorUris = listOf(ancestor)
+    }
+
+    /** Drop the first settled child name; resume must not re-copy it. */
+    fun settle(name: String) {
+        remainingRelative = remainingRelative.toMutableList().also { pending ->
+            val index = pending.indexOf(name)
+            if (index >= 0) pending.removeAt(index)
+        }
+    }
+
+    /** Leave the active root and move on to the next sibling. */
+    fun finishRoot() {
+        activeRoot = null
+        remainingRelative = emptyList()
+        ancestorUris = emptyList()
+        remainingRoots = remainingRoots.drop(1)
+    }
+}
+
 /** Mutable park position published via [DownloadCursor] snapshots. */
 internal class DownloadParkState(
     var remainingRoots: List<String>,
