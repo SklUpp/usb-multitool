@@ -4,7 +4,7 @@ import java.nio.ByteBuffer
 import org.junit.Test
 import usb.operation.DiskOperation
 import usb.device.BlockDevice
-import usb.multitool.GptCriticalBackup
+import usb.partition.GptCriticalBackup
 
 /**
  * Covers the GPT critical-sector restore path: geometry derivation, CRC validation and the
