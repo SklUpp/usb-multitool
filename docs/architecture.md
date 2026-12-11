@@ -20,9 +20,11 @@ JNI-движки; UI не имеет доступа к устройствам н
 | Rescue | `usb.diagnostics` | scan/wipe/self-test, SectorForge, backup/restore |
 | SAF | `usb.saf` | документы телефона: папки, backup, checkpoint, экспорт |
 
-`AppUiState` — единственный источник UI-истины. Экраны получают `state` и
-`onIntent`, не создают сервисы и не читают USB. `MainViewModel` — единственная
-точка сборки зависимостей (`MainActivity.kt:196`) и исполнения `UiEffect`.
+`AppUiState` — основной источник UI-истины; исключение — высокочастотный
+`progressFlow: StateFlow<OperationProgress?>` (тикер прогресса, подписан только
+индикатором операции). Экраны получают `state` и `onIntent`, не создают сервисы и не
+читают USB. Composition root — `viewModelFactory` в `MainActivity.kt:67-72`; `MainViewModel`
+исполняет `UiEffect` и держит `DiskWorkAccess`-порт.
 Reducer (`usb.ui.UiReducer.reduce`) чистый: он меняет состояние и возвращает
 эффекты, но не выполняет I/O.
 
@@ -37,8 +39,9 @@ Reducer (`usb.ui.UiReducer.reduce`) чистый: он меняет состоя
   активные session-owned файлы не трогаются.
 - `DiskController.get()` — process-wide singleton: `usbClaim`, очередь операций
   и `Dispatchers.IO.limitedParallelism(1)`. Один процесс — один владелец USB.
-- `AppShell` рисует `Scaffold` и `NavigationBar` с вкладками Files, Ventoy,
-  Partitions, Diagnostics; Settings — отдельный маршрут.
+- `AppShell` рисует `Scaffold` и Navigation 3 `NavDisplay`; вкладки Files, Ventoy,
+  Partitions, Diagnostics живут в back stack, Settings — отдельный маршрут и значение
+  `ShellTab.Settings` с двусторонней синхронизацией.
 
 ## USB-сессия
 

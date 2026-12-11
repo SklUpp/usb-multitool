@@ -1,6 +1,7 @@
 # ADR-003: One transfer model for USB ↔ SAF, including folder import
 
-Status: accepted for P3 (implementation pending)
+Status: accepted; P3 implemented in `c32a8e0..8479306` with the deviations noted under
+"Implementation status" below.
 Date: 2026-12-11
 
 ## Context
@@ -42,6 +43,19 @@ The transfer layer already has the pieces but not one model:
    process (documented, same as today).
 7. **Compatibility**: keep existing `uploadTree`/`uploadDocuments` overloads; cursor is an
    optional parameter with defaults so current callers and tests keep compiling.
+
+## Implementation status (2026-12-11)
+
+- Decisions 1, 3, 6, 7 are implemented: `UploadCursor` (with `remainingChildren` sibling
+  snapshot), directory reuse on resume, the folder-import launcher/effect/coordinator path,
+  and optional cursor parameters on the existing overloads.
+- Decision 2 is partial: park is still `ParkedFilesBatch.UploadFolder` and conflict identity
+  is still `pathLabel`; `TransferPark` was not introduced.
+- Decision 4 is not implemented: new uploads write the final name and delete on failure;
+  no `.part` marker, so process death mid-upload can leave a truncated final-named file.
+- Decision 5 is not implemented: `BatchSafFolder` still mixes read and write.
+- Cycle-safe resume seeds the cycle set at the resume root instead of replaying
+  `ancestorUris`; `ancestorUris` is published for future durable park only.
 
 ## Invariants
 
