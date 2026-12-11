@@ -678,7 +678,6 @@ fun FilesScreen(
     }
 
 
-    }
 }
 
 /**
