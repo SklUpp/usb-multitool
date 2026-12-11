@@ -737,7 +737,9 @@ class MainViewModel(
         // Reducers and the generation table assume one writer on Main. A DiskOperation body
         // (e.g. rescue-map updates) can call back from the controller's IO thread; marshal
         // instead of letting a second thread mutate the same bookkeeping.
-        if (Looper.myLooper() != Looper.getMainLooper()) {
+        // A null looper means a plain JVM test thread: it is the single writer there.
+        val looper = Looper.myLooper()
+        if (looper != null && looper != Looper.getMainLooper()) {
             scope.launch(Dispatchers.Main.immediate) { onIntent(intent) }
             return
         }
