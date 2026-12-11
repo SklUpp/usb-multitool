@@ -1393,15 +1393,12 @@ private fun FolderSubblock(
     val searchDescription = stringResource(R.string.files_filter_hint)
     val sortDescription = stringResource(R.string.files_sort_label)
     var sortOpen by remember { mutableStateOf(false) }
-    val resources = LocalContext.current
-    val sortOptions = remember(resources) {
-        listOf(
-            FilesSortOrder.NameAsc to resources.getString(R.string.files_sort_name_asc),
-            FilesSortOrder.NameDesc to resources.getString(R.string.files_sort_name_desc),
-            FilesSortOrder.SizeDesc to resources.getString(R.string.files_sort_size_desc),
-            FilesSortOrder.Type to resources.getString(R.string.files_sort_type),
-        )
-    }
+    val sortOptions = listOf(
+        FilesSortOrder.NameAsc to stringResource(R.string.files_sort_name_asc),
+        FilesSortOrder.NameDesc to stringResource(R.string.files_sort_name_desc),
+        FilesSortOrder.SizeDesc to stringResource(R.string.files_sort_size_desc),
+        FilesSortOrder.Type to stringResource(R.string.files_sort_type),
+    )
     val clearSearchDescription = stringResource(R.string.files_search_clear)
     val closeSearchDescription = stringResource(R.string.files_search_close)
     val pathA11y = stringResource(R.string.files_current_path, pathLabel)

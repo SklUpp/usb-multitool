@@ -1007,6 +1007,7 @@ class FilesOperationsBatchTest {
         val volume = MemoryVolume()
         // `.phone.bin.part` is a legal user file; a fresh upload must not reclaim it.
         volume.write("/.phone.bin.part", byteArrayOf(5, 5), create = true)
+        volume.events.clear()
         val uri = Uri.parse("content://usb.batch.test.doc/fresh-part")
         val resolver = RecordingResolver(
             contents = mapOf(uri to byteArrayOf(1)),
