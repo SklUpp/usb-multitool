@@ -20,11 +20,13 @@ JNI-движки; UI не имеет доступа к устройствам н
 | Rescue | `usb.diagnostics` | scan/wipe/self-test, SectorForge, backup/restore |
 | SAF | `usb.saf` | документы телефона: папки, backup, checkpoint, экспорт |
 
-`AppUiState` — основной источник UI-истины; исключение — высокочастотный
-`progressFlow: StateFlow<OperationProgress?>` (тикер прогресса, подписан только
-индикатором операции). Экраны получают `state` и `onIntent`, не создают сервисы и не
+`AppUiState` — основной источник UI-истины; исключения — высокочастотный
+`progressFlow: StateFlow<OperationProgress?>` (тикер прогресса) и два журнала
+(`journal`, `operationLog`): добавление строки лога не публикует новый корневой state.
+Файловый экран держит свои поля в `AppUiState.filesScreen: FilesUiState`. Экраны получают `state` и `onIntent`, не создают сервисы и не
 читают USB. Composition root — `viewModelFactory` в `MainActivity.kt:67-72`; `MainViewModel`
-исполняет `UiEffect` и держит `DiskWorkAccess`-порт.
+исполняет `UiEffect` и держит `DiskWorkAccess`-порт; SAF-пикер и preview-чтение
+делегируются в `SafPickerHost`.
 Reducer (`usb.ui.UiReducer.reduce`) чистый: он меняет состояние и возвращает
 эффекты, но не выполняет I/O.
 
@@ -40,8 +42,10 @@ Reducer (`usb.ui.UiReducer.reduce`) чистый: он меняет состоя
 - `DiskController.get()` — process-wide singleton: `usbClaim`, очередь операций
   и `Dispatchers.IO.limitedParallelism(1)`. Один процесс — один владелец USB.
 - `AppShell` рисует `Scaffold` и Navigation 3 `NavDisplay`; вкладки Files, Ventoy,
-  Partitions, Diagnostics живут в back stack, Settings — отдельный маршрут и значение
-  `ShellTab.Settings` с двусторонней синхронизацией.
+  Partitions, Diagnostics — work-вкладки в `AppUiState.tab`. Settings — только маршрут
+  back stack: его открывает единственный `openSettings`, Back просто снимает маршрут,
+  видимая вкладка выводится как `settingsOpen ? Settings : state.tab`. Второй копии
+  «где я был» нет.
 
 ## USB-сессия
 
