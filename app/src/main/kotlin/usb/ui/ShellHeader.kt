@@ -60,7 +60,7 @@ internal fun ShellHeader(
                     } ?: "USB",
                 )
                 partitionScheme?.name?.let { append(", ").append(it) }
-                serialLabel?.let { append(" · ").append(it) }
+                serialLabel?.let { append(", ").append(it) }
             }
             DevicePresence.PermissionRequired -> stringResource(R.string.header_permission)
             DevicePresence.Busy -> stringResource(R.string.header_busy)

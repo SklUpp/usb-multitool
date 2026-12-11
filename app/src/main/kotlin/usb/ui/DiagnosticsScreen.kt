@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -254,9 +255,17 @@ fun DiagnosticsScreen(
             }
             }
 
-            val selectedPartition = state.selectedPartition()
-            val exfatPartition = selectedPartition
-                ?.takeIf { it.filesystemId == usb.fs.FilesystemId.EXFAT }
+            val exfatPartitions = state.partitions
+                .filter { it.filesystemId == usb.fs.FilesystemId.EXFAT }
+            var exfatPartitionId by rememberSaveable(state.device?.attachGeneration) {
+                mutableStateOf<String?>(null)
+            }
+            // Read-only checks do not need the global Files selection: default to the
+            // globally selected exFAT volume, then let the card pick in place.
+            val exfatPartition = exfatPartitions.firstOrNull { it.id == exfatPartitionId }
+                ?: state.selectedPartition()
+                    ?.takeIf { it.filesystemId == usb.fs.FilesystemId.EXFAT }
+                ?: exfatPartitions.firstOrNull()
             item(key = "exfat", contentType = "card") {
             SectionCard(
                 title = stringResource(R.string.diagnostics_exfat_title),
@@ -274,11 +283,25 @@ fun DiagnosticsScreen(
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else {
-                    Text(
-                        text = exfatPartition.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    )
+                    if (exfatPartitions.size > 1) {
+                        PartitionDropdown(
+                            partitions = state.partitions,
+                            selectedId = exfatPartition.id,
+                            writeAccessOf = state::partitionWriteAccess,
+                            usageOf = state::partitionUsageSnapshot,
+                            phaseOf = state::partitionUsagePhase,
+                            sectorSize = state.diskSectorSize,
+                            enabled = state.actionsEnabled,
+                            onSelect = { exfatPartitionId = it },
+                            showLba = true,
+                        )
+                    } else {
+                        Text(
+                            text = exfatPartition.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        )
+                    }
                     val checkForPartition = state.exfatCheckOutcome
                         ?.takeIf { it.partitionId == exfatPartition.id }
                     Row(
