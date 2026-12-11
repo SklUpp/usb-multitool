@@ -1105,6 +1105,8 @@ data class AppUiState(
     /** Fences the plugin read; an answer for an older request is stale. */
     val ventoyPluginSectionsRequest: Long = 0L,
     val ventoyPluginSectionsLoading: Boolean = false,
+    /** Bumped on every applied read, so an unchanged file still re-runs the prefill. */
+    val ventoyPluginSectionsRevision: Long = 0L,
     /** A real read failure (not "file absent"); saving stays disabled until it clears. */
     val ventoyPluginSectionsError: String? = null,
     /**

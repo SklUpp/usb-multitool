@@ -324,9 +324,22 @@ internal fun VentoyPluginsRoute(
     val sectionsLoaded =
         sections != null && !state.ventoyPluginSectionsLoading &&
             state.ventoyPluginSectionsError == null
-    LaunchedEffect(Unit) { onIntent(UiIntent.LoadVentoyPluginSections) }
-    // Prefill only empty drafts so a re-read never overwrites what the user typed.
-    LaunchedEffect(sections) {
+    // Keys = attachment and cache epoch only; the reducer ignores a second load while one
+    // is in flight, and a save/detach bumps the epoch so the editor re-reads by itself.
+    val pluginDevice = state.device
+    LaunchedEffect(
+        state.presence,
+        pluginDevice?.identity,
+        pluginDevice?.attachGeneration,
+        state.ventoyCacheEpoch,
+    ) {
+        if (state.presence == DevicePresence.Ready && pluginDevice != null) {
+            onIntent(UiIntent.LoadVentoyPluginSections)
+        }
+    }
+    // Prefill only empty drafts so a re-read never overwrites what the user typed. The
+    // revision key makes an unchanged file's re-read fill blanks again.
+    LaunchedEffect(state.ventoyPluginSectionsRevision) {
         val loaded = sections ?: return@LaunchedEffect
         if (themeFile.isBlank()) themeFile = loaded.themeFile.orEmpty()
         loaded.menuAlias.firstOrNull()?.let { alias ->
@@ -378,7 +391,7 @@ internal fun VentoyPluginsRoute(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    state.ventoyPluginSectionsLoading -> Text(
+                    sections == null || state.ventoyPluginSectionsLoading -> Text(
                         text = stringResource(R.string.vd_plugins_read_loading),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

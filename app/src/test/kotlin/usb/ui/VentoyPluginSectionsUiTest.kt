@@ -67,6 +67,7 @@ class VentoyPluginSectionsUiTest {
         ).state
         assertFalse(loaded.ventoyPluginSectionsLoading)
         assertEquals(loaded(), loaded.ventoyPluginSections)
+        assertEquals(1L, loaded.ventoyPluginSectionsRevision)
     }
 
     @Test
@@ -111,6 +112,8 @@ class VentoyPluginSectionsUiTest {
         assertNull(failed.ventoyPluginSections)
         assertEquals("disk read failed", failed.ventoyPluginSectionsError)
         assertFalse(failed.ventoyPluginSectionsLoading)
+        // A failure must not convince the prefill effect that a file was read.
+        assertEquals(1L, failed.ventoyPluginSectionsRevision)
     }
 
     @Test

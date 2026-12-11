@@ -1527,6 +1527,11 @@ internal object VentoyReducer {
                         // A failed read must not leave an older file's sections to merge into.
                         ventoyPluginSections = if (intent.error == null) intent.sections else null,
                         ventoyPluginSectionsError = intent.error,
+                        ventoyPluginSectionsRevision = if (intent.error == null) {
+                            state.ventoyPluginSectionsRevision + 1L
+                        } else {
+                            state.ventoyPluginSectionsRevision
+                        },
                     ),
                 )
             }
