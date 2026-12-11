@@ -672,10 +672,6 @@ class MainActivity : ComponentActivity() {
             viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
             return@registerForActivityResult
         }
-        if (target.stageVerdict(viewModel.state) != PickerVerdict.Ok) {
-            viewModel.onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
-            return@registerForActivityResult
-        }
         // One-off folder pick: transient read grants for the tree are enough.
         viewModel.onIntent(
             UiIntent.UploadFolderBatch(
