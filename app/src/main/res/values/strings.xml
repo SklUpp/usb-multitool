@@ -1047,7 +1047,7 @@
     <string name="files_selection_count">%1$d selected</string>
     <string name="files_select_all">Select all</string>
     <string name="files_clear_selection">Clear selection</string>
-    <string name="files_download_selected">Download</string>
+    <string name="files_download_selected">Save to phone</string>
     <string name="files_delete_selected">Delete</string>
     <string name="files_preview_title">File info</string>
     <string name="files_preview_text">Text preview</string>

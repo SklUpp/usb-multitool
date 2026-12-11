@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -500,48 +499,9 @@ fun DiagnosticsScreen(
     }
 
     if (exportConfirmOpen) {
-        var exportFormat by remember { mutableStateOf(DiagnosticsExportFormat.Txt) }
-        AlertDialog(
-            onDismissRequest = { exportConfirmOpen = false },
-            title = { Text(stringResource(R.string.vd_diag_export_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CompactChoice(
-                        options = DiagnosticsExportFormat.entries.map { it to it.name.uppercase() },
-                        selected = exportFormat,
-                        onSelect = { exportFormat = it },
-                    )
-                    Text(
-                        stringResource(
-                            if (exportFormat == DiagnosticsExportFormat.Txt) {
-                                R.string.vd_diag_export_serial_warning
-                            } else {
-                                R.string.vd_diag_export_warning_plain
-                            },
-                        ),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        exportConfirmOpen = false
-                        onExportDiagnostics(exportFormat)
-                    },
-                ) {
-                    Text(
-                        stringResource(
-                            R.string.vd_diag_export_confirm_format,
-                            exportFormat.name.uppercase(),
-                        ),
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { exportConfirmOpen = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+        DiagnosticsExportDialog(
+            onDismiss = { exportConfirmOpen = false },
+            onExport = onExportDiagnostics,
         )
     }
 }

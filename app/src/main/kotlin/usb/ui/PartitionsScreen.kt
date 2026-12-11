@@ -2844,7 +2844,7 @@ private fun PartitionSelectStrip(
                                     role = Role.RadioButton,
                                     onClick = { onSelectPartition(partition.id) },
                                 )
-                                free != null -> Modifier.clickable(
+                                free != null && freeCreatable -> Modifier.clickable(
                                     enabled = state.actionsEnabled,
                                     role = Role.Button,
                                     onClick = { onSelectFree(free) },

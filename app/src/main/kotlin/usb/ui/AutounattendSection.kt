@@ -32,7 +32,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -611,7 +610,7 @@ internal fun AutounattendSection(
             }
         }
         state.pendingWindowsUnlink?.let {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { onIntent(UiIntent.CancelWindowsUnlink) },
                 title = { Text(stringResource(R.string.unattend_unlink)) },
                 text = { Text(stringResource(R.string.unattend_unlink_confirm)) },
@@ -2194,7 +2193,7 @@ private fun VentoyApplyDialog(
 ) {
     if (pending.isEmpty()) return
     val removeLabel = stringResource(R.string.action_remove)
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_apply_review_title)) },
         text = {
@@ -2331,9 +2330,8 @@ private fun OfficialControlKeyPickerDialog(
             value = ""
         }
     }
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 6.dp,
         title = { Text(stringResource(R.string.wave4_catalog_keys_title)) },
         text = {
@@ -2616,7 +2614,7 @@ private fun LayoutConfirmDialog(
     onConfirm: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.layout_confirm_title)) },
         text = {
@@ -2863,7 +2861,7 @@ private fun GenerateDialog(
     val canGenerate = actionsEnabled && validXmlName && language.isNotBlank() && layoutValid && accountValid &&
         digestReady && (!planNeedsAck || destructiveAck)
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.params_title)) },
         text = {

@@ -26,7 +26,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Surface
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
@@ -685,7 +684,7 @@ private fun VentoyVersionRow(
     val promptVersion = promptRelease
     if (prompt != null && promptVersion != null) {
         val upstream = promptVersion
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = {
                 downloadPrompt = null
                 promptRelease = null
@@ -1134,7 +1133,7 @@ private fun VentoyPersistenceCard(
         }
     }
     if (isoDialog) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { isoDialog = false },
             title = { Text(stringResource(R.string.ventoy_persistence_iso)) },
             text = {
@@ -1197,7 +1196,7 @@ private fun VentoyPersistenceCard(
         )
     }
     if (datDialog) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { datDialog = false },
             title = { Text(stringResource(R.string.ventoy_persistence_dat)) },
             text = {

@@ -1048,7 +1048,7 @@
     <string name="files_selection_count">Выбрано: %1$d</string>
     <string name="files_select_all">Выбрать все</string>
     <string name="files_clear_selection">Снять выделение</string>
-    <string name="files_download_selected">Скачать</string>
+    <string name="files_download_selected">Сохранить на телефон</string>
     <string name="files_delete_selected">Удалить</string>
     <string name="files_preview_title">Сведения о файле</string>
     <string name="files_preview_text">Текстовый просмотр</string>

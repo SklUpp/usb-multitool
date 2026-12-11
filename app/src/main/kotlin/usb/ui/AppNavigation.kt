@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
@@ -203,6 +202,7 @@ internal fun SmartDetailsRoute(
     if (exportOpen) {
         DiagnosticsExportDialog(
             onDismiss = { exportOpen = false },
+            titleRes = R.string.smart_export_title,
             onExport = { format ->
                 exportOpen = false
                 onExport(format)
@@ -211,47 +211,70 @@ internal fun SmartDetailsRoute(
     }
 }
 
-/** Three-format export choice; the Activity owns the SAF CreateDocument launcher. */
+/**
+ * One export chooser for diagnostics and SMART tables. The Activity owns the SAF
+ * CreateDocument launcher; this dialog only picks the format.
+ */
 @Composable
 internal fun DiagnosticsExportDialog(
     onDismiss: () -> Unit,
+    titleRes: Int = R.string.vd_diag_export_title,
     onExport: (DiagnosticsExportFormat) -> Unit = {},
 ) {
-    AlertDialog(
+    var format by remember { mutableStateOf(DiagnosticsExportFormat.Txt) }
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.smart_export_title)) },
+        title = { Text(stringResource(titleRes)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactChoice(
+                    options = DiagnosticsExportFormat.entries.map { it to exportFormatLabel(it) },
+                    selected = format,
+                    onSelect = { format = it },
+                )
                 Text(
-                    text = stringResource(R.string.vd_diag_export_serial_warning),
+                    text = stringResource(
+                        if (format == DiagnosticsExportFormat.Txt) {
+                            R.string.vd_diag_export_serial_warning
+                        } else {
+                            R.string.vd_diag_export_warning_plain
+                        },
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                DiagnosticsExportFormat.entries.forEach { format ->
-                    TextButton(
-                        onClick = {
-                            onExport(format)
-                            onDismiss()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            when (format) {
-                                DiagnosticsExportFormat.Txt -> stringResource(R.string.smart_export_txt)
-                                DiagnosticsExportFormat.Json -> stringResource(R.string.smart_export_json)
-                                DiagnosticsExportFormat.Csv -> stringResource(R.string.smart_export_csv)
-                            },
-                        )
-                    }
-                }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onExport(format)
+                    onDismiss()
+                },
+            ) {
+                Text(
+                    stringResource(
+                        R.string.vd_diag_export_confirm_format,
+                        exportFormatLabel(format),
+                    ),
+                )
+            }
+        },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
+
+@Composable
+private fun exportFormatLabel(format: DiagnosticsExportFormat): String =
+    stringResource(
+        when (format) {
+            DiagnosticsExportFormat.Txt -> R.string.smart_export_txt
+            DiagnosticsExportFormat.Json -> R.string.smart_export_json
+            DiagnosticsExportFormat.Csv -> R.string.smart_export_csv
+        },
+    )
 
 /** Secure Boot MOK enrollment guide; static, non-destructive, no disk access. */
 @Composable
@@ -620,7 +643,7 @@ internal fun VentoyPluginsRoute(
             if (removeAutoMemdisk) add(stringResource(R.string.vd_plugins_section_auto_memdisk))
             if (removeInjection) add(stringResource(R.string.vd_plugins_section_injection))
         }
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { removeConfirmOpen = false },
             title = { Text(stringResource(R.string.vd_plugins_remove_confirm_title)) },
             text = {
