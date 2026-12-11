@@ -10,14 +10,13 @@ import usb.files.FilesOperationRunner
 import android.content.Context
 import android.content.Intent
 import android.app.Application
+import android.os.Looper
 import android.content.ContentResolver
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import usb.ui.ShellTab
@@ -730,6 +729,13 @@ class MainViewModel(
     }
 
     fun onIntent(intent: UiIntent) {
+        // Reducers and the generation table assume one writer on Main. A DiskOperation body
+        // (e.g. rescue-map updates) can call back from the controller's IO thread; marshal
+        // instead of letting a second thread mutate the same bookkeeping.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            scope.launch(Dispatchers.Main.immediate) { onIntent(intent) }
+            return
+        }
         // A reset must beat every inspection already in flight, not just the UI fields.
         when (intent) {
             UiIntent.ResetRescueSelection -> safBackup.invalidateRescueSelection()
