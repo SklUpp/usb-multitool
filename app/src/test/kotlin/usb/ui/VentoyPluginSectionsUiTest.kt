@@ -131,4 +131,32 @@ class VentoyPluginSectionsUiTest {
         assertNull(invalidated.ventoyPluginSections)
         assertFalse(invalidated.ventoyPluginSectionsLoading)
     }
+
+    @Test
+    fun removalOnlySaveIsNotAnEmptySubmission() {
+        assertTrue(VentoyPluginSettings().isEmpty)
+        assertFalse(VentoyPluginSettings(removeTheme = true).isEmpty)
+        assertFalse(VentoyPluginSettings(removeMenuAlias = true).isEmpty)
+        assertFalse(VentoyPluginSettings(removeAutoMemdisk = true).isEmpty)
+        assertFalse(VentoyPluginSettings(removeInjection = true).isEmpty)
+    }
+
+    @Test
+    fun savedRemovalBlanksTheDraftButKeepsFlagsForTheHost() {
+        val payload = VentoyPluginSettings(
+            themeFile = "/ventoy/theme/a.txt",
+            menuAliasImage = "/ISO/a.iso",
+            menuAliasLabel = "A",
+            removeTheme = true,
+            removeMenuAlias = true,
+        )
+        val result = UiReducer.reduce(state(), UiIntent.SaveVentoyPlugins(payload))
+        assertEquals("", result.state.ventoyPlugins.themeFile)
+        assertEquals("", result.state.ventoyPlugins.menuAliasImage)
+        assertEquals("", result.state.ventoyPlugins.menuAliasLabel)
+        val effect = result.effects.filterIsInstance<UiEffect.SaveVentoyPlugins>().single()
+        assertEquals("/ventoy/theme/a.txt", effect.plugins.themeFile)
+        assertTrue(effect.plugins.removeTheme)
+        assertTrue(effect.plugins.removeMenuAlias)
+    }
 }

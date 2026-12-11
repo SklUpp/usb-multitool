@@ -2618,11 +2618,25 @@ object UiReducer {
             )
         }
 
-        is UiIntent.SaveVentoyPlugins ->
-            ReduceResult(
-                state.copy(ventoyPlugins = intent.plugins),
-                effects = listOf(UiEffect.SaveVentoyPlugins(intent.plugins)),
+        is UiIntent.SaveVentoyPlugins -> {
+            // Keep the draft for reopening the editor, but blank a section the user just
+            // removed: otherwise its stale field value would re-add it on the next Save.
+            val plugins = intent.plugins
+            val draft = plugins.copy(
+                themeFile = if (plugins.removeTheme) "" else plugins.themeFile,
+                menuAliasImage = if (plugins.removeMenuAlias) "" else plugins.menuAliasImage,
+                menuAliasLabel = if (plugins.removeMenuAlias) "" else plugins.menuAliasLabel,
+                autoMemdiskImage =
+                    if (plugins.removeAutoMemdisk) "" else plugins.autoMemdiskImage,
+                injectionImage = if (plugins.removeInjection) "" else plugins.injectionImage,
+                injectionArchive =
+                    if (plugins.removeInjection) "" else plugins.injectionArchive,
             )
+            ReduceResult(
+                state.copy(ventoyPlugins = draft),
+                effects = listOf(UiEffect.SaveVentoyPlugins(plugins)),
+            )
+        }
 
         UiIntent.RequestEject -> requestEject(state)
         UiIntent.ReconnectUsbVolume ->

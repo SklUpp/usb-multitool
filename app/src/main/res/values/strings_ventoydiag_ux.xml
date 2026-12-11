@@ -50,4 +50,16 @@
     <string name="vd_plugins_prefill_note">Fields show the first existing entry of each group; saving keeps the others untouched.</string>
     <string name="vd_plugins_reload">Re-read ventoy.json</string>
     <string name="vd_plugins_not_ready">Connect the USB stick to read ventoy.json.</string>
+    <string name="vd_plugins_remove_theme">Remove the theme section</string>
+    <string name="vd_plugins_remove_menu_alias">Remove all menu aliases (%1$d)</string>
+    <string name="vd_plugins_remove_auto_memdisk">Remove all auto memdisk entries (%1$d)</string>
+    <string name="vd_plugins_remove_injection">Remove all injection entries (%1$d)</string>
+    <string name="vd_plugins_section_theme">theme</string>
+    <string name="vd_plugins_section_menu_alias">menu_alias</string>
+    <string name="vd_plugins_section_auto_memdisk">auto_memdisk</string>
+    <string name="vd_plugins_section_injection">injection</string>
+    <string name="vd_plugins_remove_confirm_title">Delete plugin sections?</string>
+    <string name="vd_plugins_remove_confirm_text">These sections are removed from ventoy.json entirely: %1$s. Every other key stays untouched.</string>
+    <string name="vd_plugins_remove_confirm_action">Delete</string>
+    <string name="vd_plugins_remove_cancel">Cancel</string>
 </resources>

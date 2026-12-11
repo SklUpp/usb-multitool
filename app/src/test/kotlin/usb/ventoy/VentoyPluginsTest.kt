@@ -275,4 +275,63 @@ class VentoyPluginsTest {
             )
         }
     }
+
+    @Test
+    fun applyEditsMergesIntoExistingSectionsAndKeepsOtherKeys() {
+        val existing = """
+            {"control":[{"VTOY_DEFAULT_MENU_MODE":"1"}],
+             "menu_alias":[{"image":"/ISO/a.iso","alias":"A"}],
+             "auto_memdisk":["/ISO/mem.iso"]}
+        """.trimIndent()
+        val updated = VentoyPlugins.applyEdits(
+            existingJson = existing,
+            edits = VentoyPlugins.Edits(
+                menuAlias = VentoyPlugins.MenuAlias("/ISO/b.iso", "B"),
+                autoMemdiskImage = "/ISO/mem2.iso",
+            ),
+        )
+        val root = json(updated)
+        val aliases = root["menu_alias"] as List<*>
+        assertEquals(2, aliases.size)
+        assertEquals(2, (root["auto_memdisk"] as List<*>).size)
+        assertTrue(root.containsKey("control"))
+    }
+
+    @Test
+    fun removalFlagsDeleteWholeSectionsAndWinOverValues() {
+        val existing = """
+            {"theme":{"file":"/ventoy/theme/a.txt"},
+             "menu_alias":[{"image":"/ISO/a.iso","alias":"A"},{"image":"/ISO/b.iso","alias":"B"}],
+             "auto_memdisk":["/ISO/mem.iso"],
+             "injection":[{"image":"/ISO/i.iso","archive":"/ventoy/i.zip"}],
+             "control":[{"VTOY_DEFAULT_MENU_MODE":"1"}]}
+        """.trimIndent()
+        val updated = VentoyPlugins.applyEdits(
+            existingJson = existing,
+            edits = VentoyPlugins.Edits(
+                themeFile = "/ventoy/theme/b.txt",
+                removeTheme = true,
+                menuAlias = VentoyPlugins.MenuAlias("/ISO/c.iso", "C"),
+                removeMenuAlias = true,
+                removeAutoMemdisk = true,
+                removeInjection = true,
+            ),
+        )
+        val root = json(updated)
+        assertNull(root["theme"])
+        assertNull(root["menu_alias"])
+        assertNull(root["auto_memdisk"])
+        assertNull(root["injection"])
+        // Unmodelled keys survive a removal of every editable section.
+        assertTrue(root.containsKey("control"))
+    }
+
+    @Test
+    fun removalOnlyEditIsNotEmptyAndWritesFromMissingFile() {
+        val edits = VentoyPlugins.Edits(removeTheme = true)
+        assertFalse(edits.isEmpty)
+        assertTrue(VentoyPlugins.Edits().isEmpty)
+        val root = json(VentoyPlugins.applyEdits(null, edits))
+        assertNull(root["theme"])
+    }
 }

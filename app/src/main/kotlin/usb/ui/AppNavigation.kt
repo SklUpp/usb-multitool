@@ -317,6 +317,11 @@ internal fun VentoyPluginsRoute(
     var autoMemdiskImage by rememberSaveable { mutableStateOf(state.ventoyPlugins.autoMemdiskImage) }
     var injectionImage by rememberSaveable { mutableStateOf(state.ventoyPlugins.injectionImage) }
     var injectionArchive by rememberSaveable { mutableStateOf(state.ventoyPlugins.injectionArchive) }
+    var removeTheme by rememberSaveable { mutableStateOf(false) }
+    var removeMenuAlias by rememberSaveable { mutableStateOf(false) }
+    var removeAutoMemdisk by rememberSaveable { mutableStateOf(false) }
+    var removeInjection by rememberSaveable { mutableStateOf(false) }
+    var removeConfirmOpen by remember { mutableStateOf(false) }
     // The host always edits the default /ventoy/ventoy.json; a custom global settings
     // source must not look as if these fields belong to it.
     val editsDefaultFile = state.ventoySettingsSource == VentoySettingsSource.Default
@@ -354,6 +359,18 @@ internal fun VentoyPluginsRoute(
             if (injectionArchive.isBlank()) injectionArchive = injection.archivePath
         }
     }
+    val draft = VentoyPluginSettings(
+        themeFile = themeFile.trim(),
+        menuAliasImage = menuAliasImage.trim(),
+        menuAliasLabel = menuAliasLabel.trim(),
+        autoMemdiskImage = autoMemdiskImage.trim(),
+        injectionImage = injectionImage.trim(),
+        injectionArchive = injectionArchive.trim(),
+        removeTheme = removeTheme,
+        removeMenuAlias = removeMenuAlias,
+        removeAutoMemdisk = removeAutoMemdisk,
+        removeInjection = removeInjection,
+    )
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -438,15 +455,25 @@ internal fun VentoyPluginsRoute(
                     onValueChange = { themeFile = it },
                     label = { Text(stringResource(R.string.ventoy_plugins_theme)) },
                     singleLine = true,
+                    enabled = !removeTheme,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (sections?.themeFile != null) {
+                    SwitchRow(
+                        label = stringResource(R.string.vd_plugins_remove_theme),
+                        checked = removeTheme,
+                        onCheckedChange = { removeTheme = it },
+                    )
+                }
                 OutlinedTextField(
                     value = menuAliasImage,
                     onValueChange = { menuAliasImage = it },
                     label = { Text(stringResource(R.string.vd_plugins_menu_alias_image_label)) },
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
-                    isError = menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
+                    isError = !removeMenuAlias &&
+                        menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
                     singleLine = true,
+                    enabled = !removeMenuAlias,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -454,10 +481,19 @@ internal fun VentoyPluginsRoute(
                     onValueChange = { menuAliasLabel = it },
                     label = { Text(stringResource(R.string.vd_plugins_menu_alias_text_label)) },
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_label_hint)) },
-                    isError = menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
+                    isError = !removeMenuAlias &&
+                        menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
                     singleLine = true,
+                    enabled = !removeMenuAlias,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                sections?.menuAlias?.takeIf { it.isNotEmpty() }?.let { existing ->
+                    SwitchRow(
+                        label = stringResource(R.string.vd_plugins_remove_menu_alias, existing.size),
+                        checked = removeMenuAlias,
+                        onCheckedChange = { removeMenuAlias = it },
+                    )
+                }
                 OutlinedTextField(
                     value = autoMemdiskImage,
                     onValueChange = { autoMemdiskImage = it },
@@ -471,8 +507,10 @@ internal fun VentoyPluginsRoute(
                     onValueChange = { injectionImage = it },
                     label = { Text(stringResource(R.string.vd_plugins_injection_image_label)) },
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
-                    isError = injectionImage.isBlank() != injectionArchive.isBlank(),
+                    isError = !removeInjection &&
+                        injectionImage.isBlank() != injectionArchive.isBlank(),
                     singleLine = true,
+                    enabled = !removeInjection,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -480,20 +518,25 @@ internal fun VentoyPluginsRoute(
                     onValueChange = { injectionArchive = it },
                     label = { Text(stringResource(R.string.vd_plugins_injection_archive_label)) },
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_archive_hint)) },
-                    isError = injectionImage.isBlank() != injectionArchive.isBlank(),
+                    isError = !removeInjection &&
+                        injectionImage.isBlank() != injectionArchive.isBlank(),
                     singleLine = true,
+                    enabled = !removeInjection,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                val menuAliasHalfFilled = menuAliasImage.isBlank() != menuAliasLabel.isBlank()
-                val injectionHalfFilled = injectionImage.isBlank() != injectionArchive.isBlank()
-                val draft = VentoyPluginSettings(
-                    themeFile = themeFile.trim(),
-                    menuAliasImage = menuAliasImage.trim(),
-                    menuAliasLabel = menuAliasLabel.trim(),
-                    autoMemdiskImage = autoMemdiskImage.trim(),
-                    injectionImage = injectionImage.trim(),
-                    injectionArchive = injectionArchive.trim(),
-                )
+                sections?.injection?.takeIf { it.isNotEmpty() }?.let { existing ->
+                    SwitchRow(
+                        label = stringResource(R.string.vd_plugins_remove_injection, existing.size),
+                        checked = removeInjection,
+                        onCheckedChange = { removeInjection = it },
+                    )
+                }
+                val menuAliasHalfFilled = !removeMenuAlias &&
+                    menuAliasImage.isBlank() != menuAliasLabel.isBlank()
+                val injectionHalfFilled = !removeInjection &&
+                    injectionImage.isBlank() != injectionArchive.isBlank()
+                val removesAnySection =
+                    removeTheme || removeMenuAlias || removeAutoMemdisk || removeInjection
                 // A group that is half filled would silently drop one side in ventoy.json;
                 // name the missing half and keep Save disabled instead of guessing.
                 if (menuAliasHalfFilled) {
@@ -511,7 +554,10 @@ internal fun VentoyPluginsRoute(
                     )
                 }
                 FilledTonalButton(
-                    onClick = { onIntent(UiIntent.SaveVentoyPlugins(draft)) },
+                    onClick = {
+                        if (removesAnySection) removeConfirmOpen = true
+                        else onIntent(UiIntent.SaveVentoyPlugins(draft))
+                    },
                     enabled = state.actionsEnabled && editsDefaultFile && sectionsLoaded &&
                         !draft.isEmpty && !menuAliasHalfFilled && !injectionHalfFilled,
                     modifier = Modifier.fillMaxWidth(),
@@ -520,6 +566,39 @@ internal fun VentoyPluginsRoute(
                 }
             }
         }
+    }
+    if (removeConfirmOpen) {
+        val removedSections = buildList {
+            if (removeTheme) add(stringResource(R.string.vd_plugins_section_theme))
+            if (removeMenuAlias) add(stringResource(R.string.vd_plugins_section_menu_alias))
+            if (removeAutoMemdisk) add(stringResource(R.string.vd_plugins_section_auto_memdisk))
+            if (removeInjection) add(stringResource(R.string.vd_plugins_section_injection))
+        }
+        AlertDialog(
+            onDismissRequest = { removeConfirmOpen = false },
+            title = { Text(stringResource(R.string.vd_plugins_remove_confirm_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.vd_plugins_remove_confirm_text,
+                        removedSections.joinToString(", "),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        removeConfirmOpen = false
+                        onIntent(UiIntent.SaveVentoyPlugins(draft))
+                    },
+                ) { Text(stringResource(R.string.vd_plugins_remove_confirm_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeConfirmOpen = false }) {
+                    Text(stringResource(R.string.vd_plugins_remove_cancel))
+                }
+            },
+        )
     }
 }
 

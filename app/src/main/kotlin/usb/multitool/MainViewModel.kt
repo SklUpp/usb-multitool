@@ -3097,49 +3097,37 @@ class MainViewModel(
                     usb.ventoy.VentoySetup.editConfig(
                         disk = disk,
                         transform = { existing ->
-                            val document = usb.ventoy.VentoyPlugins.parse(existing)
-                            var json: String = existing ?: "{}"
-                            if (plugins.themeFile.isNotBlank()) {
-                                json = usb.ventoy.VentoyPlugins.applyTheme(
-                                    json,
-                                    usb.ventoy.VentoyPlugins.Theme(file = plugins.themeFile),
-                                )
-                            }
-                            if (plugins.menuAliasImage.isNotBlank() &&
-                                plugins.menuAliasLabel.isNotBlank()
-                            ) {
-                                val aliases = document.menuAlias.filterNot {
-                                    it.imagePath.equals(plugins.menuAliasImage, ignoreCase = true)
-                                } + usb.ventoy.VentoyPlugins.MenuAlias(
-                                    imagePath = plugins.menuAliasImage,
-                                    alias = plugins.menuAliasLabel,
-                                )
-                                json = usb.ventoy.VentoyPlugins.applyMenuAlias(json, aliases)
-                            }
-                            if (plugins.autoMemdiskImage.isNotBlank()) {
-                                val images = document.autoMemdisk.filterNot {
-                                    it.equals(plugins.autoMemdiskImage, ignoreCase = true)
-                                } + plugins.autoMemdiskImage
-                                json = usb.ventoy.VentoyPlugins.applyAutoMemdisk(json, images)
-                            }
-                            if (plugins.injectionImage.isNotBlank() &&
-                                plugins.injectionArchive.isNotBlank()
-                            ) {
-                                val entries = document.injection.filterNot {
-                                    it.imagePath.equals(
-                                        plugins.injectionImage,
-                                        ignoreCase = true,
-                                    ) && it.archivePath.equals(
-                                        plugins.injectionArchive,
-                                        ignoreCase = true,
-                                    )
-                                } + usb.ventoy.VentoyPlugins.Injection(
-                                    imagePath = plugins.injectionImage,
-                                    archivePath = plugins.injectionArchive,
-                                )
-                                json = usb.ventoy.VentoyPlugins.applyInjection(json, entries)
-                            }
-                            json
+                            usb.ventoy.VentoyPlugins.applyEdits(
+                                existingJson = existing,
+                                edits = usb.ventoy.VentoyPlugins.Edits(
+                                    themeFile = plugins.themeFile.takeIf { it.isNotBlank() },
+                                    removeTheme = plugins.removeTheme,
+                                    menuAlias = if (plugins.menuAliasImage.isNotBlank() &&
+                                        plugins.menuAliasLabel.isNotBlank()
+                                    ) {
+                                        usb.ventoy.VentoyPlugins.MenuAlias(
+                                            imagePath = plugins.menuAliasImage,
+                                            alias = plugins.menuAliasLabel,
+                                        )
+                                    } else {
+                                        null
+                                    },
+                                    removeMenuAlias = plugins.removeMenuAlias,
+                                    autoMemdiskImage = plugins.autoMemdiskImage.takeIf { it.isNotBlank() },
+                                    removeAutoMemdisk = plugins.removeAutoMemdisk,
+                                    injection = if (plugins.injectionImage.isNotBlank() &&
+                                        plugins.injectionArchive.isNotBlank()
+                                    ) {
+                                        usb.ventoy.VentoyPlugins.Injection(
+                                            imagePath = plugins.injectionImage,
+                                            archivePath = plugins.injectionArchive,
+                                        )
+                                    } else {
+                                        null
+                                    },
+                                    removeInjection = plugins.removeInjection,
+                                ),
+                            )
                         },
                         onMutation = { mutationAttempted = true },
                     )

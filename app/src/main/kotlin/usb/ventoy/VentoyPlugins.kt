@@ -155,6 +155,73 @@ object VentoyPlugins {
         return MiniJson.stringify(root)
     }
 
+    /**
+     * One editor submission. A `remove*` flag wins over the matching value: clearing a
+     * section must never silently re-add the value that was still visible in a field.
+     */
+    data class Edits(
+        val themeFile: String? = null,
+        val removeTheme: Boolean = false,
+        val menuAlias: MenuAlias? = null,
+        val removeMenuAlias: Boolean = false,
+        val autoMemdiskImage: String? = null,
+        val removeAutoMemdisk: Boolean = false,
+        val injection: Injection? = null,
+        val removeInjection: Boolean = false,
+    ) {
+        val isEmpty: Boolean
+            get() = !removeTheme && themeFile.isNullOrBlank() &&
+                !removeMenuAlias && menuAlias == null &&
+                !removeAutoMemdisk && autoMemdiskImage.isNullOrBlank() &&
+                !removeInjection && injection == null
+    }
+
+    /**
+     * Merge [edits] into the existing document. Sections without a value or removal flag
+     * stay untouched, and every writer keeps unknown keys and vendor sections.
+     */
+    fun applyEdits(existingJson: String?, edits: Edits): String {
+        val document = parse(existingJson)
+        var json: String = existingJson ?: "{}"
+        if (edits.removeTheme) {
+            json = applyTheme(json, null)
+        } else if (!edits.themeFile.isNullOrBlank()) {
+            json = applyTheme(json, Theme(file = edits.themeFile))
+        }
+        if (edits.removeMenuAlias) {
+            json = applyMenuAlias(json, emptyList())
+        } else {
+            edits.menuAlias?.let { alias ->
+                val aliases = document.menuAlias.filterNot {
+                    it.imagePath.equals(alias.imagePath, ignoreCase = true)
+                } + alias
+                json = applyMenuAlias(json, aliases)
+            }
+        }
+        if (edits.removeAutoMemdisk) {
+            json = applyAutoMemdisk(json, emptyList())
+        } else {
+            edits.autoMemdiskImage?.takeIf { it.isNotBlank() }?.let { image ->
+                val images = document.autoMemdisk.filterNot {
+                    it.equals(image, ignoreCase = true)
+                } + image
+                json = applyAutoMemdisk(json, images)
+            }
+        }
+        if (edits.removeInjection) {
+            json = applyInjection(json, emptyList())
+        } else {
+            edits.injection?.let { entry ->
+                val entries = document.injection.filterNot {
+                    it.imagePath.equals(entry.imagePath, ignoreCase = true) &&
+                        it.archivePath.equals(entry.archivePath, ignoreCase = true)
+                } + entry
+                json = applyInjection(json, entries)
+            }
+        }
+        return json
+    }
+
     /** Serialize [document] through the same validating writers used for edits. */
     fun serialize(document: Document): String {
         var json = "{}"

@@ -777,11 +777,18 @@ data class VentoyPluginSettings(
     val autoMemdiskImage: String = "",
     val injectionImage: String = "",
     val injectionArchive: String = "",
+    /** Delete the whole `theme` object instead of editing it. */
+    val removeTheme: Boolean = false,
+    /** Delete every `menu_alias` entry; other entries in the file are not shown here. */
+    val removeMenuAlias: Boolean = false,
+    val removeAutoMemdisk: Boolean = false,
+    val removeInjection: Boolean = false,
 ) {
     val isEmpty: Boolean
         get() = themeFile.isBlank() && menuAliasImage.isBlank() &&
             menuAliasLabel.isBlank() && autoMemdiskImage.isBlank() &&
-            injectionImage.isBlank() && injectionArchive.isBlank()
+            injectionImage.isBlank() && injectionArchive.isBlank() &&
+            !removeTheme && !removeMenuAlias && !removeAutoMemdisk && !removeInjection
 }
 
 enum class ShellTab {

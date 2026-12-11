@@ -50,4 +50,16 @@
     <string name="vd_plugins_prefill_note">Поля показывают первую существующую запись каждой группы; остальные при сохранении не меняются.</string>
     <string name="vd_plugins_reload">Перечитать ventoy.json</string>
     <string name="vd_plugins_not_ready">Подключите USB-накопитель, чтобы прочитать ventoy.json.</string>
+    <string name="vd_plugins_remove_theme">Удалить секцию theme</string>
+    <string name="vd_plugins_remove_menu_alias">Удалить все псевдонимы меню (%1$d)</string>
+    <string name="vd_plugins_remove_auto_memdisk">Удалить все записи auto memdisk (%1$d)</string>
+    <string name="vd_plugins_remove_injection">Удалить все записи внедрений (%1$d)</string>
+    <string name="vd_plugins_section_theme">theme</string>
+    <string name="vd_plugins_section_menu_alias">menu_alias</string>
+    <string name="vd_plugins_section_auto_memdisk">auto_memdisk</string>
+    <string name="vd_plugins_section_injection">injection</string>
+    <string name="vd_plugins_remove_confirm_title">Удалить секции плагинов?</string>
+    <string name="vd_plugins_remove_confirm_text">Эти секции будут полностью удалены из ventoy.json: %1$s. Остальные ключи не изменятся.</string>
+    <string name="vd_plugins_remove_confirm_action">Удалить</string>
+    <string name="vd_plugins_remove_cancel">Отмена</string>
 </resources>
