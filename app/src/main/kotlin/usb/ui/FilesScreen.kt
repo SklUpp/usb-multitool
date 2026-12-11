@@ -87,6 +87,7 @@ import usb.fs.FilesystemUsagePhase
 import usb.fs.FilesystemUsageReason
 import usb.fs.FilesystemUsageSnapshot
 import usb.multitool.R
+import usb.service.OperationToken
 import java.util.Locale
 
 /**
@@ -438,6 +439,7 @@ fun FilesScreen(
                 onSelectAllFiles = { onIntent(UiIntent.SelectAllFiles) },
                 onClearSelection = { onIntent(UiIntent.ClearFilesSelection) },
                 onCancelSafImport = { onIntent(UiIntent.CancelWindowsIsoImport) },
+                onCancelOperation = { onIntent(UiIntent.CancelOperation(it)) },
                 onToggleFileSelection = { name -> onIntent(UiIntent.ToggleFileSelection(name)) },
                 bottomOverlay = showUploadFab,
                 modifier = Modifier
@@ -906,6 +908,7 @@ private fun FolderCard(
     onClearSelection: () -> Unit = {},
     onToggleFileSelection: (String) -> Unit = {},
     onCancelSafImport: () -> Unit = {},
+    onCancelOperation: (OperationToken) -> Unit = {},
     /** True while the upload FAB owns the bottom safe zone; otherwise the list keeps its gap. */
     bottomOverlay: Boolean = false,
     modifier: Modifier = Modifier,
@@ -1049,7 +1052,7 @@ private fun FolderCard(
                                 OperationInfo(
                                     operation = copying,
                                     showDetails = true,
-                                    onCancel = { onIntent(UiIntent.CancelOperation(it)) },
+                                    onCancel = onCancelOperation,
                                 )
                             }
                         }
