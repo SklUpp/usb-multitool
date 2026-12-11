@@ -230,6 +230,8 @@ internal object OperationReducer {
             ventoyFoldersLoading = false,
             ventoyFoldersPending = false,
             ventoyPluginSections = null,
+            // Saved plugin paths belong to the old stick; a new attachment starts blank.
+            ventoyPlugins = VentoyPluginSettings(),
             ventoyPluginSectionsLoading = false,
             ventoyPluginSectionsError = null,
             ventoyCacheEpoch = state.ventoyCacheEpoch + 1,
