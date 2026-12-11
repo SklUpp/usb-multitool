@@ -103,7 +103,7 @@ class MainActivityPickerRecoveryTest {
 
         val vm = MainViewModel(app)
         // Default state is dark; startup IO is still suspended on the paused main looper.
-        vm.onIntent(UiIntent.ToggleTheme)
+        vm.onIntent(UiIntent.SetThemeMode(usb.ui.AppThemeMode.Light))
         awaitStartup(vm)
 
         assertFalse(vm.state.darkTheme)

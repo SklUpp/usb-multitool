@@ -104,9 +104,6 @@ class NavigationStateBehaviorTest {
         assertFalse(light.darkTheme)
         val amoled = UiReducer.reduce(light, UiIntent.SetThemeMode(AppThemeMode.Amoled)).state
         assertTrue(amoled.darkTheme)
-        val toggled = UiReducer.reduce(amoled, UiIntent.ToggleTheme).state
-        assertFalse(toggled.themeMode == AppThemeMode.Amoled)
-        assertFalse(toggled.darkTheme)
     }
 
     @Test

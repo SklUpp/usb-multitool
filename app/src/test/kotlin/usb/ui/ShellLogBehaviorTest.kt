@@ -126,16 +126,4 @@ class ShellLogBehaviorTest {
         assertEquals("first\nsecond\nthird", logClipboardText(listOf("first", "second", "third")))
         assertEquals("", logClipboardText(emptyList()))
     }
-
-    @Test
-    fun themeTogglesBetweenDarkAndLightOnly() {
-        val dark = AppUiState()
-        assertTrue("dark must be the default", dark.darkTheme)
-
-        val light = UiReducer.reduce(dark, UiIntent.ToggleTheme).state
-        assertFalse(light.darkTheme)
-
-        val backToDark = UiReducer.reduce(light, UiIntent.ToggleTheme).state
-        assertTrue(backToDark.darkTheme)
-    }
 }

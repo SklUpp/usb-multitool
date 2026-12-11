@@ -716,7 +716,6 @@ sealed class UiIntent {
     data object CaptureGptBackup : UiIntent()
 
     /** Toggle the only two theme states; dark is the default. */
-    data object ToggleTheme : UiIntent()
 
     /** Pick one of four theme modes (System, Dark, Light, Amoled). */
     data class SetThemeMode(val mode: AppThemeMode) : UiIntent()
@@ -2635,20 +2634,6 @@ object UiReducer {
         is UiIntent.SetLanguage -> ReduceResult(state.copy(language = intent.language))
 
         is UiIntent.SetThemeMode -> ReduceResult(state.copy(themeMode = intent.mode))
-
-        UiIntent.ToggleTheme ->
-            // The legacy toggle is a light/dark switch; System and AMOLED both leave it to
-            // an explicit Light, so tapping never keeps an unresolved "follow the OS" mode.
-            ReduceResult(
-                state.copy(
-                    themeMode =
-                        if (state.themeMode == AppThemeMode.Light) {
-                            AppThemeMode.Dark
-                        } else {
-                            AppThemeMode.Light
-                        },
-                ),
-            )
 
         is UiIntent.SetFilesSort -> ReduceResult(state.copy(
             filesScreen = state.filesScreen.copy(

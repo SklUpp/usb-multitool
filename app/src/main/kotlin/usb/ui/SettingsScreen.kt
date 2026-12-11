@@ -41,9 +41,9 @@ internal fun SettingsScreen(
     /**
      * Optional four-state appearance mode. When both this and [onSelectThemeMode] are supplied
      * the screen renders a segmented picker; otherwise it keeps the legacy dark/light toggle
-     * driven by [UiIntent.ToggleTheme].
+     * driven by [UiIntent.SetThemeMode].
      */
-    themeMode: AppThemeMode? = null,
+    themeMode: AppThemeMode,
     onSelectThemeMode: ((AppThemeMode) -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -106,26 +106,18 @@ internal fun SettingsScreen(
 private fun SettingsAppearance(
     state: AppUiState,
     onIntent: (UiIntent) -> Unit,
-    themeMode: AppThemeMode?,
-    onSelectThemeMode: ((AppThemeMode) -> Unit)?,
+    themeMode: AppThemeMode,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
 ) {
     Md3SectionCard(title = stringResource(R.string.settings_appearance_title)) {
-        if (themeMode != null && onSelectThemeMode != null) {
-            // Four modes do not fit a segmented row at RU lengths; a dropdown keeps the
-            // current mode readable and each option full width.
-            ExposedChoiceDropdown(
-                options = AppThemeMode.entries.map { it to themeModeLabel(it) },
-                selected = themeMode,
-                onSelect = onSelectThemeMode,
-                label = stringResource(R.string.theme_label),
-            )
-        } else {
-            SettingRow(
-                label = stringResource(R.string.theme_label),
-                value = themeLabel(state.darkTheme),
-                onClick = { onIntent(UiIntent.ToggleTheme) },
-            )
-        }
+        // Four modes do not fit a segmented row at RU lengths; a dropdown keeps the
+        // current mode readable and each option full width.
+        ExposedChoiceDropdown(
+            options = AppThemeMode.entries.map { it to themeModeLabel(it) },
+            selected = themeMode,
+            onSelect = onSelectThemeMode,
+            label = stringResource(R.string.theme_label),
+        )
         ExposedChoiceDropdown(
             options = AppLanguage.entries.map { it to languageName(it) },
             selected = state.language,
@@ -194,5 +186,3 @@ private fun themeModeLabel(mode: AppThemeMode): String = when (mode) {
 }
 
 @Composable
-private fun themeLabel(darkTheme: Boolean): String =
-    if (darkTheme) stringResource(R.string.theme_dark) else stringResource(R.string.theme_light)

@@ -486,9 +486,15 @@ object UiStateHostCheck {
             val selected = UiReducer.reduce(defaultTheme, UiIntent.SelectTab(tab)).state
             require(selected.tab == tab) { "work tab $tab was not selected" }
         }
-        val lightTheme = UiReducer.reduce(defaultTheme, UiIntent.ToggleTheme).state
+        val lightTheme = UiReducer.reduce(
+            defaultTheme,
+            UiIntent.SetThemeMode(AppThemeMode.Light),
+        ).state
         require(lightTheme.darkTheme == false) { "expected light theme false" }
-        val backToDark = UiReducer.reduce(lightTheme, UiIntent.ToggleTheme).state
+        val backToDark = UiReducer.reduce(
+            lightTheme,
+            UiIntent.SetThemeMode(AppThemeMode.Dark),
+        ).state
         require(backToDark.darkTheme == true) { "expected dark theme true again" }
 
         // Log: clearing is immediate even while an operation runs, keeps the operation and

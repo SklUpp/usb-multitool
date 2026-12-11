@@ -300,7 +300,6 @@ class MainViewModel(
 
     // User edits win over a startup read that was already in flight.
     @Volatile private var startupLanguageDirty = false
-    @Volatile private var startupPendingThemeToggles = 0
     @Volatile private var startupPendingThemeMode: AppThemeMode? = null
     @Volatile private var startupFolderDirty = false
 
@@ -440,11 +439,7 @@ class MainViewModel(
         // Persisted prefs and SAF binder checks are disk/process work: never on the main thread.
         scope.launch {
             val startup = withContext(Dispatchers.IO) { readStartupState(application) }
-            // Re-apply user toggles made while the prefs read was in flight on top of the
-            // loaded value (one flip per pending toggle), instead of dropping them.
-            val pendingThemeToggles = startupPendingThemeToggles
-            var loadedMode = startupPendingThemeMode ?: startup.themeMode
-            repeat(pendingThemeToggles) { loadedMode = flipThemeMode(loadedMode) }
+            val loadedMode = startupPendingThemeMode ?: startup.themeMode
             val loadedDark = loadedMode != AppThemeMode.Light
             stateFlow.value =
                 state.copy(
@@ -638,9 +633,6 @@ class MainViewModel(
             .apply()
     }
 
-    private fun flipThemeMode(mode: AppThemeMode): AppThemeMode =
-        if (mode == AppThemeMode.Light) AppThemeMode.Dark else AppThemeMode.Light
-
     private fun readLanguage(): AppLanguage =
         runCatching {
             AppLanguage.valueOf(
@@ -797,17 +789,6 @@ class MainViewModel(
         }
         if (intent is UiIntent.SetLanguage) {
             languagePrefs.edit().putString(LANGUAGE_KEY, intent.language.name).apply()
-        }
-        if (intent is UiIntent.ToggleTheme) {
-            if (startupDone) {
-                // The reducer flips the same value; persisting the next state keeps a restart
-                // on the theme the user just chose.
-                persistThemeMode(flipThemeMode(state.themeMode))
-            } else {
-                // Persist after the startup read lands, or the read could observe this write
-                // and the startup apply would invert the toggle twice.
-                startupPendingThemeToggles++
-            }
         }
         if (intent is UiIntent.SetThemeMode) {
             if (startupDone) {
