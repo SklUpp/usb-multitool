@@ -54,6 +54,12 @@ class SafBackupFolder(
         DocumentsContract.getTreeDocumentId(treeUri),
     )
 
+    /** Tree-scoped URI of the picked folder itself, for callers that need a root entry. */
+    val rootUri: Uri get() = rootDocumentUri
+
+    /** The picked folder as a document, or null when the provider hides its metadata. */
+    fun rootDocument(): SafDocument? = queryDocument(rootDocumentUri)
+
     override fun displayName(): String? = queryDocument(rootDocumentUri)?.name
 
     /** Publish rescue restore checkpoints beside the selected image/map. */
