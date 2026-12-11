@@ -26,10 +26,10 @@ data class DownloadCursor(
 )
 
 /**
- * Park/resume cursor for SAF→USB tree uploads. [remainingRoots] are not-yet-started sibling
- * names at the destination level; when [activeRoot] is set, [remainingRelative] continues
- * inside that source root and [ancestorUris] preserves the source-URI chain for cycle-safe
- * resume. Mirrors [DownloadCursor] so one dialog/park model can serve both directions.
+ * Park/resume cursor for SAF→USB tree uploads. [remainingRoots] are sibling names at the
+ * destination level and keep the active root at their head (same shape as [DownloadCursor]);
+ * when [activeRoot] is set, [remainingRelative] continues inside that source root and
+ * [ancestorUris] preserves the source-URI chain for cycle-safe resume.
  */
 data class UploadCursor(
     val remainingRoots: List<String> = emptyList(),
