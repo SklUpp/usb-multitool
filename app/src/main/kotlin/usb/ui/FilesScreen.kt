@@ -623,6 +623,7 @@ fun FilesScreen(
             value = renameName,
             onValueChange = { renameName = it },
             confirmEnabled = binding != null && renameName.isNotEmpty(),
+            confirmLabel = stringResource(R.string.action_rename),
             onConfirm = {
                 if (binding != null) onIntent(UiIntent.RenameEntry(target.name, renameName, binding))
                 renameTarget = null

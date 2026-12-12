@@ -1407,7 +1407,7 @@ private fun StatusDialog(
                             state = journalState,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 420.dp)
+                                .heightIn(max = 320.dp)
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {

@@ -52,6 +52,9 @@
     <string name="cancel_operation_body">Отменить «%1$s»? Только подтверждение остановит операцию.</string>
     <string name="cancel_operation_confirm">Подтвердить отмену</string>
     <string name="action_cancel">Отмена</string>
+    <string name="action_rename">Переименовать</string>
+    <string name="action_set_label">Задать метку</string>
+    <string name="shell_eject_wait">Дождитесь завершения текущей операции</string>
     <string name="operation_in_progress_title">Операция выполняется</string>
     <string name="operation_in_progress_body">Передача или запись ещё идёт. Возврат назад прервёт её. Отмените операцию или останьтесь на этом экране.</string>
     <string name="operation_cannot_cancel_body">Эту операцию нельзя отменить. Дождитесь её завершения, прежде чем покинуть экран.</string>

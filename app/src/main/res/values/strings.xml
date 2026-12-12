@@ -52,6 +52,9 @@
     <string name="cancel_operation_body">Cancel %1$s? Only confirmation stops this operation.</string>
     <string name="cancel_operation_confirm">Confirm cancellation</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_set_label">Set label</string>
+    <string name="shell_eject_wait">Wait for the current operation to finish</string>
     <string name="operation_in_progress_title">Operation in progress</string>
     <string name="operation_in_progress_body">A transfer or write is still running. Going back now would interrupt it. Cancel the operation, or stay on this screen.</string>
     <string name="operation_cannot_cancel_body">This operation cannot be cancelled. It must finish before you leave this screen.</string>

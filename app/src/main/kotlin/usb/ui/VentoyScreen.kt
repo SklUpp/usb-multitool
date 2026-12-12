@@ -825,7 +825,15 @@ private fun VentoyVersionRow(
                         promptRequest = null
                     },
                 ) {
-                    Text(stringResource(R.string.action_cancel))
+                    Text(
+                        stringResource(
+                            if (prompt == DownloadPrompt.AlreadyLatest) {
+                                R.string.action_close
+                            } else {
+                                R.string.action_cancel
+                            },
+                        ),
+                    )
                 }
             },
         )

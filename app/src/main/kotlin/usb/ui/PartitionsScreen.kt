@@ -935,6 +935,7 @@ fun PartitionsScreen(
             value = renameText,
             onValueChange = { renameText = it.take(PartitionName.MAX_UTF16_UNITS * 2) },
             confirmEnabled = state.actionsEnabled && nameOk && newName != renameTarget.name,
+            confirmLabel = stringResource(R.string.action_rename),
             error = renameText.isNotBlank() && !nameOk,
             supportingText = stringResource(R.string.partitions_name_support),
             onConfirm = {
@@ -970,6 +971,7 @@ fun PartitionsScreen(
             value = labelText,
             onValueChange = { labelText = it.take(VolumeLabel.maxChars(labelFs)) },
             confirmEnabled = state.actionsEnabled && labelOk,
+            confirmLabel = stringResource(R.string.action_set_label),
             error = labelText.isNotBlank() && !labelOk,
             supportingText = stringResource(R.string.partitions_volume_label_support),
             onConfirm = {
