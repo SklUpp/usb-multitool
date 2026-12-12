@@ -1565,22 +1565,24 @@ internal fun PartitionDropdown(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
-            // Keyed and bounded: a 128-partition GPT stays cheap to open and scroll.
-            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+            // ExposedDropdownMenu measures intrinsic width, which lazy layouts and
+            // BoxWithConstraints do not support; a bounded scrolling Column keeps the
+            // 128-partition case cheap without crashing the menu.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 if (visiblePartitions.isEmpty()) {
-                    item(key = "partition-filter-empty") {
-                        Text(
-                            text = stringResource(R.string.partitions_filter_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.partitions_filter_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
                 }
-                items(
-                    items = visiblePartitions,
-                    key = { it.id },
-                ) { partition ->
+                visiblePartitions.forEach { partition ->
                     val isSelected = partition.id == selectedId
                     DropdownMenuItem(
                         text = {
