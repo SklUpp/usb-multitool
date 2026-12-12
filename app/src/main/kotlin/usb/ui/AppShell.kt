@@ -900,7 +900,7 @@ private fun DestructiveDecisionDialog(
                 // Virtualized: a long rescue/GPT/partition warning must not build every
                 // row just because the dialog opened. Weighted child keeps the ack row
                 // and buttons measured first.
-                val warningLines = remember(confirmation) { confirmationLines(confirmation) }
+                val warningLines = confirmationLines(confirmation)
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f, fill = false)

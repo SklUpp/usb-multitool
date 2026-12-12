@@ -3102,6 +3102,9 @@ private fun PartitionSelectStrip(
         return
     }
     if (segments.isEmpty()) return
+    // A zero-sector medium has no meaningful proportions; a zero-span segment would
+    // also make Modifier.weight non-positive.
+    if (diskSectorCount == 0UL || segments.all { segmentSpan(it) == 0UL }) return
     val selectedFill = MaterialTheme.colorScheme.primary
     val selectedContent = MaterialTheme.colorScheme.onPrimary
     val selectedBorder = MaterialTheme.colorScheme.onSurface
@@ -3117,7 +3120,6 @@ private fun PartitionSelectStrip(
     val freeInk = MaterialTheme.colorScheme.onSurfaceVariant
     val gapFill = MaterialTheme.colorScheme.surfaceContainer
     val gapInk = MaterialTheme.colorScheme.onSurfaceVariant
-    val dividerColor = MaterialTheme.colorScheme.surfaceContainer
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
     val stripShape = RoundedCornerShape(10.dp)
     val visibility = remember(segments) {
@@ -3152,9 +3154,9 @@ private fun PartitionSelectStrip(
         // tap floor, and no segment or selection border can land outside the card.
         // Narrow segments stay selectable through the dropdown and the a11y description.
         val approximateWidths = remember(segments, maxWidth, diskSectorCount) {
-            val total = diskSectorCount.toDouble()
+            val total = diskSectorCount.coerceAtLeast(1UL).toDouble()
             segments.map { segment ->
-                maxWidth * (segmentSpan(segment).toDouble() / total).toFloat()
+                maxWidth * (segmentSpan(segment).coerceAtLeast(1UL).toDouble() / total).toFloat()
             }
         }
         val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
@@ -3225,7 +3227,9 @@ private fun PartitionSelectStrip(
                 }
                 Box(
                     modifier = Modifier
-                        .weight(segmentSpan(segment).toFloat())
+                        // Zero-sector records cannot own pixels; one sector keeps the
+                        // weight positive without visibly changing the proportions.
+                        .weight(segmentSpan(segment).coerceAtLeast(1UL).toFloat())
                         .fillMaxHeight()
                         .background(fill)
                         .then(
@@ -3255,15 +3259,6 @@ private fun PartitionSelectStrip(
                         )
                         .semantics { contentDescription = description },
                 ) {
-                    if (index > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .width(1.dp)
-                                .fillMaxHeight()
-                                .background(dividerColor),
-                        )
-                    }
                     if (partition != null && segmentWidth >= 56.dp) {
                         Column(
                             modifier = Modifier
