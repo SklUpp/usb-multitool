@@ -1609,18 +1609,11 @@ internal fun PartitionDropdown(
                     val isSelected = partition.id == selectedId
                     val usageSnapshot = usageOf(partition)
                     val usagePhase = phaseOf(partition)
-                    val usageText = remember(
-                        usageSnapshot,
-                        usagePhase,
-                        partition.sectorCount,
-                        sectorSize,
-                    ) {
-                        filesystemUsageText(
-                            snapshot = usageSnapshot,
-                            phase = usagePhase,
-                            totalBytes = partitionSizeBytes(partition, sectorSize),
-                        )
-                    }
+                    val usageText = filesystemUsageText(
+                        snapshot = usageSnapshot,
+                        phase = usagePhase,
+                        totalBytes = partitionSizeBytes(partition, sectorSize),
+                    )
                     DropdownMenuItem(
                         text = {
                             PartitionOptionRow(
