@@ -53,12 +53,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -1512,10 +1515,11 @@ internal fun PartitionDropdown(
             }
         }
     }
-    ExposedDropdownMenuBox(
-        expanded = expanded && rowEnabled,
-        onExpandedChange = { if (rowEnabled) expanded = !expanded },
-        modifier = modifier.fillMaxWidth(),
+    var anchorWidthPx by remember { mutableIntStateOf(0) }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { anchorWidthPx = it.width },
     ) {
         TextField(
             value = selected?.let(::partitionDisplayName).orEmpty(),
@@ -1535,14 +1539,27 @@ internal fun PartitionDropdown(
                     ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
                 }
             },
-            modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
         )
-        ExposedDropdownMenu(
+        // A plain DropdownMenu does not query intrinsic sizes, so a keyed LazyColumn is
+        // safe here (ExposedDropdownMenu crashes on lazy content).
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable(enabled = rowEnabled) {
+                    expanded = !expanded
+                    if (!expanded) query = ""
+                },
+        )
+        DropdownMenu(
             expanded = expanded && rowEnabled,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.heightIn(max = 440.dp),
+            onDismissRequest = {
+                expanded = false
+                query = ""
+            },
+            modifier = Modifier
+                .width(with(LocalDensity.current) { anchorWidthPx.toDp() })
+                .heightIn(max = 440.dp),
         ) {
             if (searchable) {
                 OutlinedTextField(

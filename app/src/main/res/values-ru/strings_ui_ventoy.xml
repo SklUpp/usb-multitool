@@ -55,4 +55,5 @@
     <string name="ui_ventoy_key_search_count">Показано %1$d из %2$d ключей</string>
     <string name="import_markers_more">+%1$d ещё опасных маркеров</string>
     <string name="action_close">Закрыть</string>
+    <string name="ui_ventoy_version_downloaded">Загружено</string>
 </resources>

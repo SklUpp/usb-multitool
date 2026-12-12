@@ -2099,14 +2099,17 @@ private fun KnownControlRow(
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                         modifier = Modifier.padding(top = 4.dp),
                     ) {
+                        val selectedValue = staged?.value
+                            ?: if (staged == null) onDisk?.rawValue else null
                         known.allowed.forEach { option ->
-                            TextButton(
+                            FilterChip(
+                                selected = selectedValue == option,
                                 onClick = {
                                     onIntent(UiIntent.StageVentoyControl(known.key, option))
                                 },
                                 enabled = actionsEnabled,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            ) { Text(knownOptionLabel(known.key, option)) }
+                                label = { Text(knownOptionLabel(known.key, option)) },
+                            )
                         }
                     }
                 }
