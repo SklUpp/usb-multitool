@@ -1550,7 +1550,8 @@ internal fun PartitionDropdown(
                 .clickable(enabled = rowEnabled) {
                     expanded = !expanded
                     if (!expanded) query = ""
-                },
+                }
+                .semantics { contentDescription = label },
         )
         DropdownMenu(
             expanded = expanded && rowEnabled,

@@ -326,15 +326,10 @@
     <string name="raw_map_metadata_incomplete">Метаданные разделов неполные: проверка пересечений может быть неточной.</string>
     <string name="raw_map_overlaps_title">Реальные пересечения (охваченные секторы)</string>
     <string name="raw_map_summary_start_only">Начало: LBA %1$d. Конец — по размеру образа.</string>
-    <string name="raw_map_snap_state_start">Начальный LBA %1$d. Конец следует за размером образа, когда он известен.</string>
-    <string name="raw_map_pan_a11y">Положение прокрутки шкалы</string>
-    <string name="raw_map_pan_state">Прокручено на %1$d%%</string>
     <string name="partitions_raw_info_title">Посекторная запись</string>
     <string name="raw_map_metadata_hybrid">Обнаружен гибридный MBR: список пересечений с разделами может быть неполным.</string>
     <string name="raw_map_metadata_backup_unknown">Смещение резервной GPT неизвестно: список пересечений может быть неполным.</string>
-    <string name="raw_map_snap_ticks_a11y">Границы разделов и диска для магнитной привязки.</string>
     <string name="raw_map_snap_hint">Размер диапазона зафиксирован объемом образа. Перемещается базовый LBA с магнитной привязкой к границам разделов (сетка 1 МиБ). Сектор можно ввести вручную в поле LBA.</string>
-    <string name="raw_map_snap_state">Начало LBA %1$d, конец LBA %2$d. Нарисовано границ привязки: %3$d.</string>
     <string name="partitions_raw_write_subtitle">Пишет на сам носитель, не в файловую систему.</string>
     <string name="raw_write_not_partition_note">Посекторная запись не создаёт раздел и файловую систему. Записанные байты не видны как файлы; читать их можно только проверкой диапазона или восстановлением.</string>
     <string name="partitions_delete_staged">Удалить подготовленный файл</string>
