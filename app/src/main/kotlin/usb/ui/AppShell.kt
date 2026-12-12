@@ -113,6 +113,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.paneTitle
@@ -1928,14 +1929,36 @@ internal fun SectionCard(
     /** Overrides the muted section label; the default keeps the existing section styling. */
     titleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    /** Header disclosure; primary sections stay open, dense/secondary ones can start closed. */
+    collapsible: Boolean = true,
+    initiallyExpanded: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    var expanded by rememberSaveable(title, initiallyExpanded) {
+        mutableStateOf(initiallyExpanded)
+    }
+    val expandLabel = stringResource(
+        if (expanded) R.string.section_collapse else R.string.section_expand,
+    )
+    val expandState = stringResource(
+        if (expanded) R.string.section_expanded else R.string.section_collapsed,
+    )
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = containerColor),
         modifier = modifier.fillMaxWidth(),
     ) {
+        val headerModifier = if (collapsible) {
+            Modifier
+                .clickable(role = Role.Button, onClickLabel = expandLabel) {
+                    expanded = !expanded
+                }
+                .semantics { stateDescription = expandState }
+        } else {
+            Modifier
+        }
         ListItem(
+            modifier = headerModifier,
             headlineContent = {
                 Text(
                     text = title,
@@ -1953,16 +1976,29 @@ internal fun SectionCard(
                     )
                 }
             },
-            trailingContent = trailing,
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    trailing?.invoke()
+                    if (collapsible) {
+                        GlyphIcon(
+                            glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
+                            size = 20.dp,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            content()
+        if (expanded || !collapsible) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                content()
+            }
         }
     }
 }

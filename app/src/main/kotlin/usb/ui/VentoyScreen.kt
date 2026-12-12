@@ -350,7 +350,11 @@ private fun VentoyVersionRow(
         state.installedVentoyReadError != null -> errorText
         else -> state.installedVentoyRelease ?: naText
     }
-    val bundledText = state.bundledVentoyRelease ?: naText
+    // One row, one truth: a verified download replaces the packaged archive, so the
+    // package version never sits beside a second "Downloaded" entry.
+    val bundledText = state.downloadedVentoyRelease?.release
+        ?: state.bundledVentoyRelease
+        ?: naText
     val upstreamText = state.upstreamVentoyRelease ?: naText
     val checkLabel = stringResource(R.string.ventoy_check_version)
     val upstreamBusyLabel = stringResource(R.string.ui_ventoy_upstream_checking)
@@ -499,34 +503,6 @@ private fun VentoyVersionRow(
                 style = versionStyle,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                overflow = TextOverflow.StartEllipsis,
-                softWrap = false,
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics(mergeDescendants = true) { },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.ui_ventoy_version_downloaded),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = state.downloadedVentoyRelease?.release ?: naText,
-                style = versionStyle,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 overflow = TextOverflow.StartEllipsis,

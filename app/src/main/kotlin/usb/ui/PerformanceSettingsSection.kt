@@ -82,6 +82,7 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
     Md3SectionCard(
         title = stringResource(R.string.diagnostics_perf_title),
         subtitle = stringResource(R.string.diagnostics_perf_subtitle),
+        collapsible = false,
         trailing = {
             IconButton(
                 onClick = { expanded = !expanded },

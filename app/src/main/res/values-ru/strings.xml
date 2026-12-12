@@ -1126,4 +1126,8 @@
     <string name="diagnostics_read_scan_action">Запустить чтение</string>
     <string name="settings_performance_busy_hint">Настройки производительности станут доступны после завершения текущей операции с устройством.</string>
     <string name="files_upload_choose_title">Скопировать с телефона</string>
+    <string name="section_expand">Развернуть раздел</string>
+    <string name="section_collapse">Свернуть раздел</string>
+    <string name="section_expanded">Развёрнут</string>
+    <string name="section_collapsed">Свёрнут</string>
 </resources>

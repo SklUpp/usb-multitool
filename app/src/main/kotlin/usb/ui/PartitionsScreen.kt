@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -80,7 +81,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
@@ -2102,6 +2106,7 @@ private fun RawWriteSection(
     SectionCard(
         title = stringResource(R.string.partitions_raw_write_title),
         subtitle = null,
+        collapsible = false,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 InfoHelpButton(
@@ -3112,24 +3117,16 @@ private fun PartitionSelectStrip(
         return
     }
     if (segments.isEmpty()) return
-    // A zero-sector medium has no meaningful proportions; a zero-span segment would
-    // also make Modifier.weight non-positive.
     if (diskSectorCount == 0UL || segments.all { segmentSpan(it) == 0UL }) return
+
     val selectedFill = MaterialTheme.colorScheme.primary
-    val selectedContent = MaterialTheme.colorScheme.onPrimary
     val selectedBorder = MaterialTheme.colorScheme.onSurface
-    // Container roles stay legible in both themes without turning the strip into a row
-    // of near-black alpha blocks. Selected remains the sole full-primary fill.
     val partitionFill = MaterialTheme.colorScheme.primaryContainer
-    val partitionInk = MaterialTheme.colorScheme.onPrimaryContainer
     val specialFill = MaterialTheme.colorScheme.tertiaryContainer
-    val specialInk = MaterialTheme.colorScheme.onTertiaryContainer
     val reservedFill = MaterialTheme.colorScheme.secondaryContainer
-    val reservedInk = MaterialTheme.colorScheme.onSecondaryContainer
     val freeFill = MaterialTheme.colorScheme.surfaceContainerHighest
     val freeInk = MaterialTheme.colorScheme.onSurfaceVariant
     val gapFill = MaterialTheme.colorScheme.surfaceContainer
-    val gapInk = MaterialTheme.colorScheme.onSurfaceVariant
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
     val stripShape = RoundedCornerShape(10.dp)
     val visibility = remember(segments) {
@@ -3150,7 +3147,18 @@ private fun PartitionSelectStrip(
         }
         StripVisibility(special, reserved, partition, free, gap)
     }
-    // Fixed height: no vertical padding, so every segment fills the strip edge to edge.
+    val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
+    // Formatting is pure but not free; a selection change must not re-format every
+    // partition on a 128-partition stick.
+    val sizeLabels = remember(segments, sectorBytes, state.numberLocale) {
+        val maxSectors = Long.MAX_VALUE.toULong() / sectorBytes
+        segments.map { segment ->
+            formatBinarySize(
+                (segmentSpan(segment).coerceAtMost(maxSectors) * sectorBytes).toLong(),
+                state.numberLocale,
+            )
+        }
+    }
     val stripHeight = 52.dp
     BoxWithConstraints(
         modifier = Modifier
@@ -3159,33 +3167,23 @@ private fun PartitionSelectStrip(
             .clip(stripShape)
             .border(1.dp, outlineVariant, stripShape),
     ) {
-        // One proportional row fills the viewport exactly. Row distributes the pixel
-        // remainder deterministically, so the strip never scrolls, has no per-segment
-        // tap floor, and no segment or selection border can land outside the card.
-        // Narrow segments stay selectable through the dropdown and the a11y description.
-        val approximateWidths = remember(segments, maxWidth, diskSectorCount) {
-            val total = diskSectorCount.coerceAtLeast(1UL).toDouble()
-            segments.map { segment ->
-                maxWidth * (segmentSpan(segment).coerceAtLeast(1UL).toDouble() / total).toFloat()
-            }
-        }
-        val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
-        fun sizeLabel(segment: StripSegment): String {
-            val maxSectors = Long.MAX_VALUE.toULong() / sectorBytes
-            val bytes = segmentSpan(segment).coerceAtMost(maxSectors) * sectorBytes
-            return formatBinarySize(bytes.toLong(), state.numberLocale)
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .selectableGroup(),
-        ) {
-            segments.forEachIndexed { index, segment ->
+        // Custom-drawn map: one Canvas instead of a composable (background + text +
+        // ripple) per partition. Proportions stay exact, labels live in the legend and
+        // the accessible description, so narrow segments never turn into clipped text.
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(color = gapFill, size = size)
+            val disk = diskSectorCount.toDouble().coerceAtLeast(1.0)
+            val borderInset = 2.dp.toPx()
+            val borderWidth = 2.dp.toPx()
+            val cornerRadius = 6.dp.toPx()
+            segments.forEach { segment ->
+                val start = size.width * (segmentStart(segment).toDouble() / disk).toFloat()
+                val end = size.width * (segmentEnd(segment).toDouble() / disk).toFloat()
+                val width = (end - start).coerceAtLeast(0f)
+                if (width <= 0f) return@forEach
                 val partition = segment.partition
                 val free = segment.free
-                val isSelected =
-                    partition != null && partition.id == state.selectedPartitionId
-                val freeCreatable = free != null && canCreateFree(free)
+                val isSelected = partition != null && partition.id == state.selectedPartitionId
                 val fill = when {
                     partition != null && isSelected -> selectedFill
                     partition != null && partition.special -> specialFill
@@ -3194,16 +3192,63 @@ private fun PartitionSelectStrip(
                     free != null -> freeFill
                     else -> gapFill
                 }
-                val ink = when {
-                    partition != null && isSelected -> selectedContent
-                    partition != null && partition.special -> specialInk
-                    partition != null && partition.reserved -> reservedInk
-                    partition != null -> partitionInk
-                    free != null -> freeInk
-                    else -> gapInk
+                drawRect(
+                    color = fill,
+                    topLeft = Offset(start, 0f),
+                    size = Size(width, size.height),
+                )
+                if (isSelected) {
+                    drawRoundRect(
+                        color = selectedBorder,
+                        topLeft = Offset(start + borderInset, borderInset),
+                        size = Size(
+                            (width - borderInset * 2f).coerceAtLeast(0f),
+                            (size.height - borderInset * 2f).coerceAtLeast(0f),
+                        ),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                            cornerRadius,
+                            cornerRadius,
+                        ),
+                        style = Stroke(width = borderWidth),
+                    )
                 }
-                val segmentWidth = approximateWidths[index]
-                val segmentSizeLabel = sizeLabel(segment)
+                // The only in-strip glyph: an actionable free span keeps a cue even
+                // though every textual label is deferred to the legend.
+                if (free != null && isSelected.not()) {
+                    val creatable = canCreateFree(free)
+                    if (creatable && width >= 24.dp.toPx()) {
+                        val cx = start + width / 2f
+                        val cy = size.height / 2f
+                        val arm = 4.dp.toPx()
+                        drawLine(
+                            color = freeInk,
+                            start = Offset(cx - arm, cy),
+                            end = Offset(cx + arm, cy),
+                            strokeWidth = 1.5.dp.toPx(),
+                        )
+                        drawLine(
+                            color = freeInk,
+                            start = Offset(cx, cy - arm),
+                            end = Offset(cx, cy + arm),
+                            strokeWidth = 1.5.dp.toPx(),
+                        )
+                    }
+                }
+            }
+        }
+        // Invisible hit/semantics layer: exactly one target per segment, including
+        // sub-pixel ones, because the row weights follow the same sectors as the Canvas.
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .selectableGroup(),
+        ) {
+            segments.forEachIndexed { index, segment ->
+                val partition = segment.partition
+                val free = segment.free
+                val isSelected = partition != null && partition.id == state.selectedPartitionId
+                val freeCreatable = free != null && canCreateFree(free)
+                val segmentSizeLabel = sizeLabels[index]
                 val description = when {
                     partition != null -> buildList {
                         add(
@@ -3212,15 +3257,12 @@ private fun PartitionSelectStrip(
                                 partition.name.ifBlank { partition.id },
                             ),
                         )
-                        // Colour alone must not carry the special/reserved distinction.
                         if (partition.special) {
                             add(stringResource(R.string.partitions_strip_legend_special))
                         }
                         if (partition.reserved) {
                             add(stringResource(R.string.partitions_strip_legend_reserved))
                         }
-                        // Name, filesystem and size stay spoken even when the segment
-                        // itself is too narrow to draw a label.
                         add(segmentSizeLabel)
                         add(
                             partition.filesystemLabel.ifEmpty {
@@ -3237,20 +3279,8 @@ private fun PartitionSelectStrip(
                 }
                 Box(
                     modifier = Modifier
-                        // Zero-sector records cannot own pixels; one sector keeps the
-                        // weight positive without visibly changing the proportions.
                         .weight(segmentSpan(segment).coerceAtLeast(1UL).toFloat())
                         .fillMaxHeight()
-                        .background(fill)
-                        .then(
-                            when {
-                                isSelected -> Modifier.border(2.dp, selectedBorder)
-                                // Free space and gaps share the container family; a hairline
-                                // keeps the actionable free span distinct without color alone.
-                                free != null -> Modifier.border(1.dp, outlineVariant)
-                                else -> Modifier
-                            },
-                        )
                         .then(
                             when {
                                 partition != null -> Modifier.selectable(
@@ -3264,67 +3294,11 @@ private fun PartitionSelectStrip(
                                     role = Role.Button,
                                     onClick = { onSelectFree(free) },
                                 )
-                                else -> Modifier.clearAndSetSemantics { }
+                                else -> Modifier
                             },
                         )
                         .semantics { contentDescription = description },
-                ) {
-                    if (partition != null && segmentWidth >= 56.dp) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 4.dp),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = partition.name.ifBlank { partition.id },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = partition.filesystemLabel.ifEmpty { segmentSizeLabel },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    if (free != null &&
-                        ((freeCreatable && segmentWidth >= 44.dp) || segmentWidth >= 76.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 2.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            if (freeCreatable) {
-                                Text(
-                                    text = "+",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ink,
-                                    maxLines = 1,
-                                )
-                            }
-                            if (segmentWidth >= 76.dp) {
-                                Text(
-                                    text = segmentSizeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ink,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
+                )
             }
         }
     }
@@ -3380,37 +3354,24 @@ private fun CreateRangePreviewStrip(
     val freeColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val partitionColor = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(6.dp)
-    Row(
+    Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(20.dp)
             .clip(shape)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .semantics { contentDescription = description },
-        horizontalArrangement = Arrangement.spacedBy(1.dp),
     ) {
-        if (beforeMib > 0UL) {
-            Box(
-                modifier = Modifier
-                    .weight(beforeMib.toFloat())
-                    .fillMaxHeight()
-                    .background(freeColor),
-            )
-        }
+        val total = beforeMib.toDouble() + partitionMib.toDouble() + afterMib.toDouble()
+        if (total <= 0.0) return@Canvas
+        drawRect(color = freeColor, size = size)
         if (partitionMib > 0UL) {
-            Box(
-                modifier = Modifier
-                    .weight(partitionMib.toFloat())
-                    .fillMaxHeight()
-                    .background(partitionColor),
-            )
-        }
-        if (afterMib > 0UL) {
-            Box(
-                modifier = Modifier
-                    .weight(afterMib.toFloat())
-                    .fillMaxHeight()
-                    .background(freeColor),
+            val startX = size.width * (beforeMib.toDouble() / total).toFloat()
+            val width = size.width * (partitionMib.toDouble() / total).toFloat()
+            drawRect(
+                color = partitionColor,
+                topLeft = Offset(startX, 0f),
+                size = Size(width.coerceAtLeast(0f), size.height),
             )
         }
     }

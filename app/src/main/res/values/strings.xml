@@ -1125,4 +1125,8 @@
     <string name="diagnostics_read_scan_action">Run read scan</string>
     <string name="settings_performance_busy_hint">Performance controls unlock when the current device operation finishes.</string>
     <string name="files_upload_choose_title">Copy from phone</string>
+    <string name="section_expand">Expand section</string>
+    <string name="section_collapse">Collapse section</string>
+    <string name="section_expanded">Expanded</string>
+    <string name="section_collapsed">Collapsed</string>
 </resources>

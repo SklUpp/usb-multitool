@@ -130,6 +130,8 @@ internal fun Md3SectionCard(
     /** Section-label ink; defaults to the muted surface variant like the shell convention. */
     titleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    collapsible: Boolean = true,
+    initiallyExpanded: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // One card implementation for the whole app; this alias keeps the M3 call sites.
@@ -140,6 +142,8 @@ internal fun Md3SectionCard(
         trailing = trailing,
         titleColor = titleColor,
         containerColor = containerColor,
+        collapsible = collapsible,
+        initiallyExpanded = initiallyExpanded,
         content = content,
     )
 }

@@ -1584,39 +1584,50 @@ internal fun PartitionDropdown(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
-            // ExposedDropdownMenu measures intrinsic width, which lazy layouts and
-            // BoxWithConstraints do not support; a bounded scrolling Column keeps the
-            // 128-partition case cheap without crashing the menu.
-            Column(
+            // Lazy, keyed list: 128 partitions are not composed until scrolled into
+            // view, and a selection change updates two rows instead of the whole menu.
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .heightIn(max = 360.dp),
             ) {
                 if (visiblePartitions.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.partitions_filter_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
+                    item(key = "empty") {
+                        Text(
+                            text = stringResource(R.string.partitions_filter_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
                 }
-                visiblePartitions.forEach { partition ->
+                items(
+                    items = visiblePartitions,
+                    key = { it.id },
+                    contentType = { "partition" },
+                ) { partition ->
                     val isSelected = partition.id == selectedId
+                    val usageSnapshot = usageOf(partition)
+                    val usagePhase = phaseOf(partition)
+                    val usageText = remember(
+                        usageSnapshot,
+                        usagePhase,
+                        partition.sectorCount,
+                        sectorSize,
+                    ) {
+                        filesystemUsageText(
+                            snapshot = usageSnapshot,
+                            phase = usagePhase,
+                            totalBytes = partitionSizeBytes(partition, sectorSize),
+                        )
+                    }
                     DropdownMenuItem(
                         text = {
                             PartitionOptionRow(
                                 partition = partition,
                                 selected = isSelected,
                                 access = writeAccessOf(partition),
-                                usage = filesystemUsageText(
-                                    snapshot = usageOf(partition),
-                                    phase = phaseOf(partition),
-                                    totalBytes = partitionSizeBytes(
-                                        partition,
-                                        sectorSize,
-                                    ),
-                                ),
+                                usage = usageText,
                                 showLba = showLba,
                             )
                         },
