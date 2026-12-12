@@ -1737,6 +1737,27 @@ private fun SelectedPartitionCard(
             label = stringResource(R.string.partitions_filesystem_label),
             value = selected.filesystemLabel.ifEmpty { "—" },
         )
+        val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
+        selected.sectorCount?.let { sectors ->
+            val byteCap = Long.MAX_VALUE.toULong() / sectorBytes
+            val bytes = sectors.coerceAtMost(byteCap) * sectorBytes
+            FactRow(
+                label = stringResource(R.string.ui_partitions_info_size),
+                value = formatBinarySize(bytes.toLong(), state.numberLocale),
+            )
+        }
+        val infoStart = selected.startLba
+        val infoSectors = selected.sectorCount
+        if (infoStart != null && infoSectors != null && infoSectors > 0UL) {
+            FactRow(
+                label = stringResource(R.string.partitions_lba_label),
+                value = stringResource(
+                    R.string.partitions_info_lba_range_value,
+                    infoStart.toLong(),
+                    (infoStart + infoSectors - 1UL).toLong(),
+                ),
+            )
+        }
         FactRow(
             label = stringResource(R.string.partitions_info_type_label),
             value = stringResource(
@@ -2149,6 +2170,8 @@ private fun RawWriteSection(
                                     fontFamily = FontFamily.Monospace,
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(
@@ -3085,7 +3108,7 @@ private fun PartitionSelectStrip(
     val reservedInk = MaterialTheme.colorScheme.onSecondaryContainer
     val freeFill = MaterialTheme.colorScheme.surfaceContainerHighest
     val freeInk = MaterialTheme.colorScheme.onSurfaceVariant
-    val gapFill = MaterialTheme.colorScheme.surfaceContainerHigh
+    val gapFill = MaterialTheme.colorScheme.surfaceContainer
     val gapInk = MaterialTheme.colorScheme.onSurfaceVariant
     val dividerColor = MaterialTheme.colorScheme.surfaceContainer
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
@@ -3185,7 +3208,8 @@ private fun PartitionSelectStrip(
                     },
                 )
                 .width(contentWidth)
-                .heightIn(min = 52.dp),
+                .heightIn(min = 52.dp)
+                .selectableGroup(),
         ) {
             segments.forEachIndexed { index, segment ->
                 val partition = segment.partition
@@ -3228,6 +3252,10 @@ private fun PartitionSelectStrip(
                             append(", ")
                             append(stringResource(R.string.partitions_strip_legend_reserved))
                         }
+                        append(", ")
+                        append(segmentSizeLabel)
+                        append(", ")
+                        append(partition.filesystemLabel)
                     }
                     free != null && freeCreatable -> stringResource(
                         R.string.partitions_strip_free_tap_a11y,
@@ -3242,10 +3270,12 @@ private fun PartitionSelectStrip(
                         .fillMaxHeight()
                         .background(fill)
                         .then(
-                            if (isSelected) {
-                                Modifier.border(2.dp, selectedBorder)
-                            } else {
-                                Modifier
+                            when {
+                                isSelected -> Modifier.border(2.dp, selectedBorder)
+                                // Free space and gaps share the container family; a hairline
+                                // keeps the actionable free span distinct without color alone.
+                                free != null -> Modifier.border(1.dp, outlineVariant)
+                                else -> Modifier
                             },
                         )
                         .then(

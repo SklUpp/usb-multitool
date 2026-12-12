@@ -178,7 +178,9 @@ class VentoySettingsUiTest {
                 UiIntent.StageVentoyControl("VTOY_WIN11_BYPASS_CHECK", "2"),
             ).state
         assertEquals(emptyList<VentoyControlSetting>(), rejected.pendingVentoyControls)
-        assertTrue(rejected.statusMessage is UiMessage.Raw)
+        val status = rejected.statusMessage
+        assertTrue(status is UiMessage.Key)
+        assertEquals(UiMessageKey.VentoyControlValueNotAllowed, (status as UiMessage.Key).key)
     }
 
     @Test

@@ -42,4 +42,5 @@
     <string name="partitions_format_stale">Выбранный раздел изменился. Закройте лист и выберите раздел снова.</string>
     <string name="ui_partitions_name_invalid">Имя должно быть 1–36 символов без разделителей.</string>
     <string name="ui_partitions_label_invalid">Выбранная ФС не принимает такую метку (длина или символы).</string>
+    <string name="ui_partitions_info_size">Размер</string>
 </resources>

@@ -486,15 +486,15 @@ internal object VentoyTransitions {
         val problem =
             if (intent.value == null) {
                 // Removal matches an existing key verbatim; no creation pattern.
-                VentoyControlCatalog.problem(
+                VentoyControlCatalog.issue(
                     listOf(VentoyControlSetting(intent.key, null)),
                 )
             } else {
-                VentoyControlCatalog.keyProblem(intent.key)
-                    ?: VentoyControlCatalog.valueProblem(intent.key, intent.value)
+                VentoyControlCatalog.keyIssue(intent.key)
+                    ?: VentoyControlCatalog.valueIssue(intent.key, intent.value)
             }
         return if (problem != null) {
-            ReduceResult(state.withStatus(UiMessage.Raw(problem)))
+            ReduceResult(state.withStatus(problem.toUiMessage()))
         } else {
             val staged = LinkedHashMap<String, VentoyControlSetting>()
             state.pendingVentoyControls.forEach { staged[it.key] = it }

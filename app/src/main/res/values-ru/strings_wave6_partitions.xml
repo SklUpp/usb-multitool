@@ -23,5 +23,5 @@
     <string name="op_phase_write">Запись</string>
     <string name="op_phase_sync">Синхронизация</string>
     <string name="op_phase_verify">Проверка</string>
-    <string name="partitions_raw_binding">LBA %1$s–%2$s · %3$s секторов · %4$s–%5$s MiB</string>
+    <string name="partitions_raw_binding">LBA %1$s–%2$s · секторов: %3$s · %4$s–%5$s MiB</string>
 </resources>
