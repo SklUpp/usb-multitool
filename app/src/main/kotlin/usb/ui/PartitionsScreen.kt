@@ -3176,7 +3176,7 @@ private fun PartitionSelectStrip(
             val borderInset = 2.dp.toPx()
             val borderWidth = 2.dp.toPx()
             val cornerRadius = 6.dp.toPx()
-            segments.forEach { segment ->
+            segments.forEachIndexed { index, segment ->
                 val start = size.width * (segmentStart(segment).toDouble() / disk).toFloat()
                 val end = size.width * (segmentEnd(segment).toDouble() / disk).toFloat()
                 val width = (end - start).coerceAtLeast(0f)
@@ -3188,7 +3188,13 @@ private fun PartitionSelectStrip(
                     partition != null && isSelected -> selectedFill
                     partition != null && partition.special -> specialFill
                     partition != null && partition.reserved -> reservedFill
-                    partition != null -> partitionFill
+                    // Adjacent normal partitions alternate tone so their boundary is
+                    // visible without a divider, gap or per-segment label.
+                    partition != null -> if (index % 2 == 0) {
+                        partitionFill
+                    } else {
+                        partitionFill.copy(alpha = 0.68f)
+                    }
                     free != null -> freeFill
                     else -> gapFill
                 }
