@@ -85,7 +85,10 @@ internal fun SettingsScreen(
             SettingsPerformance(enabled = !state.deviceBusy)
             // The backup folder is chosen where backups run (Diagnostics) so the two
             // screens cannot disagree about the current grant.
-            Md3SectionCard(title = stringResource(R.string.settings_about_title)) {
+            Md3SectionCard(
+                title = stringResource(R.string.settings_about_title),
+                initiallyExpanded = false,
+            ) {
                 Text(
                     text = versionName?.let { stringResource(R.string.app_version_label, it) }
                         ?: stringResource(R.string.app_version_unknown),

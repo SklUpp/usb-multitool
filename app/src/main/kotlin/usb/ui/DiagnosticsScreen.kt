@@ -204,6 +204,7 @@ fun DiagnosticsScreen(
             SectionCard(
                 title = stringResource(R.string.diagnostics_checks_title),
                 subtitle = stringResource(R.string.diagnostics_checks_subtitle),
+                initiallyExpanded = false,
             ) {
                 // Busy disables every check below; name the reason instead of leaving
                 // a wall of grey controls with no explanation.
@@ -314,6 +315,7 @@ fun DiagnosticsScreen(
             SectionCard(
                 title = stringResource(R.string.diagnostics_exfat_title),
                 subtitle = stringResource(R.string.diagnostics_exfat_subtitle),
+                initiallyExpanded = false,
             ) {
                 Text(
                     text = stringResource(R.string.diagnostics_exfat_note),
@@ -445,6 +447,7 @@ fun DiagnosticsScreen(
             SectionCard(
                 title = stringResource(R.string.diagnostics_f3_title),
                 subtitle = stringResource(R.string.diagnostics_f3_subtitle),
+                initiallyExpanded = false,
             ) {
                 Text(
                     text = stringResource(R.string.diagnostics_f3_note),
@@ -1134,6 +1137,7 @@ private fun GptRepairCard(
     SectionCard(
         title = stringResource(R.string.vd_diag_section_repair),
         subtitle = stringResource(R.string.vd_diag_repair_hint),
+        initiallyExpanded = false,
     ) {
         // Live backup-GPT repair: RequestDestructive(GPT_REPAIR), never GPT_RESTORE.
         // Actions need a readable primary (not partitionTableDamaged). No backup-folder grant.

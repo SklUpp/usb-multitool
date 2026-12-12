@@ -2994,11 +2994,11 @@ private fun assessRawRange(
 }
 
 /**
- * Exact LBA overview: one fixed-height, viewport-filling proportional row over
- * diskSectorCount with leading/internal/trailing gaps. It never scrolls; segments
- * label themselves only when wide enough, and narrow ones stay selectable through
- * the partition dropdown and their name/filesystem/size a11y description.
- * Invalid geometry shows a localized reason instead of a map.
+ * Exact LBA overview: one fixed-height, viewport-filling custom-drawn map over
+ * diskSectorCount with leading/internal/trailing gaps. It never scrolls and draws no
+ * per-segment text, so 128 partitions cost one Canvas; names/filesystems/sizes stay in
+ * the legend, the dropdown and each segment's a11y description. Invalid geometry shows
+ * a localized reason instead of a map.
  */
 private data class StripSegment(
     val partition: PartitionTab? = null,
@@ -3160,7 +3160,7 @@ private fun PartitionSelectStrip(
         }
     }
     val stripHeight = 52.dp
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(stripHeight)
