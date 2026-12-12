@@ -1020,6 +1020,25 @@ object UiStateHostCheck {
                     archiveSha256 = "a".repeat(64),
                     sourceUrl = "https://example.invalid/ventoy-$release.tar.gz",
                 )
+
+            // The verified archive restored from filesDir must populate the same field a
+            // live download event does; otherwise the Downloaded row stays empty forever.
+            val restoredStore = UiReducer.reduce(
+                AppUiState(),
+                UiIntent.SetVentoyStoreState(
+                    0L,
+                    usb.ventoy.VentoyReleaseStoreState.Verified(provenance("1.2.3")),
+                ),
+            ).state
+            require(restoredStore.downloadedVentoyRelease?.release == "1.2.3")
+            val clearedStore = UiReducer.reduce(
+                restoredStore.copy(ventoyStoreRevision = 1L),
+                UiIntent.SetVentoyStoreState(
+                    1L,
+                    usb.ventoy.VentoyReleaseStoreState.Unknown,
+                ),
+            ).state
+            require(clearedStore.downloadedVentoyRelease == null)
             val ventoyReady = AppUiState(
                 presence = DevicePresence.Ready,
                 device = ventoyDevice,

@@ -1433,7 +1433,9 @@ internal object VentoyReducer {
             if (intent.revision != state.ventoyStoreRevision) {
                 ReduceResult(state)
             } else {
-                ReduceResult(state.copy(ventoyStoreState = intent.storeState))
+                ReduceResult(
+                    state.copy(ventoyStoreState = intent.storeState)
+                )
             }
 
         is UiIntent.SetVentoyInstalledRelease -> {
