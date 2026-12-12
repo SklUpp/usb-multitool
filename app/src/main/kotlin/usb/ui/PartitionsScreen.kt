@@ -148,7 +148,11 @@ fun PartitionsScreen(
     var labelBinding by remember { mutableStateOf<PartitionBinding?>(null) }
     var labelText by remember { mutableStateOf("") }
     var filesystemMenuTarget by remember { mutableStateOf<PartitionBinding?>(null) }
-    var actionsSheetOpen by remember(state.selectedPartitionId, state.device?.attachGeneration) {
+    var actionsSheetOpen by remember(
+        state.device?.identity,
+        state.device?.attachGeneration,
+        state.selectedPartitionId,
+    ) {
         mutableStateOf(false)
     }
     val partitionGeometryKey = state.partitions.map { it.id to (it.startLba to it.sectorCount) }
@@ -198,6 +202,37 @@ fun PartitionsScreen(
         val regionEnd = if (regionFits) region.startLba + region.sectorCount else ULong.MAX_VALUE
         val firstAligned = alignSectors?.let { align ->
             region.startLba + if (region.startLba % align == 0UL) 0UL else align - region.startLba % align
+        }
+        /**
+         * Writes one coherent MiB range into every field: LBA start/count plus the
+         * region-relative start/end/size. A preset or slider tap therefore clears a
+         * stale invalid value instead of leaving the fields disagreeing.
+         */
+        fun applyRangeMib(startMib: ULong, endMib: ULong) {
+            val align = alignSectors ?: return
+            val base = firstAligned ?: return
+            if (endMib <= startMib) return
+            val selection = PartitionRangeMath.sectorsFor(
+                firstAligned = base,
+                regionEnd = regionEnd,
+                startMib = startMib,
+                endMib = endMib,
+                sectorsPerMib = align,
+            )
+            if (selection != null) {
+                startLbaInput = selection.first.toString()
+                sectorCount = selection.second.toString()
+            } else {
+                startLbaInput = if (startMib <= (ULong.MAX_VALUE - base) / align) {
+                    (base + startMib * align).toString()
+                } else {
+                    base.toString()
+                }
+                sectorCount = "0"
+            }
+            startMibInput = startMib.toString()
+            endMibInput = endMib.toString()
+            sizeMibInput = (endMib - startMib).toString()
         }
         val parsedStart = startLbaInput.toULongOrNull()
         val parsedCount = sectorCount.toULongOrNull()
@@ -261,6 +296,15 @@ fun PartitionsScreen(
         val parsedEndMib = endMibInput.toULongOrNull()
         val parsedSizeMib = sizeMibInput.toULongOrNull()
         val maxSizeMib = if (availableMib > sliderStart) availableMib - sliderStart else 0UL
+        // Presets are always offered: a preset tap restores a coherent range after a
+        // half-typed custom value, so the shortcut row must not depend on slider state.
+        val createPresets = createSizePresets(
+            availableMib = availableMib,
+            maxSizeMib = maxSizeMib,
+        )
+        val selectedPresetSize = createPresets
+            .firstOrNull { it.sizeMib == parsedSizeMib && startOffsetSectors != null }
+            ?.sizeMib
         val startMibProblem = when {
             startMibInput.isNotBlank() && parsedStartMib == null ->
                 stringResource(R.string.partitions_create_error_out_of_bounds, availableMib.toLong())
@@ -296,14 +340,19 @@ fun PartitionsScreen(
             sizeProblem == null && sizeMatchesLba &&
             parsedStartMib == sliderStart && parsedEndMib == sliderEnd &&
             sliderEnd > sliderStart
-        val valid = regionFits && isAligned && fits && extraValid && mibInputsValid
+        val valid = regionFits && isAligned && fits && extraValid && mibInputsValid &&
+            availableMib >= 1UL
         // The confirm button alone would leave the user guessing; field errors cover only
         // single inputs, so the dialog states the blocking condition that spans them.
         val blockedReason = when {
             !state.actionsEnabled -> stringResource(R.string.partitions_create_reason_disabled)
+            !state.partitionTableRecognized ->
+                stringResource(R.string.partitions_create_reason_table)
             !regionFits || !isAligned || firstAligned == null || alignSectors == null ->
                 stringResource(R.string.partitions_create_reason_range)
             !fits -> stringResource(R.string.partitions_create_reason_range)
+            availableMib < 1UL || firstAligned >= regionEnd ->
+                stringResource(R.string.partitions_create_reason_no_space)
             !sliderVisible || !mibInputsValid ->
                 stringResource(R.string.partitions_create_reason_disagreement)
             !extraValid -> stringResource(
@@ -317,7 +366,12 @@ fun PartitionsScreen(
             onDismissRequest = { createRegion = null },
             modifier = Modifier.imePadding(),
             tonalElevation = 6.dp,
-            title = { Text(stringResource(R.string.partitions_create_title)) },
+            title = {
+                Text(
+                    stringResource(R.string.partitions_create_title),
+                    modifier = Modifier.semantics { heading() },
+                )
+            },
             text = {
                 Column(
                     modifier = Modifier
@@ -358,9 +412,65 @@ fun PartitionsScreen(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
-                    if (sliderVisible && alignSectors != null && firstAligned != null) {
+                    if (alignSectors != null && firstAligned != null) {
                         val mibSectors = alignSectors
                         val regionBase = firstAligned
+                        fun absLbaForMibOffset(offsetMib: ULong): ULong? =
+                            if (offsetMib <= (ULong.MAX_VALUE - regionBase) / mibSectors) {
+                                regionBase + offsetMib * mibSectors
+                            } else {
+                                null
+                            }
+                        val freeEndInclusive = if (availableMib > 0UL) {
+                            absLbaForMibOffset(availableMib)
+                                ?.takeIf { it > regionBase }
+                                ?.minus(1UL)
+                                ?: regionBase
+                        } else {
+                            regionBase
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.partitions_create_free_line,
+                                formatMibSize(
+                                    availableMib,
+                                    mibSectors,
+                                    state.diskSectorSize,
+                                    state.numberLocale,
+                                ),
+                                formatGroupedULong(availableMib),
+                                formatGroupedULong(regionBase),
+                                formatGroupedULong(freeEndInclusive),
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.partitions_create_basis_hint,
+                                formatGroupedULong(regionBase),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val sizeAbsRange = if (parsedStart != null && parsedCount != null &&
+                            parsedCount > 0UL &&
+                            parsedStart <= ULong.MAX_VALUE - (parsedCount - 1UL)
+                        ) {
+                            stringResource(
+                                R.string.partitions_create_abs_range,
+                                formatGroupedULong(parsedStart),
+                                formatGroupedULong(parsedStart + parsedCount - 1UL),
+                            )
+                        } else {
+                            null
+                        }
                         val maxMibFloat = availableMib.toFloat()
                         val safeStart = sliderStart.toFloat()
                         val safeEnd = sliderEnd.toFloat()
@@ -430,44 +540,20 @@ fun PartitionsScreen(
                         )
                         fun applySizeMib(sizeMib: ULong) {
                             if (sizeMib == 0UL || sizeMib > maxSizeMib) return
-                            val endMib = sliderStart + sizeMib
-                            val selection = PartitionRangeMath.sectorsFor(
-                                firstAligned = regionBase,
-                                regionEnd = regionEnd,
-                                startMib = sliderStart,
-                                endMib = endMib,
-                                sectorsPerMib = mibSectors,
-                            )
-                            if (selection != null) {
-                                startLbaInput = selection.first.toString()
-                                sectorCount = selection.second.toString()
-                                endMibInput = endMib.toString()
-                            }
+                            val startMib = startOffsetSectors?.div(mibSectors) ?: 0UL
+                            if (startMib + sizeMib > availableMib) return
+                            applyRangeMib(startMib, startMib + sizeMib)
                         }
-                        val halfSizeMib = (availableMib / 2UL).coerceAtMost(maxSizeMib)
-                        val quarterSizeMib = (availableMib / 4UL).coerceAtMost(maxSizeMib)
-                        val maxPresetLabel =
-                            stringResource(R.string.partitions_create_preset_max)
-                        val halfPresetLabel =
-                            stringResource(R.string.partitions_create_preset_half)
-                        val quarterPresetLabel =
-                            stringResource(R.string.partitions_create_preset_quarter)
-                        val presets = buildList<Pair<String, ULong>> {
-                            fun addPreset(label: String, sizeMib: ULong) {
-                                if (sizeMib >= 1UL && none { it.second == sizeMib }) {
-                                    add(label to sizeMib)
-                                }
-                            }
-                            addPreset(maxPresetLabel, maxSizeMib)
-                            addPreset(halfPresetLabel, halfSizeMib)
-                            addPreset(quarterPresetLabel, quarterSizeMib)
-                            for (gibMib in listOf(1024UL, 4096UL, 16384UL, 65536UL)) {
-                                if (gibMib < availableMib && gibMib <= maxSizeMib) {
-                                    add("${gibMib / 1024UL} GiB" to gibMib)
-                                }
-                            }
+                        fun applyPresetSize(sizeMib: ULong) {
+                            val range = applyCreateSizePreset(
+                                availableMib = availableMib,
+                                currentStartMib = startOffsetSectors?.div(mibSectors),
+                                requestedSizeMib = sizeMib,
+                            ) ?: return
+                            applyRangeMib(range.startMib, range.endMib)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (sliderVisible) {
                             CreateRangePreviewStrip(
                                 beforeMib = sliderStart,
                                 partitionMib = rangeSizeMib,
@@ -556,6 +642,7 @@ fun PartitionsScreen(
                                         stateDescription = rangeState
                                     },
                             )
+                            }
                             OutlinedTextField(
                                 value = sizeMibInput,
                                 onValueChange = { input ->
@@ -563,11 +650,19 @@ fun PartitionsScreen(
                                     input.toULongOrNull()?.let { applySizeMib(it) }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                                label = { Text(stringResource(R.string.partitions_create_size_input)) },
+                                label = {
+                                    Text(stringResource(R.string.partitions_create_size_basis))
+                                },
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Number,
+                                    imeAction = ImeAction.Done,
+                                ),
                                 isError = sizeProblem != null,
-                                supportingText = sizeProblem?.let { msg -> { Text(msg) } },
+                                supportingText = {
+                                    val message = sizeProblem ?: sizeAbsRange
+                                    if (message != null) Text(message)
+                                },
                             )
                             TextButton(
                                 onClick = { createExactRangeOpen = !createExactRangeOpen },
@@ -613,11 +708,26 @@ fun PartitionsScreen(
                                             }
                                         },
                                         modifier = Modifier.weight(1f),
-                                        label = { Text(stringResource(R.string.partitions_create_start_mib)) },
+                                        label = {
+                                            Text(stringResource(R.string.partitions_create_start_basis))
+                                        },
                                         singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Number,
+                                            imeAction = ImeAction.Next,
+                                        ),
                                         isError = startMibProblem != null,
-                                        supportingText = startMibProblem?.let { msg -> { Text(msg) } },
+                                        supportingText = {
+                                            val message = startMibProblem ?: parsedStartMib?.let { mib ->
+                                                absLbaForMibOffset(mib)?.let { lba ->
+                                                    stringResource(
+                                                        R.string.partitions_create_abs_start,
+                                                        formatGroupedULong(lba),
+                                                    )
+                                                }
+                                            }
+                                            if (message != null) Text(message)
+                                        },
                                     )
                                     OutlinedTextField(
                                         value = endMibInput,
@@ -641,33 +751,79 @@ fun PartitionsScreen(
                                             }
                                         },
                                         modifier = Modifier.weight(1f),
-                                        label = { Text(stringResource(R.string.partitions_create_end_mib)) },
+                                        label = {
+                                            Text(stringResource(R.string.partitions_create_end_basis))
+                                        },
                                         singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Number,
+                                            imeAction = ImeAction.Done,
+                                        ),
                                         isError = endMibProblem != null,
-                                        supportingText = endMibProblem?.let { msg -> { Text(msg) } },
+                                        supportingText = {
+                                            val message = endMibProblem ?: parsedEndMib
+                                                ?.takeIf { mib -> mib > 0UL }
+                                                ?.let { mib ->
+                                                absLbaForMibOffset(mib)?.let { exclusive ->
+                                                    stringResource(
+                                                        R.string.partitions_create_abs_end,
+                                                        formatGroupedULong(
+                                                            exclusive - 1UL,
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                            if (message != null) Text(message)
+                                        },
                                     )
+                                }
                             }
-                            if (presets.isNotEmpty()) {
+                            if (createPresets.isNotEmpty()) {
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    presets.forEachIndexed { index, (label, presetMib) ->
+                                    createPresets.forEach { preset ->
+                                        val presetLabel = when (preset.kind) {
+                                            CreateSizePresetKind.Max -> stringResource(
+                                                R.string.partitions_create_preset_max,
+                                            )
+                                            CreateSizePresetKind.Half -> stringResource(
+                                                R.string.partitions_create_preset_half,
+                                            )
+                                            CreateSizePresetKind.Quarter -> stringResource(
+                                                R.string.partitions_create_preset_quarter,
+                                            )
+                                            CreateSizePresetKind.Gib -> stringResource(
+                                                R.string.partitions_create_preset_gib,
+                                                (preset.sizeMib / 1024UL).toInt(),
+                                            )
+                                        }
+                                        // Max/50%/25% show the resulting size; a GiB chip is
+                                        // already the size, so a second label would repeat it.
+                                        val presetText = if (preset.kind == CreateSizePresetKind.Gib) {
+                                            presetLabel
+                                        } else {
+                                            stringResource(
+                                                R.string.partitions_create_preset_size,
+                                                presetLabel,
+                                                formatMibSize(
+                                                    preset.sizeMib,
+                                                    mibSectors,
+                                                    state.diskSectorSize,
+                                                    state.numberLocale,
+                                                ),
+                                            )
+                                        }
                                         FilterChip(
-                                            selected = parsedSizeMib == presetMib &&
-                                                presets.indexOfFirst { it.second == presetMib } == index,
-                                            onClick = {
-                                                sizeMibInput = presetMib.toString()
-                                                applySizeMib(presetMib)
-                                            },
-                                            label = { Text(label) },
+                                            selected = selectedPresetSize == preset.sizeMib,
+                                            onClick = { applyPresetSize(preset.sizeMib) },
+                                            label = { Text(presetText) },
                                             enabled = state.actionsEnabled,
                                         )
                                     }
                                 }
-                            }
                             }
                         }
                     }
@@ -680,9 +836,12 @@ fun PartitionsScreen(
                                 onValueChange = { createName = it.take(PartitionName.MAX_UTF16_UNITS * 2) },
                                 label = { Text(stringResource(R.string.partitions_name_label)) },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                 isError = nameProblem != null,
                                 supportingText = {
-                                    Text(stringResource(R.string.partitions_name_support))
+                                    Text(
+                                        nameProblem ?: stringResource(R.string.partitions_name_support),
+                                    )
                                 },
                             )
                         }
@@ -711,9 +870,13 @@ fun PartitionsScreen(
                                 },
                                 label = { Text(stringResource(R.string.partitions_volume_label_label)) },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 isError = labelProblem != null,
                                 supportingText = {
-                                    Text(stringResource(R.string.partitions_volume_label_support))
+                                    Text(
+                                        labelProblem
+                                            ?: stringResource(R.string.partitions_volume_label_support),
+                                    )
                                 },
                             )
                         }
@@ -723,13 +886,16 @@ fun PartitionsScreen(
                             text = reason,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
                         )
                     }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = valid && state.actionsEnabled && sliderVisible,
+                    enabled = valid && state.actionsEnabled,
                     onClick = {
                         onIntent(
                             UiIntent.RequestCreatePartition(
@@ -840,20 +1006,10 @@ fun PartitionsScreen(
     LaunchedEffect(state.actionsEnabled, sourceSheetOpen) {
         if (!state.actionsEnabled) sourceSheetOpen = false
     }
-    val formatTarget = filesystemMenuTarget?.takeIf { it.matches(latestState) }
-
-    LaunchedEffect(
-        state.device,
-        state.selectedPartitionId,
-        selected?.startLba,
-        selected?.sectorCount,
-    ) {
+    // A stale target keeps the sheet open so it can explain the change; only a device
+    // swap drops the request outright.
+    LaunchedEffect(state.device?.identity, state.device?.attachGeneration) {
         filesystemMenuTarget = null
-    }
-    LaunchedEffect(filesystemMenuTarget, formatTarget) {
-        if (filesystemMenuTarget != null && formatTarget == null) {
-            filesystemMenuTarget = null
-        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -997,6 +1153,20 @@ fun PartitionsScreen(
                     }
                 },
             ) {
+                // The capsule is a one-tap destructive scheme change; say so where it is
+                // seen instead of relying on the confirmation dialog alone.
+                if (state.tableValid && !state.partitionTableAmbiguous &&
+                    state.partitionTableRecognized && currentScheme != null
+                ) {
+                    Text(
+                        text = stringResource(R.string.partitions_create_capsule_erases),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    )
+                }
                 if (!state.partitionTableRecognized &&
                     state.partitionTableRecognition != usb.partition.TableRecognition.SUPERFLOPPY &&
                     !state.partitionTableAmbiguous
@@ -1038,6 +1208,9 @@ fun PartitionsScreen(
                             ?: stringResource(R.string.partitions_corrupt),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     )
                 }
                 if (state.partitionTableDamaged) {
@@ -1045,6 +1218,9 @@ fun PartitionsScreen(
                         text = stringResource(R.string.partitions_gpt_primary_damaged_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     )
                     Text(
                         text = stringResource(R.string.partitions_gpt_recovery_diagnostics_hint),
@@ -1098,6 +1274,10 @@ fun PartitionsScreen(
                             text = stringResource(R.string.partitions_overlap_heading),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics {
+                                heading()
+                                liveRegion = LiveRegionMode.Polite
+                            },
                         )
                         overlaps.forEach { (first, second, sectors) ->
                             Text(
@@ -1147,6 +1327,22 @@ fun PartitionsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
+                } else if (state.tableValid && state.partitionTableDamaged) {
+                    Text(
+                        text = stringResource(R.string.partitions_create_reason_damaged),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                } else if (state.tableValid && state.partitionTableRecognized &&
+                    creatableRegions.isEmpty()
+                ) {
+                    Text(
+                        text = stringResource(R.string.partitions_create_reason_no_space),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
             }
             }
@@ -1187,8 +1383,8 @@ fun PartitionsScreen(
 
     PartitionFormatSheet(
         state = state,
-        selected = selected,
-        target = formatTarget,
+        selected = state.partitions.firstOrNull { it.id == filesystemMenuTarget?.partitionId },
+        target = filesystemMenuTarget,
         latestState = latestState,
         onDismiss = { filesystemMenuTarget = null },
         onIntent = onIntent,
@@ -1302,10 +1498,12 @@ private fun PartitionFormatSheet(
     onDismiss: () -> Unit,
     onIntent: (UiIntent) -> Unit,
 ) {
-    if (target == null || selected == null) return
+    if (target == null) return
+    val stale = !target.matches(latestState)
+    val targetName = selected?.name?.ifBlank { selected.id } ?: target.partitionId
     var formatChoice by remember(target) {
         mutableStateOf(
-            selected.filesystemId
+            selected?.filesystemId
                 ?.takeIf { it in FormatCatalog.supportedFormatIds() }
                 ?: state.selectedFormatId,
         )
@@ -1326,17 +1524,29 @@ private fun PartitionFormatSheet(
             Text(
                 text = stringResource(
                     R.string.partitions_format_sheet_title_named,
-                    selected.name.ifBlank { selected.id },
+                    targetName,
                 ),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
+                    .semantics { heading() },
             )
+            if (stale) {
+                Text(
+                    text = stringResource(R.string.partitions_format_stale),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp, vertical = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             Column(modifier = Modifier.selectableGroup()) {
                 FormatCatalog.supportedFormatIds().forEach { formatId ->
                     val formatSelected = formatChoice == formatId
                     PopupChoiceBlock(
                         selected = formatSelected,
-                        enabled = state.actionsEnabled,
+                        enabled = state.actionsEnabled && !stale,
                         role = Role.RadioButton,
                         onClick = {
                             formatChoice = formatId
@@ -1365,13 +1575,17 @@ private fun PartitionFormatSheet(
             Button(
                 onClick = {
                     val chosen = formatChoice ?: return@Button
-                    if (target.matches(latestState)) {
+                    // Re-check at the tap: the binding may have gone stale while the
+                    // sheet stayed open, and a stale target must never submit.
+                    if (!stale && target.matches(latestState)) {
                         onDismiss()
                         onIntent(UiIntent.SelectFormatFilesystem(chosen))
                         onIntent(UiIntent.RequestDestructive(DestructiveAction.FORMAT_PARTITION))
+                    } else {
+                        onDismiss()
                     }
                 },
-                enabled = state.actionsEnabled && formatChoice != null,
+                enabled = state.actionsEnabled && formatChoice != null && !stale,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp, vertical = 8.dp)
@@ -1414,7 +1628,9 @@ private fun RawSourceSheet(
             Text(
                 text = stringResource(R.string.partitions_raw_pick_image),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
+                    .semantics { heading() },
             )
             PopupChoiceBlock(
                 onClick = {
@@ -1437,7 +1653,9 @@ private fun RawSourceSheet(
                             purpose = FilesPickPurpose.RawSource,
                             returnTab = ShellTab.Partitions,
                             target = FilesPickTarget.File,
-                            partitionId = state.selectedPartitionId,
+                            // A Files-tab whole-disk synthetic volume is not a table
+                            // partition; never pin its id into a pick binding.
+                            partitionId = state.selectedPartition()?.id,
                         ),
                     )
                 },
@@ -1581,7 +1799,9 @@ private fun SelectedPartitionActionsSheet(
             Text(
                 text = stringResource(R.string.partitions_actions_title),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
+                    .semantics { heading() },
             )
             Text(
                 text = selected.name.ifBlank { selected.id },
@@ -1589,24 +1809,75 @@ private fun SelectedPartitionActionsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
-            TextButton(
-                onClick = { onFilesystemMenu(binding) },
-                enabled = editable && binding != null,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.partitions_actions_format)) }
-            TextButton(
-                onClick = { onRename(selected) },
-                enabled = editable && geometryKnown && !selected.readOnly && namesSupported,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.partitions_actions_rename)) }
+            // Reasons are computed once: disabled rows explain the block inline instead
+            // of leaving greyed-out labels with no cause. `blockedHint` is the reducer's
+            // own write-block message (read-only partition, ambiguous layout, ...).
+            val commonReason = when {
+                !state.actionsEnabled -> when {
+                    state.deviceBusy ->
+                        stringResource(R.string.partitions_actions_reason_busy)
+                    state.presence != DevicePresence.Ready ->
+                        UiReducer.presenceMessage(state.presence).localized()
+                    else -> stringResource(R.string.partitions_create_reason_disabled)
+                }
+                !state.tableValid -> stringResource(R.string.partitions_actions_reason_table)
+                state.partitionTableDamaged ->
+                    stringResource(R.string.partitions_actions_reason_damaged)
+                state.partitionTableAmbiguous ->
+                    stringResource(R.string.partitions_actions_reason_ambiguous)
+                else -> null
+            }
+            val accessReason = commonReason ?: blockedHint
+            val geometryReason = commonReason ?: if (!geometryKnown) {
+                stringResource(R.string.partitions_actions_reason_geometry)
+            } else {
+                null
+            }
             val labelFs = selected.filesystemId
-            TextButton(
-                onClick = { onLabel(selected) },
+            PartitionActionRow(
+                label = stringResource(R.string.partitions_actions_format),
+                enabled = editable && binding != null,
+                reason = accessReason,
+                destructive = true,
+                onClick = { onFilesystemMenu(binding) },
+            )
+            PartitionActionRow(
+                label = stringResource(R.string.partitions_actions_rename),
+                enabled = editable && geometryKnown && !selected.readOnly && namesSupported,
+                reason = accessReason ?: when {
+                    !geometryKnown -> stringResource(R.string.partitions_actions_reason_geometry)
+                    selected.readOnly -> stringResource(R.string.partitions_actions_reason_read_only)
+                    !namesSupported -> stringResource(R.string.partitions_actions_reason_names)
+                    else -> null
+                },
+                onClick = { onRename(selected) },
+            )
+            PartitionActionRow(
+                label = stringResource(R.string.partitions_actions_label),
                 enabled = editable && labelFs != null &&
                     FormatCatalog.supportsVolumeLabelRename(labelFs),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.partitions_actions_label)) }
-            TextButton(
+                reason = accessReason ?: if (labelFs == null ||
+                    !FormatCatalog.supportsVolumeLabelRename(labelFs)
+                ) {
+                    stringResource(R.string.partitions_actions_reason_no_label)
+                } else {
+                    null
+                },
+                onClick = { onLabel(selected) },
+            )
+            PartitionActionRow(
+                label = stringResource(R.string.partitions_actions_role),
+                enabled = editable && geometryKnown && !selected.isVtoyEfiRole &&
+                    state.isEfiWriteAllowed(selected),
+                reason = accessReason ?: when {
+                    !geometryKnown ->
+                        stringResource(R.string.partitions_actions_reason_geometry)
+                    selected.isVtoyEfiRole ->
+                        stringResource(R.string.partitions_actions_reason_vtoyefi)
+                    !state.isEfiWriteAllowed(selected) ->
+                        stringResource(R.string.partitions_actions_reason_efi_write)
+                    else -> null
+                },
                 onClick = {
                     if (binding != null) {
                         onIntent(
@@ -1618,11 +1889,20 @@ private fun SelectedPartitionActionsSheet(
                     }
                     onDismiss()
                 },
-                enabled = editable && geometryKnown && !selected.isVtoyEfiRole &&
-                    state.isEfiWriteAllowed(selected),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.partitions_actions_role)) }
-            TextButton(
+            )
+            PartitionActionRow(
+                label = stringResource(R.string.partitions_actions_bootable) + ": " +
+                    stringResource(
+                        if (selected.displayBootable) R.string.answer_yes else R.string.answer_no,
+                    ),
+                enabled = editable && geometryKnown && !selected.isVtoyEfiRole,
+                reason = accessReason ?: when {
+                    !geometryKnown ->
+                        stringResource(R.string.partitions_actions_reason_geometry)
+                    selected.isVtoyEfiRole ->
+                        stringResource(R.string.partitions_actions_reason_vtoyefi)
+                    else -> null
+                },
                 onClick = {
                     if (binding != null) {
                         onIntent(
@@ -1634,18 +1914,25 @@ private fun SelectedPartitionActionsSheet(
                     }
                     onDismiss()
                 },
-                enabled = editable && geometryKnown && !selected.isVtoyEfiRole,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    stringResource(R.string.partitions_actions_bootable) + ": " +
-                        stringResource(
-                            if (selected.displayBootable) R.string.answer_yes else R.string.answer_no,
-                        ),
-                )
-            }
+            )
             if (selected.displayEfi && selected.readOnly) {
-                TextButton(
+                val switchEnabled = state.actionsEnabled && state.tableValid &&
+                    !state.partitionTableDamaged && !state.partitionTableAmbiguous &&
+                    geometryKnown && binding != null
+                // The ESP is read-only precisely because the switch is off; requiring
+                // `editable` here would make the switch unreachable forever, so the
+                // switch explains only table/geometry blocks, not the read-only state.
+                PartitionActionRow(
+                    label = stringResource(R.string.partitions_actions_efi_write) + ": " +
+                        stringResource(
+                            if (state.isEfiWriteAllowed(selected)) {
+                                R.string.answer_yes
+                            } else {
+                                R.string.answer_no
+                            },
+                        ),
+                    enabled = switchEnabled,
+                    reason = geometryReason,
                     onClick = {
                         val target = binding
                         if (target != null) {
@@ -1659,47 +1946,63 @@ private fun SelectedPartitionActionsSheet(
                         }
                         onDismiss()
                     },
-                    // The ESP is read-only precisely because the switch is off; requiring
-                    // `editable` here would make the switch unreachable forever.
-                    enabled = state.actionsEnabled && state.tableValid &&
-                        !state.partitionTableDamaged && !state.partitionTableAmbiguous &&
-                        geometryKnown && binding != null,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        stringResource(R.string.partitions_actions_efi_write) + ": " +
-                            stringResource(
-                                if (state.isEfiWriteAllowed(selected)) {
-                                    R.string.answer_yes
-                                } else {
-                                    R.string.answer_no
-                                },
-                            ),
-                    )
-                }
+                )
             }
             if (selected.filesystemId == FilesystemId.EXFAT) {
-                TextButton(
+                PartitionActionRow(
+                    label = stringResource(R.string.partitions_actions_exfat_check),
+                    enabled = state.actionsEnabled,
+                    reason = commonReason,
                     onClick = {
                         onIntent(UiIntent.RunExfatCheck(selected.id))
                         onDismiss()
                     },
-                    enabled = state.actionsEnabled,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.partitions_actions_exfat_check)) }
+                )
             }
-            TextButton(
+            PartitionActionRow(
+                label = stringResource(R.string.partitions_actions_delete),
+                enabled = editable,
+                reason = accessReason,
+                destructive = true,
                 onClick = {
                     onIntent(UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION))
                     onDismiss()
                 },
-                enabled = editable,
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.partitions_actions_delete)) }
+            )
         }
+    }
+}
+
+/**
+ * One sheet row plus its inline block reason. Keeping the reason text in the same
+ * column as the button makes a disabled action explain itself instead of relying on
+ * the single top-level hint.
+ */
+@Composable
+private fun PartitionActionRow(
+    label: String,
+    enabled: Boolean,
+    reason: String?,
+    onClick: () -> Unit,
+    destructive: Boolean = false,
+) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        colors = if (destructive) {
+            ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+        } else {
+            ButtonDefaults.textButtonColors()
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(label) }
+    if (!enabled && reason != null) {
+        Text(
+            text = reason,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        )
     }
 }
 
@@ -2042,6 +2345,24 @@ private fun RawWriteSection(
                         } else {
                             mibError
                         },
+                        supportingText = {
+                            val message = when {
+                                rawUnit == RawStartUnit.Lba &&
+                                    customStart.isNotBlank() &&
+                                    customStart.toULongOrNull() == null ->
+                                    stringResource(R.string.partitions_raw_field_lba_invalid)
+                                rawUnit == RawStartUnit.Mib && mibError ->
+                                    stringResource(R.string.partitions_raw_field_mib_invalid)
+                                alignedCustomStart != null &&
+                                    alignedCustomStart != typedCustomStart ->
+                                    stringResource(
+                                        R.string.raw_write_start_aligned,
+                                        alignedCustomStart.toLong(),
+                                    )
+                                else -> null
+                            }
+                            if (message != null) Text(message)
+                        },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = if (rawUnit == RawStartUnit.Lba) {
                                 KeyboardType.Number
@@ -2080,18 +2401,6 @@ private fun RawWriteSection(
                         label = { Text(stringResource(R.string.partitions_raw_unit_mib)) },
                     )
                 }
-                alignedCustomStart
-                    ?.takeIf { it != typedCustomStart }
-                    ?.let { aligned ->
-                        Text(
-                            text = stringResource(
-                                R.string.raw_write_start_aligned,
-                                aligned.toLong(),
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                 geometry?.let { liveGeometry ->
                     RawPlanMap(
                         geometry = liveGeometry,
@@ -2292,7 +2601,12 @@ private fun RawWriteSection(
 
                 }
                 if (geometry == null) {
-                    EmptyHint(stringResource(R.string.raw_write_geometry_unavailable))
+                    EmptyHint(
+                        stringResource(R.string.raw_write_geometry_unavailable),
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    )
                 } else {
 
                     val rangeAssessment = planRange?.let { range ->
@@ -2332,6 +2646,36 @@ private fun RawWriteSection(
                             style = monoFacts,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // The destructive dialog repeats this, but the decision starts
+                        // here: name the drive and the exact byte count up front.
+                        state.device?.let { device -> device.displayName(state.numberLocale) }?.let { name ->
+                            Text(
+                                text = stringResource(
+                                    R.string.partitions_raw_confirm_target,
+                                    name,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        val sectorBytes = sectorSize.coerceAtLeast(1).toULong()
+                        if (range.sectorCount <= ULong.MAX_VALUE / sectorBytes) {
+                            val writeBytes = range.sectorCount * sectorBytes
+                            Text(
+                                text = stringResource(
+                                    R.string.partitions_raw_confirm_bytes,
+                                    formatBinarySize(
+                                        writeBytes.coerceAtMost(Long.MAX_VALUE.toULong()).toLong(),
+                                        state.numberLocale,
+                                    ),
+                                    formatGroupedULong(writeBytes),
+                                ),
+                                style = monoFacts,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         rangeAssessment?.message?.let { warning ->
                             Text(
                                 text = warning,
@@ -2340,6 +2684,13 @@ private fun RawWriteSection(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 } else {
                                     MaterialTheme.colorScheme.error
+                                },
+                                modifier = if (rangeAssessment.ok) {
+                                    Modifier
+                                } else {
+                                    Modifier.semantics {
+                                        liveRegion = LiveRegionMode.Polite
+                                    }
                                 },
                             )
                         }
@@ -2364,6 +2715,9 @@ private fun RawWriteSection(
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
                         )
                     }
                     if (plan is RawWritePlan.Ready) {
@@ -2395,14 +2749,77 @@ private fun RawWriteSection(
                         }
                     }
 
+                    // The draft start is aligned before planning, so this is a guard for
+                    // any future plan source; an unaligned ready range must not reach the
+                    // confirmation merely because the map warned about it.
+                    val unalignedPlan = (plan as? RawWritePlan.Ready)?.warnings
+                        ?.any { it is RawRangeWarning.UnalignedStart } == true
+                    val writeEnabled = state.actionsEnabled && planRange != null &&
+                        planProblems.isEmpty() &&
+                        rangeAssessment?.ok == true && !unalignedPlan
+                    val unalignedReason = if (unalignedPlan) {
+                        stringResource(R.string.partitions_raw_write_reason_unaligned)
+                    } else {
+                        null
+                    }
+                    val busyReason = if (!state.actionsEnabled) {
+                        when {
+                            state.deviceBusy -> stringResource(
+                                R.string.partitions_raw_write_reason_busy,
+                            )
+                            state.presence != DevicePresence.Ready ->
+                                UiReducer.presenceMessage(state.presence).localized()
+                            else -> stringResource(R.string.partitions_raw_write_reason_busy)
+                        }
+                    } else {
+                        null
+                    }
+                    val rangeReason = if (draftStart == null) {
+                        stringResource(R.string.partitions_raw_write_reason_start)
+                    } else {
+                        // A rejected plan already lists its own problem (empty range,
+                        // too large, ...) in the error block above.
+                        null
+                    }
+                    val sourceReason = if (sourceBytes == null &&
+                        !state.rawSizeMeasuring &&
+                        !state.rawMeasurementPending &&
+                        !state.rawMeasurementWaitingForPrevious
+                    ) {
+                        stringResource(R.string.partitions_raw_write_reason_source)
+                    } else {
+                        null
+                    }
+                    val blockedReasons = listOfNotNull(
+                        unalignedReason,
+                        busyReason,
+                        rangeReason,
+                        sourceReason,
+                    )
+                    if (!writeEnabled && blockedReasons.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.partitions_raw_write_blocked_heading),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        )
+                        blockedReasons.forEach { reason ->
+                            Text(
+                                text = reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+
                     OperationAction(
                         state = state,
                         onIntent = onIntent,
                                                 applyButton = OperationApply(
                             label = stringResource(R.string.partitions_raw_write_sectors),
-                            enabled = state.actionsEnabled && planRange != null &&
-                                planProblems.isEmpty() &&
-                                rangeAssessment?.ok == true,
+                            enabled = writeEnabled,
                             onClick = {
                                 draftStart?.let { start ->
                                     onIntent(UiIntent.RequestRawWrite(start))
@@ -2507,10 +2924,10 @@ private fun assessRawRange(
 
     val message = when {
         wholeDisk -> stringResource(R.string.partitions_raw_range_whole_disk)
-        // RawPlanMap already lists every covered object once, so a second generic
-        // "touches protected" line would repeat the same facts.
-        !refinedOk -> null
         roEfiBlocked -> stringResource(R.string.partitions_raw_range_ro_efi)
+        // The map lists the covered objects; this line still names the reason the
+        // Write button is unavailable instead of leaving it silently disabled.
+        !refinedOk -> stringResource(R.string.partitions_raw_range_touches_protected)
         else -> stringResource(R.string.partitions_raw_range_ok)
     }
     return RawRangeAssessment(
@@ -2643,6 +3060,7 @@ private fun PartitionSelectStrip(
             text = stringResource(R.string.partitions_strip_geometry_unavailable),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
         return
     }

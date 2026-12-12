@@ -80,12 +80,22 @@ internal object RescueBackupTransitions {
         } else {
             val clearConfirm =
                 state.pendingDestructive?.confirmation?.action == DestructiveAction.RESCUE_RESTORE
+            // A different image makes the old map a different backup set, so a half-pick
+            // never silently keeps a mismatched pair. Picking a map after an image (the
+            // normal order) leaves that image alone.
+            val replacedPair =
+                intent.uri != null &&
+                    state.rescueImageUri != null &&
+                    intent.uri != state.rescueImageUri &&
+                    state.rescueMapUri != null
             ReduceResult(
                 state.copy(
                     rescueImageUri = intent.uri,
                     rescueImageInspection =
                         intent.inspection?.takeIf { it.uri == intent.uri },
                     rescueImageSelectionGeneration = intent.requestId,
+                    rescueMapUri = if (replacedPair) null else state.rescueMapUri,
+                    rescueMapInspection = if (replacedPair) null else state.rescueMapInspection,
                 ).let { if (clearConfirm) it.withoutDecision() else it }
                     .withStatus(if (intent.uri == null) {
                             UiMessage.Key(UiMessageKey.RescueImageCleared)
@@ -106,11 +116,24 @@ internal object RescueBackupTransitions {
             val clearConfirm =
                 state.pendingDestructive?.confirmation?.action == DestructiveAction.RESCUE_RESTORE
             val inspection = intent.inspection?.takeIf { it.uri == intent.uri }
+            // Replacing one half of a complete pair drops the other half for the same
+            // reason as [setRescueImage]: the pair must come from one backup set.
+            val replacedPair =
+                intent.uri != null &&
+                    state.rescueMapUri != null &&
+                    intent.uri != state.rescueMapUri &&
+                    state.rescueImageUri != null &&
+                    // Both halves delivered by one folder pick share its requestId;
+                    // they must not invalidate each other.
+                    state.rescueImageSelectionGeneration != intent.requestId
             ReduceResult(
                 state.copy(
                     rescueMapUri = intent.uri,
                     rescueMapInspection = inspection,
                     rescueMapSelectionGeneration = intent.requestId,
+                    rescueImageUri = if (replacedPair) null else state.rescueImageUri,
+                    rescueImageInspection =
+                        if (replacedPair) null else state.rescueImageInspection,
                 ).let { if (clearConfirm) it.withoutDecision() else it }
                     .withStatus(when {
                             intent.uri == null -> UiMessage.Key(UiMessageKey.RescueMapCleared)

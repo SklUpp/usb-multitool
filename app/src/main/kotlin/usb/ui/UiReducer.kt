@@ -2892,8 +2892,18 @@ object UiReducer {
             }
         }
     } else {
+        val submitted =
+            state.withoutDecision().let {
+                // A repair invalidates the check that enabled it: drop the outcome as the
+                // write starts so a stale "Repair" state can never survive the attempt.
+                if (action == DestructiveAction.EXFAT_REPAIR) {
+                    it.copy(exfatCheckOutcome = null)
+                } else {
+                    it
+                }
+            }
         ReduceResult(
-            state.withoutDecision(),
+            submitted,
             effects = listOf(
                 UiEffect.SubmitDestructive(
                     action = action,

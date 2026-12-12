@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Выбор источника восстановления и причины недоступности действий. -->
+    <string name="diagnostics_restore_source_selector">Источник</string>
+    <string name="diagnostics_restore_choose_files_reason">Сначала выберите образ и карту секторов.</string>
+    <string name="diagnostics_restore_validation_pending">Восстановление недоступно, пока не проверены оба файла.</string>
+
+    <!-- Причины недоступности создания копии. -->
+    <string name="diagnostics_create_gpt_requires_gpt">Для копии GPT нужна читаемая таблица GPT.</string>
+
+    <!-- Причины доступности исправления exFAT и уведомление о смене раздела. -->
+    <string name="msg_exfat_check_required">Сначала запустите проверку exFAT: исправление доступно только после найденных ошибок.</string>
+    <string name="diagnostics_exfat_clean_hint">Исправлять нечего: проверка не нашла ошибок.</string>
+    <string name="diagnostics_exfat_repaired_hint">Исправление завершено. Перед повторным исправлением запустите проверку.</string>
+    <string name="diagnostics_exfat_selection_reset">Выбранный раздел exFAT больше не существует; показан текущий.</string>
+
+    <!-- Экспорт отчёта диагностики без накопителя. -->
+    <string name="diagnostics_report_title">Отчёт диагностики</string>
+    <string name="diagnostics_report_subtitle">Работает без накопителя; данные диска добавляются при подключении.</string>
+    <string name="diagnostics_restore_gpt_validation_pending">Восстановление заблокировано, пока дамп GPT не проверен.</string>
+</resources>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Create partition: visible free space, field basis and presets. -->
+    <string name="partitions_create_free_line">Free: %1$s (%2$s MiB) · LBA %3$s–%4$s</string>
+    <string name="partitions_create_basis_hint">Start/End values count from LBA %1$s (the region base).</string>
+    <string name="partitions_create_start_basis">Start, MiB from region base</string>
+    <string name="partitions_create_end_basis">End, MiB from region base</string>
+    <string name="partitions_create_size_basis">Size, MiB from partition start</string>
+    <string name="partitions_create_abs_start">Absolute LBA %1$s.</string>
+    <string name="partitions_create_abs_end">Absolute LBA %1$s (inclusive).</string>
+    <string name="partitions_create_abs_range">Absolute LBA %1$s–%2$s.</string>
+    <string name="partitions_create_preset_size">%1$s · %2$s</string>
+    <string name="partitions_create_preset_gib">%1$d GiB</string>
+    <string name="partitions_create_reason_no_space">No free space with at least 1 MiB. Shrink or delete a partition first.</string>
+    <string name="partitions_create_reason_table">The partition table cannot be read; creating a partition is locked.</string>
+    <string name="partitions_create_reason_damaged">Repair the damaged partition table before creating a partition.</string>
+    <string name="partitions_create_capsule_erases">Changing the scheme erases the partition table and every partition on the disk.</string>
+
+    <!-- Raw write: disabled reasons, field errors and pre-confirm summary. -->
+    <string name="partitions_raw_write_blocked_heading">Write is unavailable:</string>
+    <string name="partitions_raw_write_reason_busy">Wait for the current operation to finish.</string>
+    <string name="partitions_raw_write_reason_start">Enter a valid start LBA.</string>
+    <string name="partitions_raw_write_reason_source">The image size is not known yet; retry the measurement.</string>
+    <string name="partitions_raw_write_reason_unaligned">The range does not start on an aligned LBA.</string>
+    <string name="partitions_raw_field_lba_invalid">Enter a whole number of logical blocks.</string>
+    <string name="partitions_raw_field_mib_invalid">Enter a MiB value, for example 512 or 512.5.</string>
+    <string name="partitions_raw_confirm_target">Target: %1$s</string>
+    <string name="partitions_raw_confirm_bytes">%1$s (%2$s B)</string>
+    <string name="confirm_raw_bytes">Bytes to write: %1$s (%2$s B).</string>
+
+    <!-- Selected partition actions: per-row reasons and stale format target. -->
+    <string name="partitions_actions_reason_busy">Wait for the current operation to finish.</string>
+    <string name="partitions_actions_reason_table">The partition table cannot be read.</string>
+    <string name="partitions_actions_reason_damaged">Repair the damaged partition table first.</string>
+    <string name="partitions_actions_reason_ambiguous">The partition layout is ambiguous; resolve it in Diagnostics.</string>
+    <string name="partitions_actions_reason_read_only">This partition is read-only.</string>
+    <string name="partitions_actions_reason_geometry">Partition geometry is unknown.</string>
+    <string name="partitions_actions_reason_names">Partition names are available on GPT only.</string>
+    <string name="partitions_actions_reason_no_label">This partition has no editable filesystem label.</string>
+    <string name="partitions_actions_reason_vtoyefi">The VTOYEFI partition keeps its role and boot flag.</string>
+    <string name="partitions_actions_reason_efi_write">EFI write access is disabled for this layout.</string>
+    <string name="partitions_format_stale">The selected partition changed. Close this sheet and choose the partition again.</string>
+</resources>

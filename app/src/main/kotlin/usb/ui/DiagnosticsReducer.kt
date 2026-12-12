@@ -68,6 +68,14 @@ internal object DiagnosticsReducer {
                 ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
             } else if (problem != null) {
                 ReduceResult(state.withStatus(problem))
+            } else if (
+                state.exfatCheckOutcome
+                    ?.takeIf { it.partitionId == intent.partitionId }
+                    ?.let { it.clean || it.repaired } == true
+            ) {
+                // The visible outcome no longer justifies a repair; only a fresh dirty
+                // check may re-enable it.
+                ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.ExfatCheckRequired)))
             } else {
                 val target = state.partitions.first { it.id == intent.partitionId }
                 val protection = when {
@@ -80,10 +88,11 @@ internal object DiagnosticsReducer {
                 if (protection != null) {
                     ReduceResult(state.withStatus(protection))
                 } else {
+                    // Keep the check outcome while the confirmation is open: Cancel must
+                    // return to the same "Repair" decision instead of forcing a new fsck.
+                    // The outcome is dropped only when the repair actually starts.
                     ReduceResult(
-                        state.copy(
-                            exfatCheckOutcome = null,
-                        ).withDecision(PendingDecision.Destructive(DestructiveConfirmation.request(
+                        state.withDecision(PendingDecision.Destructive(DestructiveConfirmation.request(
                                 device = device,
                                 action = DestructiveAction.EXFAT_REPAIR,
                                 targetPartitionName = target.name,

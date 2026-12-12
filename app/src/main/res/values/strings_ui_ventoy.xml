@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ventoy/Autounattend UI audit (2026-12-12) additions. Keep values-ru in 1:1 parity. -->
+<resources>
+    <string name="ui_ventoy_phone_doc_copy_note">The phone document is read when chosen. Write copies its whole content to /ventoy/ventoy.json on the stick.</string>
+    <string name="ui_ventoy_import_copy_action">Copy selected file to the stick…</string>
+    <string name="ui_ventoy_import_copy_hint">Review the source and destination before /ventoy/ventoy.json is replaced.</string>
+    <string name="ui_ventoy_apply_review_title">Review the settings write</string>
+    <string name="ui_ventoy_apply_source">Source: %1$s</string>
+    <string name="ui_ventoy_apply_destination">Destination: %1$s</string>
+    <string name="ui_ventoy_apply_whole_file">The whole source file replaces %1$s. Staged rows, if any, are merged into it.</string>
+    <string name="ui_ventoy_apply_counts">Set: %1$d · removed: %2$d</string>
+    <string name="ui_ventoy_apply_no_rows">No staged edits; the source file is written as is.</string>
+    <string name="ui_ventoy_install_to">Install %1$s</string>
+    <string name="ui_ventoy_settings_review">Review</string>
+    <string name="ui_ventoy_settings_retry_install">Settings were not written. Run Install or Update again.</string>
+    <string name="ui_ventoy_staged_value">Staged: %1$s</string>
+    <string name="ui_ventoy_upstream_checking">Checking the server version…</string>
+    <string name="ui_ventoy_recovery_unpinned">The server release is not pinned, so the download opens the confirmation dialog.</string>
+    <string name="ui_ventoy_recovery_check_first">The server version is not checked yet; the button checks it first.</string>
+    <string name="ui_ventoy_persistence_preset">Preset: %1$s</string>
+    <string name="ui_ventoy_persistence_label_required">Enter a label.</string>
+    <string name="ui_ventoy_persistence_label_too_long">Label is longer than 16 bytes in UTF-8.</string>
+    <string name="ui_ventoy_persistence_dat_required">Enter a .dat path or choose an image.</string>
+    <string name="ui_ventoy_persistence_dat_absolute">The .dat path must start with /.</string>
+    <string name="ui_ventoy_persistence_size_invalid">Size must be from 1 to 4095 MiB.</string>
+    <string name="ui_ventoy_persistence_conf_required">Confirm that this preset may erase the filesystem.</string>
+    <string name="ui_ventoy_persistence_iso_required">Choose the source image.</string>
+    <string name="ui_ventoy_persistence_iso_folder">Folder: %1$s</string>
+    <string name="ui_ventoy_bind_pending">Bind %1$s to %2$s?</string>
+    <string name="ui_ventoy_bind_waiting">Reading %1$s before binding…</string>
+    <string name="ui_ventoy_bind_ack_hint">Tick the destructive acknowledgement below to bind.</string>
+    <string name="ui_ventoy_bind_action">Bind</string>
+    <string name="ui_ventoy_bind_cancel">Cancel binding</string>
+    <string name="ui_ventoy_layout_xml">Unattend file: %1$s</string>
+    <string name="ui_ventoy_msg_image_missing">The selected image is no longer listed; reload the list.</string>
+    <string name="ui_ventoy_msg_image_list_changed">The image list changed; reload it before linking.</string>
+    <string name="ui_ventoy_msg_bindings_changed">These bindings changed; reload the list before removing them.</string>
+    <string name="ui_ventoy_msg_unlink_confirm">Remove %1$d binding(s)? Image and XML files are kept.</string>
+    <string name="ui_ventoy_msg_unlinking">Removing %1$d binding(s); files stay on the stick.</string>
+    <string name="ui_ventoy_msg_plan_changed">Generation plan changed; review and confirm it again.</string>
+    <string name="ui_ventoy_msg_xml_cannot_extend">The existing XML cannot be safely extended; choose another file.</string>
+    <string name="ui_ventoy_msg_attachment_changed">The USB attachment changed; reopen the unattend generator.</string>
+    <string name="ui_ventoy_msg_import_exists">%1$s already exists; confirm overwrite to replace it.</string>
+    <string name="ui_ventoy_msg_import_waiting">Import of %1$s waits for the stick to settle.</string>
+    <string name="ui_ventoy_msg_iso_not_on_data">%1$s is not on the Ventoy data partition; reload the list or import it.</string>
+    <string name="ui_ventoy_msg_recovery_unpinned">The server release is not pinned; review the download confirmation first.</string>
+    <string name="ui_ventoy_persistence_iso_not_image">Choose an ISO/IMG file for persistence</string>
+</resources>

@@ -10,6 +10,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import usb.formatBinaryBytesPerSecond
+import usb.formatBinarySize
 import usb.fs.FormatCatalog
 import usb.multitool.R
 import usb.ventoy.AutounattendProblem
@@ -305,6 +306,8 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.msg_settings_source_unavailable)
             UiMessageKey.ExfatPartitionRequired ->
                 stringResource(R.string.msg_exfat_partition_required)
+            UiMessageKey.ExfatCheckRequired ->
+                stringResource(R.string.msg_exfat_check_required)
             UiMessageKey.PersistenceInvalid ->
                 stringResource(R.string.msg_persistence_invalid)
             UiMessageKey.PersistenceNeedsConf ->
@@ -317,6 +320,53 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.msg_reconnect_usb_requested)
             UiMessageKey.UasDeviceUnsupported ->
                 stringResource(R.string.uas_device_unsupported)
+            UiMessageKey.VentoyImageMissing ->
+                stringResource(R.string.ui_ventoy_msg_image_missing)
+            UiMessageKey.VentoyImageListChanged ->
+                stringResource(R.string.ui_ventoy_msg_image_list_changed)
+            UiMessageKey.VentoyBindingsChanged ->
+                stringResource(R.string.ui_ventoy_msg_bindings_changed)
+            UiMessageKey.VentoyUnlinkConfirm ->
+                stringResource(
+                    R.string.ui_ventoy_msg_unlink_confirm,
+                    *safeArgs.toTypedArray(),
+                )
+            UiMessageKey.VentoyUnlinking ->
+                stringResource(R.string.ui_ventoy_msg_unlinking, *safeArgs.toTypedArray())
+            UiMessageKey.VentoyGenerationPlanChanged ->
+                stringResource(R.string.ui_ventoy_msg_plan_changed)
+            UiMessageKey.VentoyXmlCannotExtend ->
+                stringResource(R.string.ui_ventoy_msg_xml_cannot_extend)
+            UiMessageKey.VentoyAttachmentChanged ->
+                stringResource(R.string.ui_ventoy_msg_attachment_changed)
+            UiMessageKey.VentoyImportExists ->
+                stringResource(R.string.ui_ventoy_msg_import_exists, *safeArgs.toTypedArray())
+            UiMessageKey.VentoyIsoNotOnDataPartition ->
+                stringResource(
+                    R.string.ui_ventoy_msg_iso_not_on_data,
+                    *safeArgs.toTypedArray(),
+                )
+            UiMessageKey.VentoyImportWaiting ->
+                stringResource(R.string.ui_ventoy_msg_import_waiting, *safeArgs.toTypedArray())
+            UiMessageKey.VentoyRecoveryNeedsPinnedRelease ->
+                stringResource(R.string.ui_ventoy_msg_recovery_unpinned)
+            UiMessageKey.VentoyControlKeyEmpty ->
+                stringResource(R.string.settings_problem_key_empty)
+            UiMessageKey.VentoyControlKeyTooLong ->
+                stringResource(R.string.settings_problem_key_too_long, *safeArgs.toTypedArray())
+            UiMessageKey.VentoyControlKeyCharset ->
+                stringResource(R.string.settings_problem_key_charset)
+            UiMessageKey.VentoyControlValueTooLong ->
+                stringResource(R.string.settings_problem_value_too_long, *safeArgs.toTypedArray())
+            UiMessageKey.VentoyControlValueControlChars ->
+                stringResource(R.string.settings_problem_value_control_chars)
+            UiMessageKey.VentoyControlValueNotAllowed ->
+                stringResource(
+                    R.string.settings_problem_value_not_allowed,
+                    *safeArgs.toTypedArray(),
+                )
+            UiMessageKey.VentoyControlDuplicateKey ->
+                stringResource(R.string.settings_problem_duplicate_key, *safeArgs.toTypedArray())
             }
         }
     }
@@ -752,6 +802,26 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
                 (start + count - 1UL).toLong(),
                 count.toLong(),
             )
+            // The sector range alone does not tell most people how much data is about
+            // to be replaced; name the exact byte span too.
+            val sectorBytes = confirmation.diskSectorSize?.takeIf { it > 0 }?.toULong()
+            val writeBytes = if (sectorBytes != null &&
+                sectorBytes > 0UL && count <= ULong.MAX_VALUE / sectorBytes
+            ) {
+                count * sectorBytes
+            } else {
+                confirmation.rawDecodedBytes?.takeIf { it >= 0L }?.toULong()
+            }
+            writeBytes?.let { bytes ->
+                val locale = LocalAppNumberLocale.current
+                val human = formatBinarySize(
+                    bytes.coerceAtMost(Long.MAX_VALUE.toULong()).toLong(),
+                    locale,
+                )
+                val exact = java.text.NumberFormat.getIntegerInstance(locale)
+                    .format(java.math.BigInteger(bytes.toString()))
+                lines += ConfirmationLine(stringResource(R.string.confirm_raw_bytes, human, exact))
+            }
             if (start == 0UL) {
                 lines += stringResource(R.string.raw_write_whole_disk_warning)
             }

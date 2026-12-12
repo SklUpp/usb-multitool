@@ -47,6 +47,7 @@ for suite in \
   VentoySettingsUiTest \
   FilePreviewTest \
   PartitionStripLayoutTest \
+  PartitionCreatePresetsTest \
   VentoyPluginSectionsUiTest \
   PhoneImportUiTest \
   FilesPickUiTest \
@@ -190,6 +191,8 @@ set -- \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoyUiStateTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/FilePreviewTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/PartitionStripLayoutTest.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ui/PartitionCreatePresets.kt" \
+  "$ROOT/app/src/test/kotlin/usb/ui/PartitionCreatePresetsTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoyPluginSectionsUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoySettingsUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoyReleaseUiTest.kt" \
@@ -404,6 +407,7 @@ java -cp "$OUT:$CP" org.junit.runner.JUnitCore \
   usb.ui.VentoySettingsUiTest \
   usb.ui.FilePreviewTest \
   usb.ui.PartitionStripLayoutTest \
+  usb.ui.PartitionCreatePresetsTest \
   usb.ui.VentoyPluginSectionsUiTest \
   usb.ui.VentoyReleaseUiTest \
   usb.ui.PhoneImportUiTest \

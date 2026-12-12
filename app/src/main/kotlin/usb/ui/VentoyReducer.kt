@@ -195,9 +195,10 @@ internal object VentoyReducer {
                     ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.NoDeviceForLink)))
                 selected == null ->
                     ReduceResult(
-                        state.withStatus(UiMessage.Raw(
-                                "\"${intent.isoName}\" is not on the Ventoy data partition; reload the list or import it",
-                            )),
+                        state.withStatus(UiMessage.Key(
+                            UiMessageKey.VentoyIsoNotOnDataPartition,
+                            listOf(intent.isoName),
+                        )),
                     )
                 else -> {
                     ReduceResult(
@@ -432,8 +433,9 @@ internal object VentoyReducer {
                             deferredIsoImport = null,
                             isoImportError = null,
                         ).withDecision(PendingDecision.IsoOverwrite(proposal))
-                            .withStatus(UiMessage.Raw(
-                                "${importTarget(proposal.directory, intent.targetName)} already exists; confirm overwrite to replace it",
+                            .withStatus(UiMessage.Key(
+                                UiMessageKey.VentoyImportExists,
+                                listOf(importTarget(proposal.directory, intent.targetName)),
                             )),
                     )
                 } else if (!state.actionsEnabled) {
@@ -445,8 +447,9 @@ internal object VentoyReducer {
                             deferredIsoImport = proposal,
                             isoImportError = null,
                         ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }
-                            .withStatus(UiMessage.Raw(
-                                "Import of ${intent.targetName} waits for the stick to settle",
+                            .withStatus(UiMessage.Key(
+                                UiMessageKey.VentoyImportWaiting,
+                                listOf(intent.targetName),
                             )),
                     )
                 } else {
@@ -454,8 +457,9 @@ internal object VentoyReducer {
                         state.copy(
                             deferredIsoImport = null,
                         ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }
-                            .withStatus(UiMessage.Raw(
-                                "Importing ${intent.targetName} into ${proposal.directory}",
+                            .withStatus(UiMessage.Key(
+                                UiMessageKey.ImportingInto,
+                                listOf(intent.targetName, proposal.directory),
                             )),
                         effects = listOf(
                             UiEffect.ImportIso(
@@ -587,9 +591,7 @@ internal object VentoyReducer {
                 when {
                     image == null ->
                         ReduceResult(
-                            state.withStatus(UiMessage.Raw(
-                                    "Selected image is no longer listed; reload the list",
-                                )),
+                            state.withStatus(UiMessage.Key(UiMessageKey.VentoyImageMissing)),
                         )
                     // Bound rows use Unbind; problem rows stay untoggleable.
                     image.bound || image.problem != null ->
@@ -791,9 +793,7 @@ internal object VentoyReducer {
                     )
                 !known ->
                     ReduceResult(
-                        state.withStatus(UiMessage.Raw(
-                                "The image list changed; reload it before linking",
-                            )),
+                        state.withStatus(UiMessage.Key(UiMessageKey.VentoyImageListChanged)),
                     )
                 else -> {
                     val paths = selected
@@ -906,16 +906,14 @@ internal object VentoyReducer {
                     ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.NoDeviceForLink)))
                 !known ->
                     ReduceResult(
-                        state.withStatus(UiMessage.Raw(
-                                "These bindings changed; reload the list before removing them",
-                            )),
+                        state.withStatus(UiMessage.Key(UiMessageKey.VentoyBindingsChanged)),
                     )
                 else ->
                     ReduceResult(
                         state.withDecision(PendingDecision.WindowsUnlink(intent.imagePaths))
-                            .withStatus(UiMessage.Raw(
-                                "Remove ${intent.imagePaths.size} binding(s)? " +
-                                    "Image files and XML files are kept",
+                            .withStatus(UiMessage.Key(
+                                UiMessageKey.VentoyUnlinkConfirm,
+                                listOf(intent.imagePaths.size),
                             )),
                     )
             }
@@ -1023,9 +1021,7 @@ internal object VentoyReducer {
                     ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
                 !planMatches ->
                     ReduceResult(
-                        state.withStatus(UiMessage.Raw(
-                                "Generation plan changed; review and confirm it again",
-                            )),
+                        state.withStatus(UiMessage.Key(UiMessageKey.VentoyGenerationPlanChanged)),
                     )
                 layoutProblems.isNotEmpty() ->
                     ReduceResult(
@@ -1033,9 +1029,7 @@ internal object VentoyReducer {
                     )
                 state.autounattendState is AutounattendState.Unreadable && sameTarget ->
                     ReduceResult(
-                        state.withStatus(UiMessage.Raw(
-                                "Existing XML cannot be safely extended; choose another file",
-                            )),
+                        state.withStatus(UiMessage.Key(UiMessageKey.VentoyXmlCannotExtend)),
                     )
                 state.autounattendState is AutounattendState.Parsed &&
                     sameTarget && !intent.overwriteXml ->
@@ -1217,8 +1211,8 @@ internal object VentoyReducer {
                     intent.removedKeys,
                     intent.settings,
                     intent.discardedKeys,
-                )?.let { problem ->
-                    ReduceResult(state.withStatus(UiMessage.Raw(problem)))
+                )?.let { issue ->
+                    ReduceResult(state.withStatus(issue.toUiMessage()))
                 } ?: ReduceResult(
                     state.copy(
                         pendingVentoyControls = mergeVentoyControlPending(
@@ -1348,8 +1342,16 @@ internal object VentoyReducer {
             }
 
         UiIntent.RequestDownloadVentoyRelease ->
-            if (state.deviceBusy || state.upstreamVentoyPinned == false) {
+            if (state.deviceBusy) {
                 ReduceResult(state)
+            } else if (state.upstreamVentoyPinned == false) {
+                // Never download an unpinned archive from a bare recovery tap: the UI must
+                // route through the confirmation dialog, and a stale tap explains why not.
+                ReduceResult(
+                    state.withStatus(
+                        UiMessage.Key(UiMessageKey.VentoyRecoveryNeedsPinnedRelease),
+                    ),
+                )
             } else {
                 ReduceResult(
                     state,
@@ -1538,9 +1540,7 @@ internal object VentoyReducer {
             pending.identity != base.device?.identity ||
                 pending.attachGeneration != base.device?.attachGeneration ->
                 ReduceResult(
-                    base.withStatus(UiMessage.Raw(
-                            "USB attachment changed; re-open the unattend generator",
-                        )),
+                    base.withStatus(UiMessage.Key(UiMessageKey.VentoyAttachmentChanged)),
                 )
             !base.actionsEnabled ->
                 ReduceResult(base.withStatus(UiReducer.presenceMessage(base.presence)))
@@ -1567,9 +1567,11 @@ internal object VentoyReducer {
                     layoutProblems.isNotEmpty() ->
                         ReduceResult(base.withStatus(layoutProblemMessage(layoutProblems)))
                     !snapshotMatches ->
-                        ReduceResult(base.withStatus(UiMessage.Raw(
-                                "Generation plan changed; review and confirm it again",
-                            )))
+                        ReduceResult(
+                            base.withStatus(
+                                UiMessage.Key(UiMessageKey.VentoyGenerationPlanChanged),
+                            ),
+                        )
                     else -> ReduceResult(
                         base.withStatus(UiMessage.Key(UiMessageKey.GeneratingUnattendXmlLayout)),
                         effects = listOf(
@@ -1605,9 +1607,10 @@ internal object VentoyReducer {
             else -> ReduceResult(
                 base.copy(
                     windowsPendingRemoval = base.windowsPendingRemoval + paths.toSet(),
-                ).withStatus(UiMessage.Raw(
-                        "Removing ${paths.size} binding(s); files stay on the stick",
-                    )),
+                ).withStatus(UiMessage.Key(
+                    UiMessageKey.VentoyUnlinking,
+                    listOf(paths.size),
+                )),
                 effects = listOf(UiEffect.UnlinkXml(imagePaths = paths)),
             )
         }
@@ -1652,9 +1655,10 @@ internal object VentoyReducer {
                     base.withStatus(UiMessage.Key(UiMessageKey.AttachmentChangedReselectIso)),
                 )
             else -> ReduceResult(
-                base.withStatus(UiMessage.Raw(
-                        "Importing ${proposal.targetName} into ${proposal.directory}",
-                    )),
+                base.withStatus(UiMessage.Key(
+                    UiMessageKey.ImportingInto,
+                    listOf(proposal.targetName, proposal.directory),
+                )),
                 effects = listOf(
                     UiEffect.ImportIso(
                         isoImport = proposal,
@@ -1705,21 +1709,21 @@ internal object VentoyReducer {
 
     /**
      * Validate editor-committed rows before they merge into [AppUiState.pendingVentoyControls].
-     * Returns a problem string, or null when the merge is safe.
+     * Returns the first typed issue, or null when the merge is safe; callers localize it.
      */
     internal fun mergeCommittedVentoyControls(
         state: AppUiState,
         removedKeys: Set<String>,
         settings: List<VentoyControlSetting>,
         discardedKeys: Set<String> = emptySet(),
-    ): String? {
+    ): VentoyControlCatalog.Issue? {
         val merged = mergeVentoyControlPending(
             state.pendingVentoyControls,
             removedKeys,
             settings,
             discardedKeys,
         )
-        return VentoyControlCatalog.problem(merged)
+        return VentoyControlCatalog.issue(merged)
     }
 
     /**
@@ -1753,3 +1757,25 @@ internal fun AppUiState.ventoyDownloadActive(): Boolean =
         it.title is OperationTitle.DownloadVentoyRelease &&
             (it.state == OperationState.Running || it.state == OperationState.Queued)
     } == true
+
+/** Localized status for a typed control-validation issue; never leaks an English reducer string. */
+internal fun VentoyControlCatalog.Issue.toUiMessage(): UiMessage =
+    when (this) {
+        VentoyControlCatalog.Issue.EmptyKey ->
+            UiMessage.Key(UiMessageKey.VentoyControlKeyEmpty)
+        is VentoyControlCatalog.Issue.KeyTooLong ->
+            UiMessage.Key(UiMessageKey.VentoyControlKeyTooLong, listOf(max))
+        VentoyControlCatalog.Issue.KeyCharset ->
+            UiMessage.Key(UiMessageKey.VentoyControlKeyCharset)
+        is VentoyControlCatalog.Issue.ValueTooLong ->
+            UiMessage.Key(UiMessageKey.VentoyControlValueTooLong, listOf(max))
+        VentoyControlCatalog.Issue.ValueControlChars ->
+            UiMessage.Key(UiMessageKey.VentoyControlValueControlChars)
+        is VentoyControlCatalog.Issue.ValueNotAllowed ->
+            UiMessage.Key(
+                UiMessageKey.VentoyControlValueNotAllowed,
+                listOf(key, expected, actual),
+            )
+        is VentoyControlCatalog.Issue.DuplicateKey ->
+            UiMessage.Key(UiMessageKey.VentoyControlDuplicateKey, listOf(key))
+    }

@@ -154,6 +154,35 @@ object UiStateHostCheck {
             ) == null,
         )
 
+        val presets = createSizePresets(availableMib = 10_000UL, maxSizeMib = 10_000UL)
+        require(presets.first().kind == CreateSizePresetKind.Max) { "Max must lead the presets" }
+        require(presets.map { it.sizeMib } == listOf(10_000UL, 5_000UL, 2_500UL, 1_024UL, 4_096UL)) {
+            "unexpected preset sizes: ${presets.map { it.sizeMib }}"
+        }
+        require(
+            createSizePresets(availableMib = 10_000UL, maxSizeMib = 4_000UL)
+                .map { it.sizeMib } == listOf(4_000UL, 2_000UL, 1_000UL, 1_024UL),
+        ) { "presets must respect the room left after the start" }
+        require(createSizePresets(availableMib = 0UL, maxSizeMib = 0UL).isEmpty()) {
+            "a sub-MiB region must not offer presets"
+        }
+        require(createSizePresets(availableMib = 1UL, maxSizeMib = 1UL).single().sizeMib == 1UL) {
+            "the 1 MiB minimum must still be offered"
+        }
+        require(
+            applyCreateSizePreset(10_000UL, currentStartMib = 9_000UL, requestedSizeMib = 10_000UL) ==
+                CreateRangeMib(9_000UL, 10_000UL),
+        ) { "an oversized preset must clamp to the remaining room" }
+        require(
+            applyCreateSizePreset(10_000UL, currentStartMib = 20_000UL, requestedSizeMib = 512UL) ==
+                CreateRangeMib(0UL, 512UL),
+        ) { "a stale start must fall back to the region base" }
+        require(
+            applyCreateSizePreset(10_000UL, currentStartMib = 0UL, requestedSizeMib = 0UL) ==
+                CreateRangeMib(0UL, 1UL),
+        ) { "a preset must never fall below one MiB" }
+        require(applyCreateSizePreset(0UL, currentStartMib = 0UL, requestedSizeMib = 1UL) == null)
+
         val withFree = ready.copy(freeRegions = listOf(FreeRegionUi(2048UL, 4096UL), FreeRegionUi(16384UL, 4096UL)))
         val create = UiReducer.reduce(withFree, UiIntent.RequestCreatePartition(16384UL, 1024UL)).state.confirmation()
         require(create?.createStartLba == 16384UL && create.createSectorCount == 1024UL)
@@ -350,6 +379,80 @@ object UiStateHostCheck {
             UiReducer.reduce(readyWithFolder, UiIntent.CaptureGptBackup).effects.single()
                 is UiEffect.CaptureGptBackup,
         ) { "GPT capture must submit real disk work" }
+
+        // exFAT repair keeps its enabling check while the confirmation is open; Cancel
+        // therefore returns to the same Repair decision, while confirming drops it.
+        val exfatPartition = PartitionTab(
+            id = "1",
+            name = "DATA",
+            readOnly = false,
+            filesystemId = FilesystemId.EXFAT,
+            startLba = 0uL,
+            sectorCount = 2048uL,
+        )
+        val dirtyCheck = ExfatCheckOutcome(
+            partitionId = "1",
+            clean = false,
+            repaired = false,
+            summary = "Errors remain",
+        )
+        val exfatReady = ready.copy(
+            partitions = listOf(exfatPartition),
+            selectedPartitionId = "1",
+            partitionScheme = TableScheme.GPT,
+            exfatCheckOutcome = dirtyCheck,
+        )
+        val repairAsk = UiReducer.reduce(exfatReady, UiIntent.RequestExfatRepair("1"))
+        require(repairAsk.state.confirmation() != null) { "repair must ask for confirmation" }
+        require(repairAsk.state.exfatCheckOutcome == dirtyCheck) {
+            "opening repair must keep the check outcome"
+        }
+        val repairCancelled = UiReducer.reduce(repairAsk.state, UiIntent.DismissDecision)
+        require(repairCancelled.state.exfatCheckOutcome == dirtyCheck) {
+            "cancelling repair must restore the previous check outcome"
+        }
+        val repairGo =
+            UiReducer.reduce(repairAsk.state, UiIntent.ConfirmDecision(repairAsk.state.decisionGeneration))
+        require(
+            (repairGo.effects.single() as UiEffect.SubmitDestructive).action ==
+                DestructiveAction.EXFAT_REPAIR,
+        )
+        require(repairGo.state.exfatCheckOutcome == null) {
+            "starting repair must drop the stale check outcome"
+        }
+        val cleanCheck = UiReducer.reduce(
+            exfatReady.copy(exfatCheckOutcome = dirtyCheck.copy(clean = true)),
+            UiIntent.RequestExfatRepair("1"),
+        )
+        require(cleanCheck.state.confirmation() == null)
+        require(cleanCheck.state.statusMessage == UiMessage.Key(UiMessageKey.ExfatCheckRequired))
+        val repairedCheck = UiReducer.reduce(
+            exfatReady.copy(exfatCheckOutcome = dirtyCheck.copy(repaired = true)),
+            UiIntent.RequestExfatRepair("1"),
+        )
+        require(repairedCheck.state.confirmation() == null) {
+            "a completed repair must not enable another repair"
+        }
+
+        // Replacing one half of a rescue pair drops the other half; picking the missing
+        // map after an image keeps that image.
+        val rescuePair = ready.copy(
+            rescueImageUri = "content://docs/a.img",
+            rescueMapUri = "content://docs/a.map",
+        )
+        val newImage = UiReducer.reduce(
+            rescuePair,
+            UiIntent.SetRescueImage("content://docs/b.img"),
+        ).state
+        require(newImage.rescueImageUri == "content://docs/b.img")
+        require(newImage.rescueMapUri == null) { "a new image must drop the old map" }
+        val mapAfterImage = UiReducer.reduce(
+            ready.copy(rescueImageUri = "content://docs/a.img"),
+            UiIntent.SetRescueMap("content://docs/a.map"),
+        ).state
+        require(mapAfterImage.rescueImageUri == "content://docs/a.img") {
+            "picking the missing map must keep the image"
+        }
 
         val noBackup =
             UiReducer.reduce(ready, UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE))

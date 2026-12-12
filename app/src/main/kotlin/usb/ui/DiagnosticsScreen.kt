@@ -20,8 +20,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,8 +41,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -46,8 +50,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import usb.multitool.R
 
-/** LazyColumn index of the destructive-wipe block while a USB device is present. */
-private const val DANGER_ITEM_INDEX = 6
+/**
+ * LazyColumn index of the destructive-wipe block while a USB device is present:
+ * report, checks, exFAT, F3, backup, restore, GPT repair, danger.
+ */
+private const val DANGER_ITEM_INDEX = 7
 
 /**
  * SAF document/tree URIs become one canonical display path: percent-decoded document id,
@@ -119,6 +126,16 @@ private fun restorePathText(uri: String?, fallback: String?): String? {
     return if (path != null && path != "/") path else fallback?.takeIf { it.isNotBlank() }
 }
 
+/** Why actions are off right now; presence alone would say “Ready” after eject/busy. */
+@Composable
+private fun disabledActionReason(state: AppUiState): String = when {
+    state.ejectInFlight || state.deviceBusy ->
+        UiMessage.Key(UiMessageKey.WaitForOperation).localized()
+    state.ejected ->
+        UiMessage.Key(UiMessageKey.EjectRescanRequired).localized()
+    else -> UiReducer.presenceMessage(state.presence).localized()
+}
+
 @Composable
 fun DiagnosticsScreen(
     state: AppUiState,
@@ -164,6 +181,21 @@ fun DiagnosticsScreen(
         contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "export", contentType = "card") {
+            SectionCard(
+                title = stringResource(R.string.diagnostics_report_title),
+                subtitle = stringResource(R.string.diagnostics_report_subtitle),
+            ) {
+                FilledTonalButton(
+                    onClick = { exportConfirmOpen = true },
+                    enabled = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.vd_diag_export)) }
+            }
+        }
+
         if (usbPresent) {
             item(key = "checks", contentType = "card") {
             SectionCard(
@@ -240,12 +272,8 @@ fun DiagnosticsScreen(
                     }
                 }
                 // The report is useful without SMART too: it then carries F3/exFAT/
-                // Ventoy facts and states that SMART was not run.
-                FilledTonalButton(
-                    onClick = { exportConfirmOpen = true },
-                    enabled = state.actionsEnabled,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.vd_diag_export)) }
+                // Ventoy facts and states that SMART was not run. It lives in its own
+                // always-present card so export never needs an attached stick.
                 if (checkOp?.title == OperationTitle.SelfTest ||
                     checkOp?.title == OperationTitle.ReadScan ||
                     checkOp?.title == OperationTitle.SmartRead
@@ -261,8 +289,21 @@ fun DiagnosticsScreen(
             var exfatPartitionId by rememberSaveable(state.device?.attachGeneration) {
                 mutableStateOf<String?>(null)
             }
+            var selectionResetNotice by rememberSaveable(state.device?.attachGeneration) {
+                mutableStateOf(false)
+            }
             // Read-only checks do not need the global Files selection: default to the
             // globally selected exFAT volume, then let the card pick in place.
+            val rememberedSelectionValid =
+                exfatPartitionId == null || exfatPartitions.any { it.id == exfatPartitionId }
+            LaunchedEffect(exfatPartitions.map { it.id }, exfatPartitionId) {
+                if (!rememberedSelectionValid) {
+                    // A removed/recreated partition invalidates the remembered id; reset
+                    // to the live default and say so instead of silently switching.
+                    exfatPartitionId = null
+                    selectionResetNotice = true
+                }
+            }
             val exfatPartition = exfatPartitions.firstOrNull { it.id == exfatPartitionId }
                 ?: state.selectedPartition()
                     ?.takeIf { it.filesystemId == usb.fs.FilesystemId.EXFAT }
@@ -283,16 +324,31 @@ fun DiagnosticsScreen(
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else {
+                    if (selectionResetNotice) {
+                        Text(
+                            text = stringResource(R.string.diagnostics_exfat_selection_reset),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        )
+                    }
                     if (exfatPartitions.size > 1) {
                         PartitionDropdown(
-                            partitions = state.partitions,
+                            // Only exFAT volumes are selectable; a non-exFAT row could
+                            // never enable Check and was silently ignored before.
+                            partitions = exfatPartitions,
                             selectedId = exfatPartition.id,
                             writeAccessOf = state::partitionWriteAccess,
                             usageOf = state::partitionUsageSnapshot,
                             phaseOf = state::partitionUsagePhase,
                             sectorSize = state.diskSectorSize,
                             enabled = state.actionsEnabled,
-                            onSelect = { exfatPartitionId = it },
+                            onSelect = {
+                                exfatPartitionId = it
+                                selectionResetNotice = false
+                            },
                             showLba = true,
                         )
                     } else {
@@ -304,6 +360,23 @@ fun DiagnosticsScreen(
                     }
                     val checkForPartition = state.exfatCheckOutcome
                         ?.takeIf { it.partitionId == exfatPartition.id }
+                    val repairEnabled = state.actionsEnabled &&
+                        checkForPartition != null &&
+                        !checkForPartition.clean &&
+                        // A repaired outcome describes a completed repair; repeating it
+                        // would only rerun an unnecessary destructive write.
+                        !checkForPartition.repaired
+                    val repairReason = when {
+                        !state.actionsEnabled ->
+                            disabledActionReason(state)
+                        checkForPartition == null ->
+                            stringResource(R.string.diagnostics_exfat_repair_hint)
+                        checkForPartition.repaired ->
+                            stringResource(R.string.diagnostics_exfat_repaired_hint)
+                        checkForPartition.clean ->
+                            stringResource(R.string.diagnostics_exfat_clean_hint)
+                        else -> null
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -311,7 +384,7 @@ fun DiagnosticsScreen(
                         FilledTonalButton(
                             onClick = { onIntent(UiIntent.RunExfatCheck(exfatPartition.id)) },
                             enabled = state.actionsEnabled,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) {
                             Text(stringResource(R.string.diagnostics_exfat_check))
                         }
@@ -319,9 +392,8 @@ fun DiagnosticsScreen(
                             onClick = { onIntent(UiIntent.RequestExfatRepair(exfatPartition.id)) },
                             // Repair only after a check found something to fix on this
                             // exact partition; the confirmation itself says to run Check.
-                            enabled = state.actionsEnabled &&
-                                checkForPartition != null && !checkForPartition.clean,
-                            modifier = Modifier.weight(1f),
+                            enabled = repairEnabled,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.error,
                                 contentColor = MaterialTheme.colorScheme.onError,
@@ -330,9 +402,9 @@ fun DiagnosticsScreen(
                             Text(stringResource(R.string.diagnostics_exfat_repair))
                         }
                     }
-                    if (state.actionsEnabled && checkForPartition == null) {
+                    repairReason?.let { reason ->
                         Text(
-                            text = stringResource(R.string.diagnostics_exfat_repair_hint),
+                            text = reason,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -357,6 +429,9 @@ fun DiagnosticsScreen(
                                 } else {
                                     MaterialTheme.colorScheme.error
                                 },
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
                             )
                         }
                 }
@@ -373,15 +448,25 @@ fun DiagnosticsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(
+                FilledTonalButton(
                     onClick = { onIntent(UiIntent.RequestF3Probe) },
                     enabled = state.actionsEnabled,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.diagnostics_f3_run))
                 }
                 state.f3Result?.let { result ->
                     val numberLocale = LocalAppNumberLocale.current
+                    // The verdict and its restored-sectors proof arrive together; one
+                    // polite live region announces the outcome once, not every line.
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                     Text(
                         text = stringResource(R.string.diagnostics_f3_announced) + ": " +
                             usb.formatBinarySize(result.announcedSizeBytes, numberLocale),
@@ -419,6 +504,7 @@ fun DiagnosticsScreen(
                             MaterialTheme.colorScheme.error
                         },
                     )
+                    }
                 }
             }
             }
@@ -427,7 +513,6 @@ fun DiagnosticsScreen(
         item(key = "backup", contentType = "card") {
             BackupCard(
                 state = state,
-                usbPresent = usbPresent,
                 backupFolderGrantValid = backupFolderGrantValid,
                 onIntent = onIntent,
                 onPickBackupFolder = onPickBackupFolder,
@@ -536,7 +621,6 @@ fun DiagnosticsScreen(
 @Composable
 private fun BackupCard(
     state: AppUiState,
-    usbPresent: Boolean,
     backupFolderGrantValid: () -> Boolean,
     onIntent: (UiIntent) -> Unit,
     onPickBackupFolder: () -> Unit,
@@ -562,13 +646,24 @@ private fun BackupCard(
         }
     }
     val backupFolderReady = state.backupFolderUsable
+    val noDeviceReason =
+        if (state.actionsEnabled) null
+        else disabledActionReason(state)
+    val folderReason = when {
+        backupFolderReady -> null
+        state.backupFolderUri == null -> stringResource(R.string.msg_choose_backup_folder)
+        else -> stringResource(R.string.msg_backup_folder_permission_lost)
+    }
+    val gptTableReason =
+        if (state.partitionScheme == usb.partition.TableScheme.GPT) null
+        else stringResource(R.string.diagnostics_create_gpt_requires_gpt)
+    // One reason per action, in the order the user can fix it: drive, folder, table.
+    val rescueCreateReason = noDeviceReason ?: folderReason
+    val gptCreateReason = noDeviceReason ?: folderReason ?: gptTableReason
     SectionCard(
         title = stringResource(R.string.vd_diag_section_backup),
         subtitle = stringResource(R.string.vd_diag_backup_folder_hint),
     ) {
-        if (!usbPresent) {
-            EmptyHint(stringResource(R.string.diagnostics_backups_no_device))
-        }
         val folderStatusText = if (state.backupFolderUri == null) {
             stringResource(R.string.diagnostics_backup_folder_none)
         } else {
@@ -609,52 +704,28 @@ private fun BackupCard(
                 onClick = onPickBackupFolder,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(stringResource(R.string.vd_diag_backup_folder_change))
+                Text(
+                    stringResource(
+                        if (backupFolderReady) {
+                            R.string.vd_diag_backup_folder_change
+                        } else {
+                            // One action, not a row button plus a banner button.
+                            R.string.diagnostics_backup_choose_folder
+                        },
+                    ),
+                )
             }
         }
-        if (!backupFolderReady) {
-            // Create actions stay blocked until a usable tree is available; the chooser
-            // below restores access. Restore keeps its own file path.
-            val noticeText = stringResource(
-                if (state.backupFolderUri == null) {
-                    R.string.msg_choose_backup_folder
-                } else {
-                    R.string.msg_backup_folder_permission_lost
+        if (state.backupFolderUri != null && !backupFolderReady) {
+            // The grant vanished after startup; the row's single button above restores it.
+            Text(
+                text = stringResource(R.string.msg_backup_folder_permission_lost),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
                 },
             )
-            val chooseFolderLabel =
-                stringResource(R.string.diagnostics_backup_choose_folder)
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = noticeText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = onPickBackupFolder,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(
-                            text = chooseFolderLabel,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                }
-            }
         }
         Text(
             text = stringResource(R.string.vd_diag_create_rescue_hint),
@@ -663,7 +734,7 @@ private fun BackupCard(
         )
         FilledTonalButton(
             onClick = { requestCreate(onStartRescueBackup) },
-            enabled = state.actionsEnabled && backupFolderReady,
+            enabled = rescueCreateReason == null,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
@@ -678,6 +749,13 @@ private fun BackupCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        rescueCreateReason?.let { reason ->
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text(
             text = stringResource(R.string.vd_diag_create_gpt_hint),
             style = MaterialTheme.typography.labelSmall,
@@ -685,9 +763,7 @@ private fun BackupCard(
         )
         FilledTonalButton(
             onClick = { requestCreate(onCreateGptCopy) },
-            enabled = state.actionsEnabled &&
-                state.partitionScheme == usb.partition.TableScheme.GPT &&
-                backupFolderReady,
+            enabled = gptCreateReason == null,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
@@ -700,6 +776,13 @@ private fun BackupCard(
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        gptCreateReason?.let { reason ->
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         // Both writers run from this card; keep their progress/cancel slot here, as the
@@ -718,6 +801,7 @@ private fun BackupCard(
  * Restore readers: rescue image + map and a GPT dump. Every action has a text label; the
  * backup folder is not repeated here because restore never writes into it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RestoreCard(
     state: AppUiState,
@@ -739,170 +823,230 @@ private fun RestoreCard(
             )
         },
     ) {
-        SubsectionHeader(
-            title = stringResource(R.string.diagnostics_rescue_backup),
-            hint = stringResource(R.string.diagnostics_rescue_backup_hint),
+        // One guided source: the user picks the pair kind first, then sees only the
+        // controls and the single Restore action that can use it. Picking needs no
+        // stick (SAF reads the phone); only the restore itself requires the device.
+        var restoreFromGpt by rememberSaveable { mutableStateOf(false) }
+        Text(
+            text = stringResource(R.string.diagnostics_restore_source_selector),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            TextButton(
-                onClick = onPickRescueFolder,
-                enabled = state.actionsEnabled,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.vd_diag_pick_rescue_folder)) }
-            TextButton(
-                onClick = onPickRescueFile,
-                enabled = state.actionsEnabled,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.vd_diag_pick_rescue_file)) }
-            TextButton(
-                onClick = { onIntent(UiIntent.ResetRescueSelection) },
-                enabled = state.actionsEnabled &&
-                    (state.rescueImageUri != null || state.rescueMapUri != null),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.vd_diag_clear_button)) }
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = !restoreFromGpt,
+                onClick = { restoreFromGpt = false },
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.diagnostics_rescue_backup)) }
+            SegmentedButton(
+                selected = restoreFromGpt,
+                onClick = { restoreFromGpt = true },
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.diagnostics_gpt_copy)) }
         }
-        RestorePathLine(
-            label = stringResource(R.string.diagnostics_rescue_image_file),
-            path = restorePathText(
-                state.rescueImageUri,
-                state.rescueImageInspection?.displayName,
-            ),
-        )
-        RestorePathLine(
-            label = stringResource(R.string.diagnostics_rescue_map_file),
-            path = restorePathText(
-                state.rescueMapUri,
-                state.rescueMapInspection?.displayName,
-            ),
-        )
-        if (state.rescueImageUri != null && state.rescueMapUri == null) {
-            // One-file pick cannot discover a sibling map without a tree grant. Make the
-            // second half explicit instead of silently leaving Restore disabled.
-            TextButton(
-                onClick = onPickRescueMap,
-                enabled = state.actionsEnabled,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
+
+        if (!restoreFromGpt) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(stringResource(R.string.vd_diag_pick_map_button))
+                TextButton(
+                    onClick = onPickRescueFolder,
+                    enabled = true,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.vd_diag_pick_rescue_folder)) }
+                TextButton(
+                    onClick = onPickRescueFile,
+                    enabled = true,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.vd_diag_pick_rescue_file)) }
+                TextButton(
+                    onClick = { onIntent(UiIntent.ResetRescueSelection) },
+                    enabled = state.rescueImageUri != null || state.rescueMapUri != null,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.vd_diag_clear_button)) }
             }
-        }
-        val rescueImage = state.rescueImageInspection
-            ?.takeIf { it.uri == state.rescueImageUri }
-        val rescueMap = state.rescueMapInspection
-            ?.takeIf { it.uri == state.rescueMapUri }
-        val rescueReady = state.rescueImageUri != null &&
-            state.rescueMapUri != null &&
-            rescueImage != null &&
-            rescueMap != null &&
-            rescueMap.error == null &&
-            rescueMap.summary?.sectorSize != null
-        OperationAction(
-            state = state,
-            onIntent = onIntent,
-                        matchesTitle = { title ->
-                title == OperationTitle.Destructive(DestructiveAction.RESCUE_RESTORE)
-            },
-            applyButton = OperationApply(
-                label = stringResource(R.string.diagnostics_restore_image),
-                enabled = state.actionsEnabled && rescueReady,
-                onClick = {
-                    onIntent(UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE))
+            RestorePathLine(
+                label = stringResource(R.string.diagnostics_rescue_image_file),
+                path = restorePathText(
+                    state.rescueImageUri,
+                    state.rescueImageInspection?.displayName,
+                ),
+            )
+            RestorePathLine(
+                label = stringResource(R.string.diagnostics_rescue_map_file),
+                path = restorePathText(
+                    state.rescueMapUri,
+                    state.rescueMapInspection?.displayName,
+                ),
+            )
+            if (state.rescueImageUri != null && state.rescueMapUri == null) {
+                // One-file pick cannot discover a sibling map without a tree grant. Make
+                // the second half explicit instead of silently leaving Restore disabled.
+                TextButton(
+                    onClick = onPickRescueMap,
+                    enabled = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.vd_diag_pick_map_button))
+                }
+            }
+            val rescueImage = state.rescueImageInspection
+                ?.takeIf { it.uri == state.rescueImageUri }
+            val rescueMap = state.rescueMapInspection
+                ?.takeIf { it.uri == state.rescueMapUri }
+            val rescueReady = state.rescueImageUri != null &&
+                state.rescueMapUri != null &&
+                rescueImage != null &&
+                rescueMap != null &&
+                rescueMap.error == null &&
+                rescueMap.summary?.sectorSize != null
+            val rescueReason = when {
+                !state.actionsEnabled ->
+                    disabledActionReason(state)
+                state.rescueImageUri == null || state.rescueMapUri == null ->
+                    stringResource(R.string.diagnostics_restore_choose_files_reason)
+                !rescueReady ->
+                    stringResource(R.string.diagnostics_restore_validation_pending)
+                else -> null
+            }
+            OperationAction(
+                state = state,
+                onIntent = onIntent,
+                matchesTitle = { title ->
+                    title == OperationTitle.Destructive(DestructiveAction.RESCUE_RESTORE)
                 },
+                applyButton = OperationApply(
+                    label = stringResource(R.string.diagnostics_restore_image),
+                    enabled = rescueReason == null,
+                    onClick = {
+                        onIntent(UiIntent.RequestDestructive(DestructiveAction.RESCUE_RESTORE))
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            )
+            rescueReason?.let { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (state.rescueImageUri != null || state.rescueMapUri != null) {
+                val restoreLines = buildList {
+                    if (state.rescueImageUri != null) {
+                        addAll(
+                            rescueImageInspectionLines(
+                                state.rescueImageInspection?.takeIf {
+                                    it.uri == state.rescueImageUri
+                                },
+                            ),
+                        )
+                    }
+                    if (state.rescueImageUri != null && state.rescueMapUri == null) {
+                        add(stringResource(R.string.diagnostics_restore_map_missing))
+                    }
+                    if (state.rescueMapUri != null) {
+                        addAll(
+                            rescueMapInspectionLines(
+                                state.rescueMapInspection?.takeIf {
+                                    it.uri == state.rescueMapUri
+                                },
+                            ),
+                        )
+                    }
+                }
+                InspectionText(restoreLines)
+            }
+        } else {
+            // A running rescue restore keeps its way out even when the user switches
+            // this selector to the GPT branch; without an operation this renders nothing.
+            OperationAction(
+                state = state,
+                onIntent = onIntent,
+                matchesTitle = { title ->
+                    title == OperationTitle.Destructive(DestructiveAction.RESCUE_RESTORE)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TextButton(
+                    onClick = onPickGptFile,
+                    enabled = true,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.vd_diag_pick_gpt_file_button)) }
+                TextButton(
+                    onClick = { onIntent(UiIntent.ResetGptSelection) },
+                    enabled = state.backupUri != null,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.vd_diag_clear_button)) }
+            }
+            RestorePathLine(
+                label = stringResource(R.string.diagnostics_gpt_backup_file),
+                path = restorePathText(
+                    state.backupUri,
+                    state.backupInspection?.displayName,
+                ),
+            )
+            val gptRestoreReady = state.backupUri != null &&
+                state.backupInspection?.takeIf { it.uri == state.backupUri }?.let {
+                    it.error == null && it.summary != null
+                } == true
+            val gptReason = when {
+                !state.actionsEnabled ->
+                    disabledActionReason(state)
+                state.backupUri == null ->
+                    stringResource(R.string.diagnostics_no_gpt_file)
+                !gptRestoreReady ->
+                    stringResource(R.string.diagnostics_restore_gpt_validation_pending)
+                else -> null
+            }
+            Button(
+                onClick = {
+                    onIntent(UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE))
+                },
+                enabled = gptReason == null,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 ),
-            ),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        )
-        if (state.rescueImageUri != null || state.rescueMapUri != null) {
-            val restoreLines = buildList {
-                if (state.rescueImageUri != null) {
-                    addAll(
-                        rescueImageInspectionLines(
-                            state.rescueImageInspection?.takeIf {
-                                it.uri == state.rescueImageUri
-                            },
-                        ),
-                    )
-                }
-                if (state.rescueImageUri != null && state.rescueMapUri == null) {
-                    add(stringResource(R.string.diagnostics_restore_map_missing))
-                }
-                if (state.rescueMapUri != null) {
-                    addAll(
-                        rescueMapInspectionLines(
-                            state.rescueMapInspection?.takeIf {
-                                it.uri == state.rescueMapUri
-                            },
-                        ),
-                    )
-                }
+            ) {
+                GlyphIcon(glyph = Glyph.Gpt, size = 18.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.diagnostics_restore_gpt),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            InspectionText(restoreLines)
-        }
-        SubsectionHeader(
-            title = stringResource(R.string.diagnostics_gpt_copy),
-            hint = stringResource(R.string.diagnostics_gpt_copy_hint),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            TextButton(
-                onClick = onPickGptFile,
-                enabled = state.actionsEnabled,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.vd_diag_pick_gpt_file_button)) }
-            TextButton(
-                onClick = { onIntent(UiIntent.ResetGptSelection) },
-                enabled = state.actionsEnabled && state.backupUri != null,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.vd_diag_clear_button)) }
-        }
-        RestorePathLine(
-            label = stringResource(R.string.diagnostics_gpt_backup_file),
-            path = restorePathText(
-                state.backupUri,
-                state.backupInspection?.displayName,
-            ),
-        )
-        val gptRestoreReady = state.backupUri != null &&
-            state.backupInspection?.takeIf { it.uri == state.backupUri }?.let {
-                it.error == null && it.summary != null
-            } == true
-        Button(
-            onClick = {
-                onIntent(UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE))
-            },
-            enabled = state.actionsEnabled && gptRestoreReady,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            ),
-        ) {
-            GlyphIcon(glyph = Glyph.Gpt, size = 18.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.diagnostics_restore_gpt),
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (state.backupUri != null) {
-            InspectionText(
-                gptBackupInspectionLines(
-                    state.backupInspection?.takeIf { it.uri == state.backupUri },
-                ),
-            )
+            gptReason?.let { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (state.backupUri != null) {
+                InspectionText(
+                    gptBackupInspectionLines(
+                        state.backupInspection?.takeIf { it.uri == state.backupUri },
+                    ),
+                )
+            }
         }
     }
 }
@@ -919,15 +1063,24 @@ private fun GptRepairCard(
     ) {
         // Live backup-GPT repair: RequestDestructive(GPT_REPAIR), never GPT_RESTORE.
         // Actions need a readable primary (not partitionTableDamaged). No backup-folder grant.
-        val repairEnabled = state.actionsEnabled &&
-            state.partitionScheme == usb.partition.TableScheme.GPT &&
-            !state.partitionTableDamaged
+        val repairReason = when {
+            !state.actionsEnabled ->
+                disabledActionReason(state)
+            // MBR has no backup GPT to move; name the precondition instead of greying out.
+            state.partitionScheme != usb.partition.TableScheme.GPT ->
+                stringResource(R.string.msg_gpt_repair_requires_gpt)
+            state.partitionTableDamaged ->
+                stringResource(R.string.diagnostics_gpt_repair_blocked)
+            !state.tableValid ->
+                UiMessage.Key(UiMessageKey.TableDamaged).localized()
+            else -> null
+        }
         val repairLabel = stringResource(R.string.diagnostics_gpt_repair)
         FilledTonalButton(
             onClick = {
                 onIntent(UiIntent.RequestDestructive(DestructiveAction.GPT_REPAIR))
             },
-            enabled = repairEnabled,
+            enabled = repairReason == null,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
@@ -944,47 +1097,23 @@ private fun GptRepairCard(
                 )
             }
         }
-        if (state.partitionTableDamaged) {
+        repairReason?.let { reason ->
             Text(
-                text = stringResource(R.string.diagnostics_gpt_repair_blocked),
+                text = reason,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
             )
+        }
+        if (state.partitionTableDamaged) {
             Text(
                 text = stringResource(R.string.diagnostics_gpt_restore_allowed),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-/** Sub-block heading; policy help lives on the card, not on every row. */
-@Composable
-private fun SubsectionHeader(
-    title: String,
-    hint: String? = null,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.semantics { heading() },
-            )
-            hint?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        trailing?.invoke()
     }
 }
 
@@ -1097,7 +1226,9 @@ private fun InspectionText(lines: List<String>) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         shape = MaterialTheme.shapes.small,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         Column(
             modifier = Modifier

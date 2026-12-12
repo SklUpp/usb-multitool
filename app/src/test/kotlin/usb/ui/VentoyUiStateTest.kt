@@ -221,7 +221,10 @@ class VentoyUiStateTest {
         val base = withVentoy()
         val missing = UiReducer.reduce(base, UiIntent.ToggleWindowsImage(pathGone))
         assertEquals(listOf(pathA), missing.state.windowsSelectedImages)
-        assertTrue(missing.state.statusMessage is UiMessage.Raw)
+        assertEquals(
+            UiMessageKey.VentoyImageMissing,
+            (missing.state.statusMessage as UiMessage.Key).key,
+        )
 
         val bound = UiReducer.reduce(base, UiIntent.ToggleWindowsImage(pathBound))
         assertEquals(listOf(pathA), bound.state.windowsSelectedImages)
@@ -233,7 +236,10 @@ class VentoyUiStateTest {
         )
         val rejected = UiReducer.reduce(onlyIso, UiIntent.ToggleWindowsImage(pathA))
         assertTrue(rejected.state.windowsSelectedImages.isEmpty())
-        assertTrue(rejected.state.statusMessage is UiMessage.Raw)
+        assertEquals(
+            UiMessageKey.VentoyImageMissing,
+            (rejected.state.statusMessage as UiMessage.Key).key,
+        )
     }
 
     @Test

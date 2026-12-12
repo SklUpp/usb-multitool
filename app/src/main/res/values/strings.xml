@@ -691,7 +691,6 @@
     <string name="msg_scheme_mbr_too_large">Capacity > 2 TiB (MBR limit). Select GPT.</string>
     <string name="msg_scheme_metadata_unverified">Scheme metadata unverified.</string>
     <string name="msg_target_layout_invalid">Target disk layout is invalid: %1$s.</string>
-    <string name="layout_confirm_ack">I confirm: partition layout was entered manually for the target PC.</string>
     <string name="layout_confirm_apply">Apply layout</string>
     <string name="layout_confirm_body">Target PC disk layout for Windows Setup.</string>
     <string name="layout_confirm_title">Target PC disk layout</string>
@@ -794,11 +793,9 @@
     <string name="settings_file_preview_title">Settings in the file</string>
     <string name="settings_file_preview_more">Show all</string>
     <string name="settings_file_preview_less">Collapse</string>
-    <string name="settings_apply_review_title">Apply these settings?</string>
     <string name="settings_apply_review_write">Write</string>
     <string name="settings_discard">Discard</string>
     <string name="settings_apply_now">Update the selected file</string>
-    <string name="settings_retry_pending">ventoy.json write failed. Click \'Update selected file\'.</string>
     <string name="settings_retry_pending_action">Retry settings</string>
     <string name="settings_validation">Cannot stage: %1$s</string>
     <string name="settings_known_bypass_checks">Windows 11 checks</string>
@@ -930,11 +927,9 @@
     <string name="settings_source_choose_phone">On the phone</string>
     <string name="settings_source_use_default">Use the standard ventoy.json</string>
     <string name="settings_source_custom_path">Custom path. Ventoy reads /ventoy/ventoy.json by default.</string>
-    <string name="settings_source_phone_note">The phone document is updated in place; it is never copied to the stick.</string>
     <string name="settings_open_editor">Open editor</string>
     <string name="settings_editor_title">Global settings</string>
     <string name="settings_editor_help">ventoy.json settings.</string>
-    <string name="settings_apply">Apply</string>
     <string name="settings_save">Save</string>
     <string name="settings_source_status_reading">Reading…</string>
     <string name="settings_source_status_unread">Not read yet</string>

@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
@@ -67,12 +68,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -82,6 +85,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -400,7 +404,23 @@ internal fun AutounattendSection(
         val candidates = state.autounattendCandidates
         var showAllImages by remember(state.device?.identity, state.device?.attachGeneration) { mutableStateOf(false) }
         var addImagesOpen by remember(state.device?.identity, state.device?.attachGeneration) { mutableStateOf(false) }
-        var destructiveBindAck by remember(state.device?.identity, state.device?.attachGeneration, document?.templateSha256) { mutableStateOf(false) }
+        // Survives the Files pick and tab switch: choosing the XML must not silently reset
+        // an acknowledgement the user already gave for this exact template bytes.
+        var destructiveBindAck by rememberSaveable(
+            state.device?.identity,
+            state.device?.attachGeneration,
+            document?.templateSha256,
+        ) { mutableStateOf(false) }
+        // One picked XML waiting for inspection before it is bound to an image. The pick
+        // is consumed by SelectWindowsTemplate, so the image is remembered here.
+        var pendingBindImage by rememberSaveable(
+            state.device?.identity,
+            state.device?.attachGeneration,
+        ) { mutableStateOf<String?>(null) }
+        var pendingBindPath by rememberSaveable(
+            state.device?.identity,
+            state.device?.attachGeneration,
+        ) { mutableStateOf<String?>(null) }
         val loadedTemplateHasMarkers = document?.destructiveMarkers?.isNotEmpty() == true
         val configSourceKey = state.ventoySettingsSource.cacheKey()
         var candidatesSourceKey by remember(state.device?.identity, state.device?.attachGeneration) {
@@ -447,8 +467,6 @@ internal fun AutounattendSection(
             }
             val target = linkTarget
             if (target != null) {
-                onIntent(UiIntent.ClearFilesPickSelection(FilesPickPurpose.WindowsTemplate))
-                onIntent(UiIntent.SetWindowsLinkTarget(null))
                 val device = state.device
                 val livePartition = state.partitions.firstOrNull {
                     it.id == picked.partitionId &&
@@ -465,20 +483,68 @@ internal fun AutounattendSection(
                     livePartition == null ||
                     xmlPath == null
                 ) {
+                    onIntent(UiIntent.ClearFilesPickSelection(FilesPickPurpose.WindowsTemplate))
+                    onIntent(UiIntent.SetWindowsLinkTarget(null))
                     onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
                 } else {
                     val sameLoaded = document?.sourcePath?.equals(xmlPath, ignoreCase = true) == true
-                    onIntent(UiIntent.RequestBindAutounattend(
-                        xmlPath,
-                        listOf(target),
-                        allowDestructiveTemplate =
-                            sameLoaded && loadedTemplateHasMarkers && destructiveBindAck,
-                        expectedTemplateSha256 = if (sameLoaded) document?.templateSha256 else null,
-                        overwrite = true,
-                    ))
+                    onIntent(UiIntent.SetWindowsLinkTarget(null))
+                    if (sameLoaded) {
+                        onIntent(UiIntent.ClearFilesPickSelection(FilesPickPurpose.WindowsTemplate))
+                        onIntent(UiIntent.RequestBindAutounattend(
+                            xmlPath,
+                            listOf(target),
+                            allowDestructiveTemplate =
+                                loadedTemplateHasMarkers && destructiveBindAck,
+                            expectedTemplateSha256 = document?.templateSha256,
+                            overwrite = true,
+                        ))
+                    } else {
+                        // Markers and SHA-256 exist only after inspection. Load the picked
+                        // file first instead of binding blind and failing after the write.
+                        pendingBindImage = target
+                        pendingBindPath = xmlPath
+                        onIntent(UiIntent.SelectWindowsTemplate)
+                    }
                 }
             } else {
                 onIntent(UiIntent.SelectWindowsTemplate)
+            }
+        }
+        LaunchedEffect(
+            state.autounattendState,
+            document?.sourcePath,
+            document?.templateSha256,
+            pendingBindImage,
+            pendingBindPath,
+        ) {
+            val path = pendingBindPath ?: return@LaunchedEffect
+            val image = pendingBindImage ?: return@LaunchedEffect
+            if (state.autounattendState is AutounattendState.Unreadable) {
+                // The card already shows the precise unreadable reason; drop the bind.
+                pendingBindImage = null
+                pendingBindPath = null
+                return@LaunchedEffect
+            }
+            val loaded = document ?: return@LaunchedEffect
+            if (loaded.sourcePath?.equals(path, ignoreCase = true) != true) {
+                return@LaunchedEffect
+            }
+            val sha = loaded.templateSha256 ?: return@LaunchedEffect
+            if (loaded.destructiveMarkers.isEmpty() && state.actionsEnabled) {
+                // Safe templates keep the one-tap bind; destructive ones wait for the
+                // banner below, which shows their markers and acknowledgement.
+                pendingBindImage = null
+                pendingBindPath = null
+                onIntent(
+                    UiIntent.RequestBindAutounattend(
+                        path,
+                        listOf(image),
+                        allowDestructiveTemplate = false,
+                        expectedTemplateSha256 = sha,
+                        overwrite = true,
+                    ),
+                )
             }
         }
         LaunchedEffect(state.filesPickMode, pickedTemplate, linkTarget) {
@@ -490,6 +556,96 @@ internal fun AutounattendSection(
             title = stringResource(R.string.unattend_bindings_title),
             subtitle = stringResource(R.string.unattend_bindings_subtitle),
         ) {
+            val bindingImage = pendingBindImage
+            val bindingPath = pendingBindPath
+            if (bindingImage != null && bindingPath != null) {
+                val loadedBinding = document?.takeIf {
+                    it.sourcePath?.equals(bindingPath, ignoreCase = true) == true
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (loadedBinding == null) {
+                        Text(
+                            text = stringResource(R.string.ui_ventoy_bind_waiting, bindingImage),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(
+                            onClick = {
+                                pendingBindImage = null
+                                pendingBindPath = null
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text(stringResource(R.string.ui_ventoy_bind_cancel)) }
+                    } else {
+                        Text(
+                            text = stringResource(
+                                R.string.ui_ventoy_bind_pending,
+                                bindingImage,
+                                bindingPath,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        loadedBinding.destructiveMarkers.takeIf { it.isNotEmpty() }?.let { markers ->
+                            Text(
+                                text = stringResource(R.string.unattend_destructive_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            markers.forEach { marker ->
+                                Text(
+                                    text = marker,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.ui_ventoy_bind_ack_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    pendingBindImage = null
+                                    pendingBindPath = null
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text(stringResource(R.string.ui_ventoy_bind_cancel)) }
+                            Button(
+                                onClick = {
+                                    val sha = loadedBinding.templateSha256 ?: return@Button
+                                    pendingBindImage = null
+                                    pendingBindPath = null
+                                    onIntent(
+                                        UiIntent.RequestBindAutounattend(
+                                            bindingPath,
+                                            listOf(bindingImage),
+                                            allowDestructiveTemplate =
+                                                loadedBinding.destructiveMarkers.isNotEmpty() &&
+                                                    destructiveBindAck,
+                                            expectedTemplateSha256 = sha,
+                                            overwrite = true,
+                                        ),
+                                    )
+                                },
+                                enabled = state.actionsEnabled &&
+                                    loadedBinding.templateSha256 != null &&
+                                    (loadedBinding.destructiveMarkers.isEmpty() ||
+                                        destructiveBindAck),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text(stringResource(R.string.ui_ventoy_bind_action)) }
+                        }
+                    }
+                }
+            }
             if (loadedTemplateHasMarkers) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = destructiveBindAck, onCheckedChange = { destructiveBindAck = it }, enabled = state.actionsEnabled)
@@ -761,14 +917,15 @@ internal fun GlobalSettingsCard(
         val settings = state.ventoyGlobalSettings
         val pending = state.pendingVentoyControls
         val sourceLoading = state.ventoySettingsSourceLoading
+        // Only staged rows are a change. A whole-file import is not staged: once Write
+        // succeeds the badge must clear, so a present source file never counts.
         val importedFileReady =
             customPath &&
                 (settings is VentoyGlobalSettings.Present || settings is VentoyGlobalSettings.Empty)
-        val hasPendingWrite = pending.isNotEmpty() || importedFileReady
         ConfigFileStatusRow(
             pathLabel = source.label(),
             dimmedPath = !customPath,
-            showChanged = hasPendingWrite,
+            showChanged = pending.isNotEmpty(),
             onReset = if (customPath) {
                 { onIntent(UiIntent.UseDefaultVentoySettingsFile) }
             } else {
@@ -801,7 +958,29 @@ internal fun GlobalSettingsCard(
         }
         if (source is VentoySettingsSource.Document) {
             Text(
-                text = stringResource(R.string.settings_source_phone_note),
+                text = stringResource(R.string.ui_ventoy_phone_doc_copy_note),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // A chosen phone/USB file is a whole-document import. Make that action explicit
+        // instead of hiding it behind the editor's Save.
+        if (customPath && importedFileReady && !settingsGone) {
+            FilledTonalButton(
+                onClick = { onIntent(UiIntent.RequestApplyVentoyControls) },
+                enabled = state.actionsEnabled && !sourceLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text(
+                    stringResource(R.string.ui_ventoy_import_copy_action),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = stringResource(R.string.ui_ventoy_import_copy_hint),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1092,7 +1271,8 @@ private fun GlobalSettingsEditorDialog(
         }
     }
     val closeLabel = stringResource(R.string.action_cancel)
-    val applyLabel = stringResource(R.string.settings_apply)
+    // Step one only stages rows and opens the write review; the host action is "Write".
+    val applyLabel = stringResource(R.string.ui_ventoy_settings_review)
     val listState = rememberLazyListState()
     val officialKeySet = remember(state.ventoyControlKeyCatalog) {
         state.ventoyControlKeyCatalog?.keys?.map { it.key }?.toSet().orEmpty()
@@ -1399,6 +1579,7 @@ private fun AutounattendRawEditorDialog(
     onCancel: () -> Unit,
 ) {
     val sourceText = requireNotNull(document.sourceText)
+    val focusManager = LocalFocusManager.current
     var xmlName by remember(template) { mutableStateOf(template.substringAfterLast('/')) }
     var draft by remember(sourceText) { mutableStateOf(sourceText) }
     var applyProblem by remember { mutableStateOf<String?>(null) }
@@ -1521,6 +1702,8 @@ private fun AutounattendRawEditorDialog(
                         label = { Text(stringResource(R.string.unattend_xml_name)) },
                         singleLine = true,
                         enabled = actionsEnabled,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 applyProblem?.let {
@@ -1747,19 +1930,27 @@ private fun KnownControlRow(
 ) {
     val staged = pending.firstOrNull { it.key == known.key }
     val onDisk = entries.firstOrNull { it.key == known.key }
-    val value = if (staged != null) staged.value else onDisk?.rawValue
     val booleanKey =
         known.allowed.size == 2 && known.allowed.containsAll(listOf("0", "1"))
     // Both official Windows 11 bypass controls default to 1 in Ventoy.
-    val effectiveValue = value ?: "1"
+    val effectiveValue = (if (staged != null) staged.value else onDisk?.rawValue) ?: "1"
+    // Current is the file on the stick; a staged edit gets its own line and is never
+    // presented as already written.
     val current =
         when {
-            booleanKey && value == null -> stringResource(R.string.settings_default_on)
-            booleanKey && effectiveValue == "1" -> stringResource(R.string.settings_enabled)
+            booleanKey && onDisk == null -> stringResource(R.string.settings_default_on)
+            booleanKey && onDisk?.rawValue == "1" -> stringResource(R.string.settings_enabled)
             booleanKey -> stringResource(R.string.settings_disabled)
-            staged != null -> staged.value ?: stringResource(R.string.settings_will_remove)
             onDisk != null -> onDisk.rawValue
             else -> stringResource(R.string.settings_not_set)
+        }
+    val stagedText =
+        staged?.let { setting ->
+            if (setting.value == null) {
+                stringResource(R.string.settings_will_remove)
+            } else {
+                controlValueText(known.key, setting.value, stringResource(R.string.settings_will_remove))
+            }
         }
     val humanTitle = when (known.key) {
         "VTOY_WIN11_BYPASS_CHECK" -> stringResource(R.string.wave4_win11_bypass_tpm)
@@ -1816,6 +2007,13 @@ private fun KnownControlRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    stagedText?.let {
+                        Text(
+                            text = stringResource(R.string.ui_ventoy_staged_value, it),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 Switch(
                     checked = effectiveValue == "1",
@@ -1872,6 +2070,13 @@ private fun KnownControlRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    stagedText?.let {
+                        Text(
+                            text = stringResource(R.string.ui_ventoy_staged_value, it),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     if (optionsExpanded) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1980,7 +2185,7 @@ private fun StagedControlsHints(state: AppUiState) {
     ) {
         if (installPartial) {
             Text(
-                text = stringResource(R.string.settings_retry_pending),
+                text = stringResource(R.string.ui_ventoy_settings_retry_install),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -2236,6 +2441,7 @@ private fun OfficialControlKeyPickerDialog(
     var value by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     val resources = LocalContext.current.resources
+    val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
     val selected = defs.firstOrNull { it.key == selectedKey }
     LaunchedEffect(defs) {
@@ -2252,7 +2458,8 @@ private fun OfficialControlKeyPickerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 560.dp),
+                    .heightIn(max = 560.dp)
+                    .imePadding(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
@@ -2429,10 +2636,16 @@ private fun OfficialControlKeyPickerDialog(
                                             singleLine = true,
                                             enabled = state.actionsEnabled,
                                             keyboardOptions = if (def.kind == VentoyControlKeyKind.INTEGER) {
-                                                KeyboardOptions(keyboardType = KeyboardType.Number)
+                                                KeyboardOptions(
+                                                    keyboardType = KeyboardType.Number,
+                                                    imeAction = ImeAction.Done,
+                                                )
                                             } else {
-                                                KeyboardOptions.Default
+                                                KeyboardOptions(imeAction = ImeAction.Done)
                                             },
+                                            keyboardActions = KeyboardActions(
+                                                onDone = { focusManager.clearFocus() },
+                                            ),
                                             modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
@@ -2524,6 +2737,7 @@ private fun knownOptionLabel(key: String, value: String): String =
 @Composable
 internal fun LayoutConfirmDialog(
     confirmation: DiskLayoutConfirmation,
+    xmlName: String?,
     actionsEnabled: Boolean,
     onConfirm: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -2542,6 +2756,15 @@ internal fun LayoutConfirmDialog(
                     text = stringResource(R.string.layout_confirm_body),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                xmlName?.let { name ->
+                    Text(
+                        text = stringResource(R.string.ui_ventoy_layout_xml, name),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 confirmation.diskId?.let { id ->
                     Text(
                         text = stringResource(R.string.layout_disk_id, id),
@@ -2577,6 +2800,9 @@ internal fun LayoutConfirmDialog(
                     text = stringResource(R.string.layout_no_install_target),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
                 )
                 Text(
                     text = stringResource(R.string.layout_partitions, confirmation.partitionCount),
@@ -2599,23 +2825,16 @@ internal fun LayoutConfirmDialog(
                         text = stringResource(R.string.layout_wipe),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     )
                 } else {
+                    // Not wiping is the safe branch: never paint it as an error.
                     Text(
                         text = stringResource(R.string.layout_no_wipe_rewrite),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.layout_confirm_ack),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -2624,6 +2843,13 @@ internal fun LayoutConfirmDialog(
             TextButton(
                 onClick = { onConfirm(true) },
                 enabled = actionsEnabled,
+                colors = if (confirmation.wipe) {
+                    ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    ButtonDefaults.textButtonColors()
+                },
             ) { Text(stringResource(R.string.layout_confirm_apply)) }
         },
         dismissButton = {
@@ -2669,6 +2895,7 @@ private fun GenerateDialog(
     val existing = document?.existing
     val existingAccount = existing?.localAccount
     val existingLayout = existing?.diskLayout
+    val focusManager = LocalFocusManager.current
     var profile by remember(document) { mutableStateOf(WindowsProfile.Default) }
     var language by remember(document) { mutableStateOf(existing?.languageTag ?: "en-US") }
     var languageCustom by remember(document) { mutableStateOf(existing?.languageTag !in windowsLanguageChoices) }
@@ -2785,7 +3012,8 @@ private fun GenerateDialog(
             Column(
                 modifier = Modifier
                     .heightIn(max = 400.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .imePadding(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val targetDirectory = template.substringBeforeLast('/', "/").trimEnd('/')
@@ -2803,6 +3031,8 @@ private fun GenerateDialog(
                     label = { Text(stringResource(R.string.unattend_xml_name)) },
                     singleLine = true,
                     isError = xmlName.isBlank() || !xmlName.endsWith(".xml", true) || '/' in xmlName || ".." in xmlName,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 CompactChoice(
@@ -2830,6 +3060,8 @@ private fun GenerateDialog(
                             onValueChange = { language = it },
                             label = { Text(stringResource(R.string.params_language)) },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -2856,6 +3088,8 @@ private fun GenerateDialog(
                                 onValueChange = { locale = it },
                                 label = { Text(stringResource(R.string.params_locale_value)) },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -2919,6 +3153,8 @@ private fun GenerateDialog(
                             onValueChange = { computer = it },
                             label = { Text(stringResource(R.string.params_computer_value)) },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -2934,6 +3170,7 @@ private fun GenerateDialog(
                             onValueChange = { accountName = it },
                             label = { Text(stringResource(R.string.params_account_name)) },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
@@ -2941,6 +3178,11 @@ private fun GenerateDialog(
                             onValueChange = { accountPassword = it },
                             label = { Text(stringResource(R.string.params_account_password)) },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                             visualTransformation = if (passwordVisible) {
                                 VisualTransformation.None
                             } else {
@@ -2982,6 +3224,10 @@ private fun GenerateDialog(
                         onValueChange = { diskId = it.filter { ch -> ch.isDigit() } },
                         label = { Text(stringResource(R.string.params_disk_id)) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
@@ -2989,6 +3235,11 @@ private fun GenerateDialog(
                         onValueChange = { declaredDiskSize = it.filter { ch -> ch.isDigit() } },
                         label = { Text(stringResource(R.string.params_layout_disk_size)) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         isError = draftLayout.declaredSizeMb?.let { it > 0 } != true,
                         modifier = Modifier.fillMaxWidth(),
                     )

@@ -432,7 +432,7 @@
     <string name="diagnostics_map_copied">СКОПИРОВАНО</string>
     <string name="diagnostics_map_failed">ОШИБКИ</string>
     <string name="diagnostics_map_non_tried">НЕ ПРОЧИТАНО</string>
-    <string name="diagnostics_map_state">%1$s: %2$s секторов; диапазонов: %3$s: %4$s.</string>
+    <string name="diagnostics_map_state">%1$s: %2$s секторов; диапазонов: %3$s; результат: %4$s.</string>
     <string name="diagnostics_map_range">LBA %1$s–%2$s</string>
     <string name="diagnostics_map_ranges_more">ещё +%1$s</string>
     <string name="diagnostics_map_no_ranges">нет</string>
@@ -692,7 +692,6 @@
     <string name="msg_scheme_mbr_too_large">Емкость > 2 ТиБ (лимит MBR). Выберите GPT.</string>
     <string name="msg_scheme_metadata_unverified">Метаданные схемы не проверены.</string>
     <string name="msg_target_layout_invalid">Недопустимая разметка целевого диска: %1$s.</string>
-    <string name="layout_confirm_ack">Подтверждаю: разметка задана вручную для целевого ПК.</string>
     <string name="layout_confirm_apply">Применить разметку</string>
     <string name="layout_confirm_body">Разметка диска целевого ПК для Windows Setup.</string>
     <string name="layout_confirm_title">Разметка диска целевого ПК</string>
@@ -795,11 +794,9 @@
     <string name="settings_file_preview_title">Настройки в файле</string>
     <string name="settings_file_preview_more">Показать все</string>
     <string name="settings_file_preview_less">Свернуть</string>
-    <string name="settings_apply_review_title">Применить эти настройки?</string>
     <string name="settings_apply_review_write">Записать</string>
     <string name="settings_discard">Отменить</string>
     <string name="settings_apply_now">Обновить выбранный файл</string>
-    <string name="settings_retry_pending">ventoy.json не записан. Нажмите «Обновить выбранный файл».</string>
     <string name="settings_retry_pending_action">Повторить настройки</string>
     <string name="settings_validation">Нельзя подготовить: %1$s</string>
     <string name="settings_known_bypass_checks">Проверки Windows 11</string>
@@ -931,11 +928,9 @@
     <string name="settings_source_choose_phone">На телефоне</string>
     <string name="settings_source_use_default">Вернуть стандартный ventoy.json</string>
     <string name="settings_source_custom_path">Пользовательский путь. Ventoy по умолчанию читает /ventoy/ventoy.json.</string>
-    <string name="settings_source_phone_note">Документ на телефоне изменяется на месте и никогда не копируется на флешку.</string>
     <string name="settings_open_editor">Открыть редактор</string>
     <string name="settings_editor_title">Глобальные настройки</string>
     <string name="settings_editor_help">Настройка ventoy.json.</string>
-    <string name="settings_apply">Применить</string>
     <string name="settings_save">Сохранить</string>
     <string name="settings_source_status_reading">Чтение…</string>
     <string name="settings_source_status_unread">Ещё не прочитано</string>
@@ -1127,7 +1122,7 @@
     <string name="log_clear_body">Все строки журнала приложения будут удалены. Системный logcat не затрагивается.</string>
     <string name="msg_cannot_read_usb_detail">Не удалось прочитать USB-устройство: %1$s</string>
     <string name="msg_cannot_read_partition_table_detail">Не удалось прочитать таблицу разделов: %1$s</string>
-    <string name="diagnostics_exfat_repair_hint">Сначала запустите проверку: «Исправить» доступно, только если проверка нашла ошибки на этом разделе.</string>
+    <string name="diagnostics_exfat_repair_hint">Сначала запустите проверку: исправление доступно, только если она нашла ошибки на этом разделе.</string>
     <string name="diagnostics_recommended">Рекомендуется</string>
     <string name="diagnostics_self_test_action">Запустить самотест</string>
     <string name="diagnostics_read_scan_action">Запустить чтение</string>

@@ -355,8 +355,11 @@ class TargetDiskLayoutEditorTest {
         assertNull(result.state.diskLayoutDecision())
         assertNull(result.state.generationPayload())
         val status = result.state.statusMessage
-        assertTrue(status is UiMessage.Raw)
-        assertTrue((status as UiMessage.Raw).text.contains("plan changed"))
+        assertTrue(status is UiMessage.Key)
+        assertEquals(
+            UiMessageKey.VentoyGenerationPlanChanged,
+            (status as UiMessage.Key).key,
+        )
     }
 
     private fun DiskLayoutConfirmation.toLayout() =

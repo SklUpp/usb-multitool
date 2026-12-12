@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ventoy/Autounattend UI audit (2026-12-12) additions. Keep values/strings_ui_ventoy.xml in 1:1 parity. -->
+<resources>
+    <string name="ui_ventoy_phone_doc_copy_note">Документ телефона читается при выборе. «Записать» копирует всё его содержимое в /ventoy/ventoy.json на флешке.</string>
+    <string name="ui_ventoy_import_copy_action">Скопировать выбранный файл на флешку…</string>
+    <string name="ui_ventoy_import_copy_hint">Проверьте источник и назначение перед заменой /ventoy/ventoy.json.</string>
+    <string name="ui_ventoy_apply_review_title">Проверьте запись настроек</string>
+    <string name="ui_ventoy_apply_source">Источник: %1$s</string>
+    <string name="ui_ventoy_apply_destination">Назначение: %1$s</string>
+    <string name="ui_ventoy_apply_whole_file">Файл-источник целиком заменяет %1$s. Подготовленные строки, если есть, добавляются в него.</string>
+    <string name="ui_ventoy_apply_counts">Задать: %1$d · удалить: %2$d</string>
+    <string name="ui_ventoy_apply_no_rows">Подготовленных правок нет; файл записывается как есть.</string>
+    <string name="ui_ventoy_install_to">Установить %1$s</string>
+    <string name="ui_ventoy_settings_review">Проверить</string>
+    <string name="ui_ventoy_settings_retry_install">Настройки не записаны. Запустите «Установить» или «Обновить» ещё раз.</string>
+    <string name="ui_ventoy_staged_value">Подготовлено: %1$s</string>
+    <string name="ui_ventoy_upstream_checking">Проверка версии на сервере…</string>
+    <string name="ui_ventoy_recovery_unpinned">Релиз на сервере не закреплён, поэтому загрузка откроет диалог подтверждения.</string>
+    <string name="ui_ventoy_recovery_check_first">Версия на сервере ещё не проверена; кнопка сначала проверит её.</string>
+    <string name="ui_ventoy_persistence_preset">Профиль: %1$s</string>
+    <string name="ui_ventoy_persistence_label_required">Введите метку.</string>
+    <string name="ui_ventoy_persistence_label_too_long">Метка длиннее 16 байт в UTF-8.</string>
+    <string name="ui_ventoy_persistence_dat_required">Укажите путь .dat или выберите образ.</string>
+    <string name="ui_ventoy_persistence_dat_absolute">Путь .dat должен начинаться с /.</string>
+    <string name="ui_ventoy_persistence_size_invalid">Размер должен быть от 1 до 4095 МиБ.</string>
+    <string name="ui_ventoy_persistence_conf_required">Подтвердите, что профиль может стереть файловую систему.</string>
+    <string name="ui_ventoy_persistence_iso_required">Выберите исходный образ.</string>
+    <string name="ui_ventoy_persistence_iso_folder">Папка: %1$s</string>
+    <string name="ui_ventoy_bind_pending">Привязать %1$s к %2$s?</string>
+    <string name="ui_ventoy_bind_waiting">Чтение %1$s перед привязкой…</string>
+    <string name="ui_ventoy_bind_ack_hint">Отметьте подтверждение ниже, чтобы привязать.</string>
+    <string name="ui_ventoy_bind_action">Привязать</string>
+    <string name="ui_ventoy_bind_cancel">Отменить привязку</string>
+    <string name="ui_ventoy_layout_xml">Файл ответов: %1$s</string>
+    <string name="ui_ventoy_msg_image_missing">Выбранный образ больше не в списке; обновите список.</string>
+    <string name="ui_ventoy_msg_image_list_changed">Список образов изменился; обновите его перед привязкой.</string>
+    <string name="ui_ventoy_msg_bindings_changed">Эти привязки изменились; обновите список перед удалением.</string>
+    <string name="ui_ventoy_msg_unlink_confirm">Удалить привязки (%1$d)? Файлы образов и XML сохранятся.</string>
+    <string name="ui_ventoy_msg_unlinking">Удаление привязок (%1$d); файлы остаются на флешке.</string>
+    <string name="ui_ventoy_msg_plan_changed">План генерации изменился; проверьте и подтвердите его снова.</string>
+    <string name="ui_ventoy_msg_xml_cannot_extend">Существующий XML нельзя безопасно дополнить; выберите другой файл.</string>
+    <string name="ui_ventoy_msg_attachment_changed">USB-накопитель сменился; откройте генератор ответов заново.</string>
+    <string name="ui_ventoy_msg_import_exists">%1$s уже существует; подтвердите замену.</string>
+    <string name="ui_ventoy_msg_import_waiting">Импорт %1$s ждёт, пока накопитель стабилизируется.</string>
+    <string name="ui_ventoy_msg_iso_not_on_data">%1$s отсутствует на разделе данных Ventoy; обновите список или импортируйте файл.</string>
+    <string name="ui_ventoy_msg_recovery_unpinned">Релиз на сервере не закреплён; сначала подтвердите загрузку.</string>
+    <string name="ui_ventoy_persistence_iso_not_image">Выберите файл ISO/IMG для persistence</string>
+</resources>

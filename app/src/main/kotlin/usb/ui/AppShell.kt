@@ -748,6 +748,7 @@ private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
         is PendingDecision.DiskLayout ->
             LayoutConfirmDialog(
                 confirmation = decision.confirmation,
+                xmlName = decision.generation.xmlName,
                 actionsEnabled = state.actionsReady,
                 onConfirm = { _ -> onIntent(UiIntent.ConfirmDecision(generation)) },
                 onDismiss = { onIntent(UiIntent.DismissDecision) },
@@ -769,9 +770,13 @@ private fun VentoyApplyDecisionDialog(
     onCancel: () -> Unit,
 ) {
     val removeLabel = stringResource(R.string.action_remove)
+    val destination = usb.ventoy.DEFAULT_VENTOY_CONFIG_PATH
+    val wholeFile = plan.source !is usb.ventoy.VentoySettingsSource.Default
+    val removed = plan.settings.count { it.value == null }
+    val sets = plan.settings.size - removed
     AppAlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.settings_apply_review_title)) },
+        title = { Text(stringResource(R.string.ui_ventoy_apply_review_title)) },
         text = {
             Column(
                 modifier = Modifier
@@ -780,23 +785,45 @@ private fun VentoyApplyDecisionDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                // Name what is written and where before the exact rows: a whole-document
+                // import replaces the destination file, staged keys only merge into it.
+                if (wholeFile) {
+                    Text(
+                        text = stringResource(R.string.ui_ventoy_apply_whole_file, destination),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.ui_ventoy_apply_source, plan.source.label()),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.ui_ventoy_apply_destination, destination),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.ui_ventoy_apply_counts, sets, removed),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (plan.settings.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.ui_ventoy_apply_no_rows),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 plan.settings.forEach { setting ->
                     Text(
                         text = "${setting.key} = ${controlValueText(setting.key, setting.value, removeLabel)}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
-                    )
-                }
-                // A whole-document import writes its source file even when the editor
-                // staged extra rows; name that file whenever it is not the default one.
-                if (plan.source !is usb.ventoy.VentoySettingsSource.Default) {
-                    Text(
-                        text = plan.source.label(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

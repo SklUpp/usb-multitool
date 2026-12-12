@@ -43,10 +43,8 @@ internal object FilesPickTransitions {
         val partition =
             when {
                 explicit != null -> state.filesVolumes.firstOrNull { it.id == explicit }
-                intent.purpose == FilesPickPurpose.RawSource ->
-                    state.selectedPartitionId?.let { id ->
-                        state.filesVolumes.firstOrNull { it.id == id }
-                    }
+                // Raw write must never pin the synthetic whole-disk files volume.
+                intent.purpose == FilesPickPurpose.RawSource -> state.selectedPartition()
                 else -> state.ventoyDataPartition()
             }
         val path = safePickPath(intent.initialPath)

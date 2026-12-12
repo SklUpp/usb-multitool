@@ -356,6 +356,8 @@ enum class UiMessageKey {
     SettingsSourceUnavailable,
     /** exFAT check/repair requires an attached exFAT partition selected on Partitions. */
     ExfatPartitionRequired,
+    /** No dirty check outcome enables repair; a clean/repaired one is stale. */
+    ExfatCheckRequired,
     /** Persistence draft is incomplete: path, label and positive size are mandatory. */
     PersistenceInvalid,
     /** Debian/Kali needs the extra `/persistence.conf` acknowledgement. */
@@ -368,6 +370,44 @@ enum class UiMessageKey {
     ReconnectUsbRequested,
     /** Mass-storage device only exposes UAS; the BOT engine cannot open it. */
     UasDeviceUnsupported,
+
+    /** A binding target image disappeared from the fresh candidate list. */
+    VentoyImageMissing,
+    /** The image list moved between render and link; nothing was linked. */
+    VentoyImageListChanged,
+    /** The bound image set changed between render and unlink; nothing was removed. */
+    VentoyBindingsChanged,
+    /** Args = number of bindings about to be removed. */
+    VentoyUnlinkConfirm,
+    /** Args = number of bindings being removed. */
+    VentoyUnlinking,
+    /** The frozen generation plan no longer matches the live one. */
+    VentoyGenerationPlanChanged,
+    /** The loaded XML is unreadable and cannot be extended in place. */
+    VentoyXmlCannotExtend,
+    /** The stick was replaced while the generator decision was live. */
+    VentoyAttachmentChanged,
+    /** Args = target path that already exists. */
+    VentoyImportExists,
+    /** Args = chosen ISO name that is not on the Ventoy data partition. */
+    VentoyIsoNotOnDataPartition,
+    /** Args = target name whose import waits for a quiet device. */
+    VentoyImportWaiting,
+    /** The cached release recovery cannot download an unpinned upstream silently. */
+    VentoyRecoveryNeedsPinnedRelease,
+
+    /** Control-list validation after the editor staged rows. */
+    VentoyControlKeyEmpty,
+    /** Args = maximum key length. */
+    VentoyControlKeyTooLong,
+    VentoyControlKeyCharset,
+    /** Args = maximum value length. */
+    VentoyControlValueTooLong,
+    VentoyControlValueControlChars,
+    /** Args = key, expected values, actual value. */
+    VentoyControlValueNotAllowed,
+    /** Args = duplicated key. */
+    VentoyControlDuplicateKey,
 }
 
 /**
