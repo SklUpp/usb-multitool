@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -62,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -721,7 +723,11 @@ internal fun AutounattendSection(
                         .fillMaxWidth()
                         .heightIn(max = 360.dp),
                 ) {
-                items(candidates?.images.orEmpty(), key = { it.imagePath }) { image ->
+                items(
+                    items = candidates?.images.orEmpty(),
+                    key = { it.imagePath },
+                    contentType = { "image" },
+                ) { image ->
                     val selectable = image.problem == null && !image.bound
                     val checked = image.imagePath in selected
                     PopupChoiceBlock(
@@ -1087,7 +1093,7 @@ internal fun GlobalSettingsCard(
                     // Staged successfully; keep pending and drop the cancel baseline.
                     editorOpen = false
                     editorBaseline = null
-                    // The reducer freezes this exact plan; the host renders the review.
+                    // The reducer freezes this exact plan; the host asks to write it.
                     onIntent(UiIntent.RequestApplyVentoyControls)
                 },
             )
@@ -1257,8 +1263,8 @@ private fun GlobalSettingsEditorDialog(
             applyProblem = context.resources.getString(R.string.settings_problem_no_changes)
         } else {
             applyProblem = null
-            // Stage only: the parked apply decision asks before anything reaches the stick.
-            // Applying here would empty pending before the review could render it.
+            // Stage only: the parked write confirmation asks before anything reaches the stick.
+            // Writing here would empty pending before the confirmation could render it.
             onIntent(
                 UiIntent.CommitVentoyControls(
                     removedKeys = renamedOrDeleted + knownRemoved,
@@ -1271,14 +1277,19 @@ private fun GlobalSettingsEditorDialog(
         }
     }
     val closeLabel = stringResource(R.string.action_cancel)
-    // Step one only stages rows and opens the write review; the host action is "Write".
-    val applyLabel = stringResource(R.string.ui_ventoy_settings_review)
+    // The editor only stages rows: this action opens the single write confirmation.
+    val applyLabel = stringResource(R.string.ui_ventoy_settings_apply)
     val listState = rememberLazyListState()
     val officialKeySet = remember(state.ventoyControlKeyCatalog) {
         state.ventoyControlKeyCatalog?.keys?.map { it.key }?.toSet().orEmpty()
     }
-    val officialDrafts = drafts.filter { it.key in officialKeySet }
-    val customDrafts = drafts.filter { it.key !in officialKeySet }
+    // Filtered once per draft change instead of on every recomposition.
+    val officialDrafts by remember(officialKeySet, drafts) {
+        derivedStateOf { drafts.filter { it.key in officialKeySet } }
+    }
+    val customDrafts by remember(officialKeySet, drafts) {
+        derivedStateOf { drafts.filter { it.key !in officialKeySet } }
+    }
     BasicAlertDialog(
         onDismissRequest = { requestClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1346,6 +1357,7 @@ private fun GlobalSettingsEditorDialog(
                         items(
                             items = VentoyControlCatalog.known,
                             key = { "known:${it.key}" },
+                            contentType = { "known-control" },
                         ) { known ->
                             KnownControlRow(
                                 known,
@@ -1373,6 +1385,7 @@ private fun GlobalSettingsEditorDialog(
                         items(
                             items = officialDrafts,
                             key = { "official:${it.id}" },
+                            contentType = { "official-control" },
                         ) { draft ->
                             EditablePairRow(
                                 draft = draft,
@@ -1415,6 +1428,7 @@ private fun GlobalSettingsEditorDialog(
                         items(
                             items = customDrafts,
                             key = { "custom:${it.id}" },
+                            contentType = { "custom-control" },
                         ) { draft ->
                             EditablePairRow(
                                 draft = draft,
@@ -1890,34 +1904,39 @@ private fun EditablePairRow(
 }
 
 /** Short, localized semantics for every key bundled with the pinned Ventoy release. */
+private fun ventoyKeyDescriptionRes(key: String): Int? =
+    when (key) {
+        "VTOY_MENU_LANGUAGE" -> R.string.ventoy_key_menu_language
+        "VTOY_DEFAULT_SEARCH_ROOT" -> R.string.ventoy_key_default_search_root
+        "VTOY_SECURE_BOOT_POLICY" -> R.string.ventoy_key_secure_boot_policy
+        "VTOY_WIN_UEFI_RES_LOCK" -> R.string.ventoy_key_win_uefi_res_lock
+        "VTOY_WIN11_BYPASS_CHECK" -> R.string.ventoy_key_win11_bypass_check
+        "VTOY_WIN11_BYPASS_NRO" -> R.string.ventoy_key_win11_bypass_nro
+        "VTOY_DEFAULT_MENU_MODE" -> R.string.ventoy_key_default_menu_mode
+        "VTOY_MENU_TIMEOUT" -> R.string.ventoy_key_menu_timeout
+        "VTOY_DEFAULT_IMAGE" -> R.string.ventoy_key_default_image
+        "VTOY_MAX_SEARCH_LEVEL" -> R.string.ventoy_key_max_search_level
+        "VTOY_SECONDARY_BOOT_MENU" -> R.string.ventoy_key_secondary_boot_menu
+        "VTOY_SHOW_PASSWORD_ASTERISK" -> R.string.ventoy_key_show_password_asterisk
+        "VTOY_SECONDARY_TIMEOUT" -> R.string.ventoy_key_secondary_timeout
+        "VTOY_DEFAULT_KBD_LAYOUT" -> R.string.ventoy_key_default_kbd_layout
+        "VTOY_TREE_VIEW_MENU_STYLE" -> R.string.ventoy_key_tree_view_menu_style
+        "VTOY_FILT_DOT_UNDERSCORE_FILE" -> R.string.ventoy_key_filt_dot_underscore_file
+        "VTOY_SORT_CASE_SENSITIVE" -> R.string.ventoy_key_sort_case_sensitive
+        "VTOY_VHD_NO_WARNING" -> R.string.ventoy_key_vhd_no_warning
+        "VTOY_FILE_FLT_ISO" -> R.string.ventoy_key_file_flt_iso
+        "VTOY_FILE_FLT_WIM" -> R.string.ventoy_key_file_flt_wim
+        "VTOY_FILE_FLT_EFI" -> R.string.ventoy_key_file_flt_efi
+        "VTOY_FILE_FLT_IMG" -> R.string.ventoy_key_file_flt_img
+        "VTOY_FILE_FLT_VHD" -> R.string.ventoy_key_file_flt_vhd
+        "VTOY_FILE_FLT_VTOY" -> R.string.ventoy_key_file_flt_vtoy
+        else -> null
+    }
+
+/** Localized form of [ventoyKeyDescriptionRes]; null when the release ships no label. */
 @Composable
-private fun ventoyKeyShortDescription(key: String): String? = when (key) {
-    "VTOY_MENU_LANGUAGE" -> stringResource(R.string.ventoy_key_menu_language)
-    "VTOY_DEFAULT_SEARCH_ROOT" -> stringResource(R.string.ventoy_key_default_search_root)
-    "VTOY_SECURE_BOOT_POLICY" -> stringResource(R.string.ventoy_key_secure_boot_policy)
-    "VTOY_WIN_UEFI_RES_LOCK" -> stringResource(R.string.ventoy_key_win_uefi_res_lock)
-    "VTOY_WIN11_BYPASS_CHECK" -> stringResource(R.string.ventoy_key_win11_bypass_check)
-    "VTOY_WIN11_BYPASS_NRO" -> stringResource(R.string.ventoy_key_win11_bypass_nro)
-    "VTOY_DEFAULT_MENU_MODE" -> stringResource(R.string.ventoy_key_default_menu_mode)
-    "VTOY_MENU_TIMEOUT" -> stringResource(R.string.ventoy_key_menu_timeout)
-    "VTOY_DEFAULT_IMAGE" -> stringResource(R.string.ventoy_key_default_image)
-    "VTOY_MAX_SEARCH_LEVEL" -> stringResource(R.string.ventoy_key_max_search_level)
-    "VTOY_SECONDARY_BOOT_MENU" -> stringResource(R.string.ventoy_key_secondary_boot_menu)
-    "VTOY_SHOW_PASSWORD_ASTERISK" -> stringResource(R.string.ventoy_key_show_password_asterisk)
-    "VTOY_SECONDARY_TIMEOUT" -> stringResource(R.string.ventoy_key_secondary_timeout)
-    "VTOY_DEFAULT_KBD_LAYOUT" -> stringResource(R.string.ventoy_key_default_kbd_layout)
-    "VTOY_TREE_VIEW_MENU_STYLE" -> stringResource(R.string.ventoy_key_tree_view_menu_style)
-    "VTOY_FILT_DOT_UNDERSCORE_FILE" -> stringResource(R.string.ventoy_key_filt_dot_underscore_file)
-    "VTOY_SORT_CASE_SENSITIVE" -> stringResource(R.string.ventoy_key_sort_case_sensitive)
-    "VTOY_VHD_NO_WARNING" -> stringResource(R.string.ventoy_key_vhd_no_warning)
-    "VTOY_FILE_FLT_ISO" -> stringResource(R.string.ventoy_key_file_flt_iso)
-    "VTOY_FILE_FLT_WIM" -> stringResource(R.string.ventoy_key_file_flt_wim)
-    "VTOY_FILE_FLT_EFI" -> stringResource(R.string.ventoy_key_file_flt_efi)
-    "VTOY_FILE_FLT_IMG" -> stringResource(R.string.ventoy_key_file_flt_img)
-    "VTOY_FILE_FLT_VHD" -> stringResource(R.string.ventoy_key_file_flt_vhd)
-    "VTOY_FILE_FLT_VTOY" -> stringResource(R.string.ventoy_key_file_flt_vtoy)
-    else -> null
-}
+private fun ventoyKeyShortDescription(key: String): String? =
+    ventoyKeyDescriptionRes(key)?.let { stringResource(it) }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1957,158 +1976,139 @@ private fun KnownControlRow(
         "VTOY_WIN11_BYPASS_NRO" -> stringResource(R.string.wave4_win11_local_account)
         else -> knownControlTitle(known.key)
     }
-    val keyHint = when (known.key) {
-        "VTOY_WIN11_BYPASS_CHECK" -> R.string.settings_win11_hint
-        "VTOY_WIN11_BYPASS_NRO" -> R.string.settings_win11_nro_hint
+    val helpText = when (known.key) {
+        "VTOY_WIN11_BYPASS_CHECK" -> stringResource(R.string.settings_win11_hint)
+        "VTOY_WIN11_BYPASS_NRO" -> stringResource(R.string.settings_win11_nro_hint)
         else -> null
     }
+    val expectedText = when (known.key) {
+        "VTOY_WIN11_BYPASS_CHECK", "VTOY_WIN11_BYPASS_NRO" ->
+            stringResource(R.string.ui_ventoy_known_expected_binary)
+        else -> known.expected
+    }
     val shortHint = ventoyKeyShortDescription(known.key)
-    var optionsExpanded by remember(known.key) { mutableStateOf(false) }
+    var expanded by remember(known.key) { mutableStateOf(false) }
+    val expandLabel = stringResource(
+        if (expanded) R.string.diagnostics_collapse else R.string.diagnostics_expand,
+    )
+    val expandedState = stringResource(
+        if (expanded) R.string.diagnostics_expanded else R.string.diagnostics_collapsed,
+    )
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (booleanKey) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(
-                        value = effectiveValue == "1",
-                        enabled = actionsEnabled,
-                        role = Role.Switch,
-                        onValueChange = { enabled ->
-                            onIntent(
-                                UiIntent.StageVentoyControl(
-                                    known.key,
-                                    if (enabled) "1" else "0",
-                                ),
-                            )
-                        },
+        // One title line only. The row expands the details; the switch is an independent
+        // target, so tapping the title while reading can never flip the value.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(
+                    onClickLabel = expandLabel,
+                    role = Role.Button,
+                ) { expanded = !expanded }
+                .semantics { stateDescription = expandedState },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = humanTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = known.key,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
                     ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = humanTitle, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = known.key,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    shortHint?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!booleanKey && !expanded) {
                     Text(
                         text = stringResource(R.string.settings_current, current),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    stagedText?.let {
-                        Text(
-                            text = stringResource(R.string.ui_ventoy_staged_value, it),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                Switch(
-                    checked = effectiveValue == "1",
-                    onCheckedChange = null,
-                    enabled = actionsEnabled,
-                )
-                keyHint?.let {
-                    InfoHelpButton(infoTitle = humanTitle, infoText = stringResource(it))
                 }
             }
-        } else {
-            val expandLabel = stringResource(
-                if (optionsExpanded) R.string.diagnostics_collapse
-                else R.string.diagnostics_expand,
+            if (booleanKey) {
+                Switch(
+                    checked = effectiveValue == "1",
+                    onCheckedChange = { enabled ->
+                        onIntent(
+                            UiIntent.StageVentoyControl(
+                                known.key,
+                                if (enabled) "1" else "0",
+                            ),
+                        )
+                    },
+                    enabled = actionsEnabled,
+                )
+            }
+            GlyphIcon(
+                glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
+                size = 20.dp,
             )
-            val expandedState = stringResource(
-                if (optionsExpanded) R.string.diagnostics_expanded
-                else R.string.diagnostics_collapsed,
-            )
-            Row(
+        }
+        if (expanded) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable(
-                        onClickLabel = expandLabel,
-                        role = Role.Button,
-                    ) { optionsExpanded = !optionsExpanded }
-                    .semantics { stateDescription = expandedState },
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                shortHint?.let {
+                    Text(text = it, style = MaterialTheme.typography.bodySmall)
+                }
+                helpText?.let {
                     Text(
-                        text = humanTitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = known.key,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    shortHint?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.settings_current, current),
+                        text = stringResource(R.string.ui_ventoy_known_help, it),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    stagedText?.let {
-                        Text(
-                            text = stringResource(R.string.ui_ventoy_staged_value, it),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    if (optionsExpanded) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(0.dp),
-                            modifier = Modifier.padding(top = 4.dp),
-                        ) {
-                            known.allowed.forEach { option ->
-                                TextButton(
-                                    onClick = {
-                                        onIntent(UiIntent.StageVentoyControl(known.key, option))
-                                    },
-                                    enabled = actionsEnabled,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                ) { Text(knownOptionLabel(known.key, option)) }
-                            }
-                        }
-                    }
                 }
-                val toggleValuesLabel = stringResource(R.string.settings_toggle_values)
-                IconButton(
-                    onClick = { optionsExpanded = !optionsExpanded },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .semantics { contentDescription = toggleValuesLabel },
-                ) {
-                    GlyphIcon(
-                        glyph = if (optionsExpanded) Glyph.ChevronUp else Glyph.ChevronDown,
-                        size = 18.dp,
+                Text(
+                    text = stringResource(R.string.ui_ventoy_known_expected, expectedText),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.ui_ventoy_known_allowed,
+                        known.allowed.joinToString(", "),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.ui_ventoy_known_on_stick, current),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                stagedText?.let {
+                    Text(
+                        text = stringResource(R.string.ui_ventoy_staged_value, it),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                keyHint?.let {
-                    InfoHelpButton(infoTitle = humanTitle, infoText = stringResource(it))
+                if (!booleanKey) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        known.allowed.forEach { option ->
+                            TextButton(
+                                onClick = {
+                                    onIntent(UiIntent.StageVentoyControl(known.key, option))
+                                },
+                                enabled = actionsEnabled,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) { Text(knownOptionLabel(known.key, option)) }
+                        }
+                    }
                 }
             }
         }
@@ -2444,6 +2444,28 @@ private fun OfficialControlKeyPickerDialog(
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
     val selected = defs.firstOrNull { it.key == selectedKey }
+    var query by remember { mutableStateOf("") }
+    // Filter on query/catalog changes only; a selected key stays visible while its value
+    // editor is in use, even when the new query no longer matches it.
+    val filteredDefs = remember(defs, query, selectedKey, resources) {
+        if (query.isBlank()) {
+            defs
+        } else {
+            val matches = defs.filter { def ->
+                controlKeyMatchesQuery(
+                    def.key,
+                    ventoyKeyDescriptionRes(def.key)?.let { resources.getString(it) },
+                    query,
+                )
+            }
+            val pinned = defs.firstOrNull { it.key == selectedKey }
+            if (pinned != null && matches.none { it.key == pinned.key }) {
+                listOf(pinned) + matches
+            } else {
+                matches
+            }
+        }
+    }
     LaunchedEffect(defs) {
         if (selectedKey != null && defs.none { it.key == selectedKey }) {
             selectedKey = null
@@ -2537,6 +2559,36 @@ private fun OfficialControlKeyPickerDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (defs.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = {
+                            query = it
+                            problem = null
+                        },
+                        label = { Text(stringResource(R.string.ui_ventoy_key_search)) },
+                        singleLine = true,
+                        enabled = state.actionsEnabled,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (query.isNotBlank()) {
+                        Text(
+                            text = if (filteredDefs.isEmpty()) {
+                                stringResource(R.string.ui_ventoy_key_search_empty, query.trim())
+                            } else {
+                                stringResource(
+                                    R.string.ui_ventoy_key_search_count,
+                                    filteredDefs.size,
+                                    defs.size,
+                                )
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -2545,7 +2597,7 @@ private fun OfficialControlKeyPickerDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(
-                        items = defs,
+                        items = filteredDefs,
                         key = { it.key },
                         contentType = { "control-key" },
                     ) { def ->
@@ -2746,69 +2798,96 @@ internal fun LayoutConfirmDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.layout_confirm_title)) },
         text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
+            // Virtualized so a long partition plan cannot outgrow the dialog text slot;
+            // the actions stay outside this list and remain reachable.
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 440.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.layout_confirm_body),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                xmlName?.let { name ->
+                item(key = "intro") {
                     Text(
-                        text = stringResource(R.string.ui_ventoy_layout_xml, name),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = stringResource(R.string.layout_confirm_body),
+                        style = MaterialTheme.typography.bodySmall,
                     )
+                }
+                xmlName?.let { name ->
+                    item(key = "xml") {
+                        Text(
+                            text = stringResource(R.string.ui_ventoy_layout_xml, name),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 confirmation.diskId?.let { id ->
-                    Text(
-                        text = stringResource(R.string.layout_disk_id, id),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    item(key = "disk-id") {
+                        Text(
+                            text = stringResource(R.string.layout_disk_id, id),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
                 confirmation.declaredSizeMb?.let { size ->
-                    Text(
-                        text = stringResource(R.string.layout_disk_size_declared, size),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    item(key = "declared-size") {
+                        Text(
+                            text = stringResource(R.string.layout_disk_size_declared, size),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
                 confirmation.totalMb?.let { total ->
-                    Text(
-                        text = stringResource(R.string.layout_total, total),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    item(key = "total") {
+                        Text(
+                            text = stringResource(R.string.layout_total, total),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
                 confirmation.remainingMb?.let { remaining ->
+                    item(key = "remaining") {
+                        Text(
+                            text = stringResource(R.string.layout_remaining, remaining),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                item(key = "install-target") {
+                    val partition = confirmation.installTargetPartitionId
+                    if (partition != null) {
+                        Text(
+                            text = stringResource(R.string.layout_install_target, partition),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.layout_no_install_target),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        )
+                    }
+                }
+                item(key = "partitions") {
                     Text(
-                        text = stringResource(R.string.layout_remaining, remaining),
+                        text = stringResource(
+                            R.string.layout_partitions,
+                            confirmation.partitionCount,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                confirmation.installTargetPartitionId?.let { partition ->
-                    Text(
-                        text = stringResource(R.string.layout_install_target, partition),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                } ?: Text(
-                    text = stringResource(R.string.layout_no_install_target),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                )
-                Text(
-                    text = stringResource(R.string.layout_partitions, confirmation.partitionCount),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                confirmation.partitions.forEachIndexed { index, partition ->
+                itemsIndexed(
+                    items = confirmation.partitions,
+                    key = { index, _ -> "partition:$index" },
+                    contentType = { _, _ -> "partition" },
+                ) { index, partition ->
                     Text(
                         text = stringResource(
                             R.string.layout_partition_line,
@@ -2820,22 +2899,24 @@ internal fun LayoutConfirmDialog(
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
-                if (confirmation.wipe) {
-                    Text(
-                        text = stringResource(R.string.layout_wipe),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    )
-                } else {
-                    // Not wiping is the safe branch: never paint it as an error.
-                    Text(
-                        text = stringResource(R.string.layout_no_wipe_rewrite),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                item(key = "wipe") {
+                    if (confirmation.wipe) {
+                        Text(
+                            text = stringResource(R.string.layout_wipe),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        )
+                    } else {
+                        // Not wiping is the safe branch: never paint it as an error.
+                        Text(
+                            text = stringResource(R.string.layout_no_wipe_rewrite),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         },

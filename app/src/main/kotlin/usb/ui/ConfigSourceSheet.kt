@@ -1,6 +1,10 @@
 package usb.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -31,52 +35,69 @@ internal fun ConfigSourceSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 1.dp,
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-        )
-        if (defaultPath != null && onDefault != null) {
-            PopupChoiceBlock(enabled = stickEnabled, onClick = onDefault) {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.config_use_default)) },
-                    supportingContent = { Text(defaultPath) },
-                    leadingContent = {
-                        Icon(
-                            painterResource(R.drawable.ic_pick_file_usb_duotone),
-                            contentDescription = null,
-                        )
-                    },
-                    colors = androidx.compose.material3.ListItemDefaults.colors(
-                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                    ),
+        // Stable keys and a ceiling keep the sheet usable at fontScale 2.0 and let the
+        // list stay lazy if more sources appear later.
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item(key = "title") {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 )
             }
-        }
-        PopupChoiceBlock(enabled = stickEnabled, onClick = onStick) {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.raw_choose_stick)) },
-                supportingContent = if (stickEnabled) null else {
-                    { Text(stringResource(R.string.ventoy_pick_stick_unavailable)) }
-                },
-                leadingContent = {
-                    Icon(painterResource(R.drawable.ic_pick_file_usb_duotone), contentDescription = null)
-                },
-                colors = androidx.compose.material3.ListItemDefaults.colors(
-                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                ),
-            )
-        }
-        PopupChoiceBlock(onClick = onPhone) {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.raw_choose_phone)) },
-                leadingContent = {
-                    Icon(painterResource(R.drawable.ic_pick_file_phone_duotone), contentDescription = null)
-                },
-                colors = androidx.compose.material3.ListItemDefaults.colors(
-                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                ),
-            )
+            if (defaultPath != null && onDefault != null) {
+                item(key = "default") {
+                    PopupChoiceBlock(enabled = stickEnabled, onClick = onDefault) {
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.config_use_default)) },
+                            supportingContent = { Text(defaultPath) },
+                            leadingContent = {
+                                Icon(
+                                    painterResource(R.drawable.ic_pick_file_usb_duotone),
+                                    contentDescription = null,
+                                )
+                            },
+                            colors = androidx.compose.material3.ListItemDefaults.colors(
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            ),
+                        )
+                    }
+                }
+            }
+            item(key = "stick") {
+                PopupChoiceBlock(enabled = stickEnabled, onClick = onStick) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.raw_choose_stick)) },
+                        supportingContent = if (stickEnabled) null else {
+                            { Text(stringResource(R.string.ventoy_pick_stick_unavailable)) }
+                        },
+                        leadingContent = {
+                            Icon(painterResource(R.drawable.ic_pick_file_usb_duotone), contentDescription = null)
+                        },
+                        colors = androidx.compose.material3.ListItemDefaults.colors(
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                    )
+                }
+            }
+            item(key = "phone") {
+                PopupChoiceBlock(onClick = onPhone) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.raw_choose_phone)) },
+                        leadingContent = {
+                            Icon(painterResource(R.drawable.ic_pick_file_phone_duotone), contentDescription = null)
+                        },
+                        colors = androidx.compose.material3.ListItemDefaults.colors(
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                    )
+                }
+            }
         }
     }
 }

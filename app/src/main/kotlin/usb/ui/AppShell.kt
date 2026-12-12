@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -759,8 +760,9 @@ private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
 }
 
 /**
- * Exact staged control list frozen when the review opened. Confirm writes that plan
- * verbatim; dismiss only clears it.
+ * Exact staged control list frozen when the write confirmation opened. Confirm writes
+ * that plan verbatim; dismiss only clears it. This is the single confirmation before
+ * anything reaches the stick.
  */
 @Composable
 private fun VentoyApplyDecisionDialog(
@@ -776,49 +778,64 @@ private fun VentoyApplyDecisionDialog(
     val sets = plan.settings.size - removed
     AppAlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.ui_ventoy_apply_review_title)) },
+        title = { Text(stringResource(R.string.ui_ventoy_write_confirm_title)) },
         text = {
-            Column(
+            // Bounded and virtualized: the exact rows can be dozens long, while the
+            // confirm/cancel actions stay outside the list and always visible.
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .heightIn(max = 320.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // Name what is written and where before the exact rows: a whole-document
-                // import replaces the destination file, staged keys only merge into it.
                 if (wholeFile) {
+                    item(key = "whole-file") {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // Name what is written and where before the exact rows: a
+                            // whole-document import replaces the destination file.
+                            Text(
+                                text = stringResource(R.string.ui_ventoy_apply_whole_file, destination),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                text = stringResource(R.string.ui_ventoy_apply_source, plan.source.label()),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                item(key = "destination") {
                     Text(
-                        text = stringResource(R.string.ui_ventoy_apply_whole_file, destination),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        text = stringResource(R.string.ui_ventoy_apply_source, plan.source.label()),
+                        text = stringResource(R.string.ui_ventoy_apply_destination, destination),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(
-                    text = stringResource(R.string.ui_ventoy_apply_destination, destination),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(R.string.ui_ventoy_apply_counts, sets, removed),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (plan.settings.isEmpty()) {
+                item(key = "counts") {
                     Text(
-                        text = stringResource(R.string.ui_ventoy_apply_no_rows),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = stringResource(R.string.ui_ventoy_apply_counts, sets, removed),
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                plan.settings.forEach { setting ->
+                if (plan.settings.isEmpty()) {
+                    item(key = "no-rows") {
+                        Text(
+                            text = stringResource(R.string.ui_ventoy_apply_no_rows),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                itemsIndexed(
+                    items = plan.settings,
+                    key = { index, _ -> "setting:$index" },
+                    contentType = { _, _ -> "setting" },
+                ) { _, setting ->
                     Text(
                         text = "${setting.key} = ${controlValueText(setting.key, setting.value, removeLabel)}",
                         style = MaterialTheme.typography.labelSmall.copy(

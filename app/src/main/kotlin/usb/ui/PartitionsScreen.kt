@@ -17,7 +17,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -76,9 +76,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
-import kotlin.math.ceil
-import kotlin.math.floor
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -98,7 +95,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.KeyboardActions
@@ -1508,10 +1504,12 @@ private fun PartitionFormatSheet(
     if (target == null) return
     val stale = !target.matches(latestState)
     val targetName = selected?.name?.ifBlank { selected.id } ?: target.partitionId
+    // The catalog is static; hoist it so the sheet does not rebuild the list per frame.
+    val formats = remember { FormatCatalog.supportedFormatIds() }
     var formatChoice by remember(target) {
         mutableStateOf(
             selected?.filesystemId
-                ?.takeIf { it in FormatCatalog.supportedFormatIds() }
+                ?.takeIf { it in formats }
                 ?: state.selectedFormatId,
         )
     }
@@ -1525,7 +1523,6 @@ private fun PartitionFormatSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(bottom = 16.dp),
         ) {
             Text(
@@ -1548,8 +1545,20 @@ private fun PartitionFormatSheet(
                         .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            Column(modifier = Modifier.selectableGroup()) {
-                FormatCatalog.supportedFormatIds().forEach { formatId ->
+            // Bounded, keyed list: the header and the confirm action stay fixed while
+            // only the format choices scroll. `fill = false` keeps the sheet compact
+            // when the list is short, while weight reserves space for the button first.
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(
+                    items = formats,
+                    key = { it.name },
+                ) { formatId ->
                     val formatSelected = formatChoice == formatId
                     PopupChoiceBlock(
                         selected = formatSelected,
@@ -1821,6 +1830,7 @@ private fun SelectedPartitionActionsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 560.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp),
         ) {
@@ -2969,9 +2979,10 @@ private fun assessRawRange(
 }
 
 /**
- * Exact LBA overview: proportional widths follow diskSectorCount with
- * leading/internal/trailing gaps. Segments label themselves only when wide enough;
- * tiny segments stay selectable in the partition list and dropdown.
+ * Exact LBA overview: one fixed-height, viewport-filling proportional row over
+ * diskSectorCount with leading/internal/trailing gaps. It never scrolls; segments
+ * label themselves only when wide enough, and narrow ones stay selectable through
+ * the partition dropdown and their name/filesystem/size a11y description.
  * Invalid geometry shows a localized reason instead of a map.
  */
 private data class StripSegment(
@@ -2994,10 +3005,6 @@ private data class StripVisibility(
     val gap: Boolean,
 )
 
-private data class StripWidths(
-    val widths: List<Dp>,
-    val contentWidth: Dp,
-)
 private fun segmentStart(segment: StripSegment): ULong =
     segment.partition?.startLba ?: segment.free?.startLba ?: segment.gapStart ?: 0UL
 
@@ -3131,66 +3138,24 @@ private fun PartitionSelectStrip(
         }
         StripVisibility(special, reserved, partition, free, gap)
     }
+    // Fixed height: no vertical padding, so every segment fills the strip edge to edge.
+    val stripHeight = 52.dp
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .height(stripHeight)
             .clip(stripShape)
             .border(1.dp, outlineVariant, stripShape),
     ) {
-        // Keep tiny partitions selectable without hiding larger proportions. When the
-        // minimum widths no longer fit, the strip scrolls instead of collapsing to pixels.
-        val density = LocalDensity.current
-        val strip = remember(segments, maxWidth, canCreateFree, density) {
-            val viewportPx = with(density) { maxWidth.roundToPx() }
-            val minimumPx = with(density) { 48.dp.roundToPx() }
-            val widthsPx = stripSegmentWidthsPx(
-                spans = segments.map(::segmentSpan),
-                interactive = segments.map { segment ->
-                    segment.partition != null ||
-                        (segment.free != null && canCreateFree(segment.free))
-                },
-                totalSectors = diskSectorCount,
-                viewportPx = viewportPx,
-                minimumPx = minimumPx,
-            )
-            StripWidths(
-                widths = with(density) { widthsPx.map { it.toDp() } },
-                contentWidth = with(density) { widthsPx.sum().toDp() },
-            )
-        }
-        val widths = strip.widths
-        val contentWidth = strip.contentWidth
-        val stripScroll = rememberScrollState()
-        LaunchedEffect(
-            state.selectedPartitionId,
-            widths,
-            contentWidth,
-            maxWidth,
-            stripScroll.maxValue,
-        ) {
-            // Widths can shrink when partitions change; a stale scroll offset would then
-            // draw the strip shifted past the left edge.
-            if (stripScroll.value > stripScroll.maxValue) {
-                stripScroll.scrollTo(stripScroll.maxValue)
+        // One proportional row fills the viewport exactly. Row distributes the pixel
+        // remainder deterministically, so the strip never scrolls, has no per-segment
+        // tap floor, and no segment or selection border can land outside the card.
+        // Narrow segments stay selectable through the dropdown and the a11y description.
+        val approximateWidths = remember(segments, maxWidth, diskSectorCount) {
+            val total = diskSectorCount.toDouble()
+            segments.map { segment ->
+                maxWidth * (segmentSpan(segment).toDouble() / total).toFloat()
             }
-            val selectedId = state.selectedPartitionId ?: return@LaunchedEffect
-            if (contentWidth <= maxWidth) return@LaunchedEffect
-            val index = segments.indexOfFirst { it.partition?.id == selectedId }
-            if (index < 0) return@LaunchedEffect
-            val before = widths.take(index).fold(0.dp) { total, width -> total + width }
-            // Reveal the selection with the least movement. Centring it pushed the start
-            // of the strip (and the selected border near an edge) off-screen on open.
-            val (beforePx, widthPx, viewportPx) = with(density) {
-                Triple(before.toPx(), widths[index].toPx(), maxWidth.toPx())
-            }
-            val current = stripScroll.value.toFloat()
-            val target = when {
-                beforePx < current -> beforePx
-                beforePx + widthPx > current + viewportPx -> beforePx + widthPx - viewportPx
-                else -> return@LaunchedEffect
-            }
-            stripScroll.animateScrollTo(target.toInt().coerceIn(0, stripScroll.maxValue))
         }
         val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
         fun sizeLabel(segment: StripSegment): String {
@@ -3200,15 +3165,7 @@ private fun PartitionSelectStrip(
         }
         Row(
             modifier = Modifier
-                .then(
-                    if (contentWidth > maxWidth) {
-                        Modifier.horizontalScroll(stripScroll, overscrollEffect = null)
-                    } else {
-                        Modifier
-                    },
-                )
-                .width(contentWidth)
-                .heightIn(min = 52.dp)
+                .fillMaxSize()
                 .selectableGroup(),
         ) {
             segments.forEachIndexed { index, segment ->
@@ -3233,11 +3190,11 @@ private fun PartitionSelectStrip(
                     free != null -> freeInk
                     else -> gapInk
                 }
-                val segmentWidth = widths[index]
+                val segmentWidth = approximateWidths[index]
                 val segmentSizeLabel = sizeLabel(segment)
                 val description = when {
-                    partition != null -> buildString {
-                        append(
+                    partition != null -> buildList {
+                        add(
                             stringResource(
                                 R.string.partitions_strip_item_a11y_name,
                                 partition.name.ifBlank { partition.id },
@@ -3245,18 +3202,20 @@ private fun PartitionSelectStrip(
                         )
                         // Colour alone must not carry the special/reserved distinction.
                         if (partition.special) {
-                            append(", ")
-                            append(stringResource(R.string.partitions_strip_legend_special))
+                            add(stringResource(R.string.partitions_strip_legend_special))
                         }
                         if (partition.reserved) {
-                            append(", ")
-                            append(stringResource(R.string.partitions_strip_legend_reserved))
+                            add(stringResource(R.string.partitions_strip_legend_reserved))
                         }
-                        append(", ")
-                        append(segmentSizeLabel)
-                        append(", ")
-                        append(partition.filesystemLabel)
-                    }
+                        // Name, filesystem and size stay spoken even when the segment
+                        // itself is too narrow to draw a label.
+                        add(segmentSizeLabel)
+                        add(
+                            partition.filesystemLabel.ifEmpty {
+                                stringResource(R.string.partitions_strip_a11y_no_filesystem)
+                            },
+                        )
+                    }.joinToString(", ")
                     free != null && freeCreatable -> stringResource(
                         R.string.partitions_strip_free_tap_a11y,
                         segmentSizeLabel,
@@ -3266,7 +3225,7 @@ private fun PartitionSelectStrip(
                 }
                 Box(
                     modifier = Modifier
-                        .width(segmentWidth)
+                        .weight(segmentSpan(segment).toFloat())
                         .fillMaxHeight()
                         .background(fill)
                         .then(

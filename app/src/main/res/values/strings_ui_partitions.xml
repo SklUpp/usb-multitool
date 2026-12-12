@@ -16,6 +16,13 @@
     <string name="partitions_create_reason_damaged">Repair the damaged partition table before creating a partition.</string>
     <string name="partitions_create_capsule_erases">Changing the scheme erases the partition table and every partition on the disk.</string>
 
+    <!-- Layout strip: spoken filesystem when the partition has no recognized one. -->
+    <string name="partitions_strip_a11y_no_filesystem">No filesystem</string>
+
+    <!-- Partition dropdown filter, shown only for long partition layouts. -->
+    <string name="partitions_filter_hint">Filter partitions</string>
+    <string name="partitions_filter_empty">No matching partitions</string>
+
     <!-- Raw write: disabled reasons, field errors and pre-confirm summary. -->
     <string name="partitions_raw_write_blocked_heading">Write is unavailable:</string>
     <string name="partitions_raw_write_reason_busy">Wait for the current operation to finish.</string>

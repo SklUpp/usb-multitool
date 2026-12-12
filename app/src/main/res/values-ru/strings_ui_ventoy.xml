@@ -4,14 +4,14 @@
     <string name="ui_ventoy_phone_doc_copy_note">Документ телефона читается при выборе. «Записать» копирует всё его содержимое в /ventoy/ventoy.json на флешке.</string>
     <string name="ui_ventoy_import_copy_action">Скопировать выбранный файл на флешку…</string>
     <string name="ui_ventoy_import_copy_hint">Проверьте источник и назначение перед заменой /ventoy/ventoy.json.</string>
-    <string name="ui_ventoy_apply_review_title">Проверьте запись настроек</string>
+    <string name="ui_ventoy_write_confirm_title">Записать настройки на флешку?</string>
     <string name="ui_ventoy_apply_source">Источник: %1$s</string>
     <string name="ui_ventoy_apply_destination">Назначение: %1$s</string>
     <string name="ui_ventoy_apply_whole_file">Файл-источник целиком заменяет %1$s. Подготовленные строки, если есть, добавляются в него.</string>
     <string name="ui_ventoy_apply_counts">Задать: %1$d · удалить: %2$d</string>
     <string name="ui_ventoy_apply_no_rows">Подготовленных правок нет; файл записывается как есть.</string>
     <string name="ui_ventoy_install_to">Установить %1$s</string>
-    <string name="ui_ventoy_settings_review">Проверить</string>
+    <string name="ui_ventoy_settings_apply">Записать</string>
     <string name="ui_ventoy_settings_retry_install">Настройки не записаны. Запустите «Установить» или «Обновить» ещё раз.</string>
     <string name="ui_ventoy_staged_value">Подготовлено: %1$s</string>
     <string name="ui_ventoy_upstream_checking">Проверка версии на сервере…</string>
@@ -45,4 +45,12 @@
     <string name="ui_ventoy_msg_iso_not_on_data">%1$s отсутствует на разделе данных Ventoy; обновите список или импортируйте файл.</string>
     <string name="ui_ventoy_msg_recovery_unpinned">Релиз на сервере не закреплён; сначала подтвердите загрузку.</string>
     <string name="ui_ventoy_persistence_iso_not_image">Выберите файл ISO/IMG для persistence</string>
+    <string name="ui_ventoy_known_expected">Ожидается: %1$s</string>
+    <string name="ui_ventoy_known_expected_binary">0 или 1</string>
+    <string name="ui_ventoy_known_allowed">Допустимо: %1$s</string>
+    <string name="ui_ventoy_known_on_stick">На флешке: %1$s</string>
+    <string name="ui_ventoy_known_help">Справка: %1$s</string>
+    <string name="ui_ventoy_key_search">Поиск ключей</string>
+    <string name="ui_ventoy_key_search_empty">Нет ключей по запросу «%1$s»</string>
+    <string name="ui_ventoy_key_search_count">Показано %1$d из %2$d ключей</string>
 </resources>

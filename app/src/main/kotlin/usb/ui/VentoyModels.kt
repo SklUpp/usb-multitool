@@ -140,3 +140,23 @@ data class PendingAutounattendRawWrite(
         return result
     }
 }
+
+/**
+ * Case-insensitive catalogue search over a control key and its localized description.
+ * A blank query matches every key; the host check pins this behavior without Compose.
+ */
+fun controlKeyMatchesQuery(key: String, description: String?, query: String): Boolean {
+    val needle = query.trim()
+    if (needle.isEmpty()) return true
+    return key.contains(needle, ignoreCase = true) ||
+        description?.contains(needle, ignoreCase = true) == true
+}
+
+/** Keys matching [query], preserving catalogue order; [descriptionOf] may return null. */
+fun filterControlKeys(
+    keys: List<String>,
+    query: String,
+    descriptionOf: (String) -> String?,
+): List<String> =
+    if (query.isBlank()) keys
+    else keys.filter { controlKeyMatchesQuery(it, descriptionOf(it), query) }

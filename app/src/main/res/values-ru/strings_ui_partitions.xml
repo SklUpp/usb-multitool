@@ -16,6 +16,13 @@
     <string name="partitions_create_reason_damaged">Сначала восстановите поврежденную таблицу разделов.</string>
     <string name="partitions_create_capsule_erases">Смена схемы стирает таблицу разделов и все разделы на диске.</string>
 
+    <!-- Полоса разметки: произносимая файловая система, если раздел её не имеет. -->
+    <string name="partitions_strip_a11y_no_filesystem">Без файловой системы</string>
+
+    <!-- Фильтр выбора раздела, показывается только при длинной разметке. -->
+    <string name="partitions_filter_hint">Фильтр разделов</string>
+    <string name="partitions_filter_empty">Нет совпадений</string>
+
     <!-- Прямая запись: причины блокировки, ошибки полей и сводка перед подтверждением. -->
     <string name="partitions_raw_write_blocked_heading">Запись недоступна:</string>
     <string name="partitions_raw_write_reason_busy">Дождитесь завершения текущей операции.</string>

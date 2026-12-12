@@ -1439,9 +1439,16 @@ private fun FolderActionButton(
 }
 
 /**
+ * Menus longer than this get a filter field; smaller ones stay one-glance lists.
+ */
+private const val PARTITION_SEARCH_THRESHOLD = 8
+
+/**
  * One MD3 exposed dropdown for partition selection. The field shows only the current
  * partition; the menu repeats the main-list row format: name, filesystem/EFI badges,
  * free/size, LBA range and RO/RW. No ordinal.
+ * Long layouts get a filter row and a keyed, bounded list instead of one unbounded
+ * composition of every partition.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1481,8 +1488,27 @@ internal fun PartitionDropdown(
         return
     }
     val rowEnabled = enabled
-    LaunchedEffect(rowEnabled) {
+    var query by remember { mutableStateOf("") }
+    // Search only earns its row when the menu is long enough to be hard to scan.
+    val searchable = partitions.size > PARTITION_SEARCH_THRESHOLD
+    LaunchedEffect(rowEnabled, expanded, searchable) {
         if (!rowEnabled) expanded = false
+        if (!expanded || !searchable) query = ""
+    }
+    // Filter once per query change, never inside the item lambdas.
+    val visiblePartitions = remember(partitions, query, searchable) {
+        val needle = query.trim()
+        if (!searchable || needle.isEmpty()) {
+            partitions
+        } else {
+            partitions.filter { partition ->
+                partition.name.contains(needle, ignoreCase = true) ||
+                    partition.id.contains(needle, ignoreCase = true) ||
+                    partition.filesystemLabel.contains(needle, ignoreCase = true) ||
+                    partition.volumeLabel?.contains(needle, ignoreCase = true) == true ||
+                    partitionDisplayName(partition).contains(needle, ignoreCase = true)
+            }
+        }
     }
     ExposedDropdownMenuBox(
         expanded = expanded && rowEnabled,
@@ -1514,46 +1540,84 @@ internal fun PartitionDropdown(
         ExposedDropdownMenu(
             expanded = expanded && rowEnabled,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.heightIn(max = 360.dp),
+            modifier = Modifier.heightIn(max = 440.dp),
         ) {
-            partitions.forEach { partition ->
-                val isSelected = partition.id == selectedId
-                DropdownMenuItem(
-                    text = {
-                        PartitionOptionRow(
-                            partition = partition,
-                            selected = isSelected,
-                            access = writeAccessOf(partition),
-                            usage = filesystemUsageText(
-                                snapshot = usageOf(partition),
-                                phase = phaseOf(partition),
-                                totalBytes = partitionSizeBytes(
-                                    partition,
-                                    sectorSize,
-                                ),
-                            ),
-                            showLba = showLba,
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onSelect(partition.id)
-                    },
-                    trailingIcon = if (isSelected) {
+            if (searchable) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.partitions_filter_hint)) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    trailingIcon = if (query.isNotEmpty()) {
                         {
-                            GlyphIcon(
-                                glyph = Glyph.Check,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
+                            IconButton(onClick = { query = "" }) {
+                                GlyphIcon(glyph = Glyph.Close, size = 18.dp)
+                            }
                         }
                     } else {
                         null
                     },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .semantics { this.selected = isSelected },
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+            }
+            // Keyed and bounded: a 128-partition GPT stays cheap to open and scroll.
+            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                if (visiblePartitions.isEmpty()) {
+                    item(key = "partition-filter-empty") {
+                        Text(
+                            text = stringResource(R.string.partitions_filter_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+                items(
+                    items = visiblePartitions,
+                    key = { it.id },
+                ) { partition ->
+                    val isSelected = partition.id == selectedId
+                    DropdownMenuItem(
+                        text = {
+                            PartitionOptionRow(
+                                partition = partition,
+                                selected = isSelected,
+                                access = writeAccessOf(partition),
+                                usage = filesystemUsageText(
+                                    snapshot = usageOf(partition),
+                                    phase = phaseOf(partition),
+                                    totalBytes = partitionSizeBytes(
+                                        partition,
+                                        sectorSize,
+                                    ),
+                                ),
+                                showLba = showLba,
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            query = ""
+                            onSelect(partition.id)
+                        },
+                        trailingIcon = if (isSelected) {
+                            {
+                                GlyphIcon(
+                                    glyph = Glyph.Check,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { this.selected = isSelected },
+                    )
+                }
             }
         }
     }

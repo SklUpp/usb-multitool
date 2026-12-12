@@ -989,6 +989,22 @@ object UiStateHostCheck {
             require(alreadyMeasuring.state.rawExpectedSha256 == digest)
         }
 
+        // Official-key search: blank matches all, key and localized description are
+        // case-insensitive, and catalogue order survives filtering for stable list keys.
+        val catalogue = listOf("VTOY_MENU_TIMEOUT", "VTOY_SECURE_BOOT_POLICY", "VTOY_DEFAULT_IMAGE")
+        val descriptions = mapOf(
+            "VTOY_MENU_TIMEOUT" to "Menu timeout",
+            "VTOY_SECURE_BOOT_POLICY" to "Secure Boot policy",
+            "VTOY_DEFAULT_IMAGE" to "Меню по умолчанию",
+        )
+        val describe: (String) -> String? = { descriptions[it] }
+        require(filterControlKeys(catalogue, "", describe) == catalogue)
+        require(filterControlKeys(catalogue, "timeout", describe) == listOf("VTOY_MENU_TIMEOUT"))
+        require(filterControlKeys(catalogue, "BOOT", describe) == listOf("VTOY_SECURE_BOOT_POLICY"))
+        require(filterControlKeys(catalogue, "меню", describe) == listOf("VTOY_DEFAULT_IMAGE"))
+        require(filterControlKeys(catalogue, "no-such-key", describe).isEmpty())
+        require(controlKeyMatchesQuery("VTOY_MENU_TIMEOUT", null, "  "))
+
         // Files screen truthfulness: only guaranteed EFI protection is RO; no state claims a
         // verified RW yet, the folder path is rooted, and formats come from the name only.
         val efiProbe = PartitionTab(

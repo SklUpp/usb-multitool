@@ -4,14 +4,14 @@
     <string name="ui_ventoy_phone_doc_copy_note">The phone document is read when chosen. Write copies its whole content to /ventoy/ventoy.json on the stick.</string>
     <string name="ui_ventoy_import_copy_action">Copy selected file to the stick…</string>
     <string name="ui_ventoy_import_copy_hint">Review the source and destination before /ventoy/ventoy.json is replaced.</string>
-    <string name="ui_ventoy_apply_review_title">Review the settings write</string>
+    <string name="ui_ventoy_write_confirm_title">Write settings to the stick?</string>
     <string name="ui_ventoy_apply_source">Source: %1$s</string>
     <string name="ui_ventoy_apply_destination">Destination: %1$s</string>
     <string name="ui_ventoy_apply_whole_file">The whole source file replaces %1$s. Staged rows, if any, are merged into it.</string>
     <string name="ui_ventoy_apply_counts">Set: %1$d · removed: %2$d</string>
     <string name="ui_ventoy_apply_no_rows">No staged edits; the source file is written as is.</string>
     <string name="ui_ventoy_install_to">Install %1$s</string>
-    <string name="ui_ventoy_settings_review">Review</string>
+    <string name="ui_ventoy_settings_apply">Apply</string>
     <string name="ui_ventoy_settings_retry_install">Settings were not written. Run Install or Update again.</string>
     <string name="ui_ventoy_staged_value">Staged: %1$s</string>
     <string name="ui_ventoy_upstream_checking">Checking the server version…</string>
@@ -45,4 +45,12 @@
     <string name="ui_ventoy_msg_iso_not_on_data">%1$s is not on the Ventoy data partition; reload the list or import it.</string>
     <string name="ui_ventoy_msg_recovery_unpinned">The server release is not pinned; review the download confirmation first.</string>
     <string name="ui_ventoy_persistence_iso_not_image">Choose an ISO/IMG file for persistence</string>
+    <string name="ui_ventoy_known_expected">Expected: %1$s</string>
+    <string name="ui_ventoy_known_expected_binary">0 or 1</string>
+    <string name="ui_ventoy_known_allowed">Allowed: %1$s</string>
+    <string name="ui_ventoy_known_on_stick">On the stick: %1$s</string>
+    <string name="ui_ventoy_known_help">Help: %1$s</string>
+    <string name="ui_ventoy_key_search">Search keys</string>
+    <string name="ui_ventoy_key_search_empty">No keys match &quot;%1$s&quot;</string>
+    <string name="ui_ventoy_key_search_count">Showing %1$d of %2$d keys</string>
 </resources>
