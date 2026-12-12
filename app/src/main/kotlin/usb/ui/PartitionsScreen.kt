@@ -3180,7 +3180,7 @@ private fun PartitionSelectStrip(
                 val start = size.width * (segmentStart(segment).toDouble() / disk).toFloat()
                 val end = size.width * (segmentEnd(segment).toDouble() / disk).toFloat()
                 val width = (end - start).coerceAtLeast(0f)
-                if (width <= 0f) return@forEach
+                if (width <= 0f) return@forEachIndexed
                 val partition = segment.partition
                 val free = segment.free
                 val isSelected = partition != null && partition.id == state.selectedPartitionId
