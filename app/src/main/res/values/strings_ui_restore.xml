@@ -18,4 +18,8 @@
     <string name="diagnostics_report_title">Diagnostics report</string>
     <string name="diagnostics_report_subtitle">Works without a stick; drive details are added when one is connected.</string>
     <string name="diagnostics_restore_gpt_validation_pending">Restore stays locked until the GPT dump is validated.</string>
+
+    <!-- Merged backup/restore card heading. -->
+    <string name="diagnostics_backup_restore_title">Backup &amp; restore</string>
+    <string name="diagnostics_backup_restore_hint">Save the stick\'s sectors and GPT, or restore them from a file.</string>
 </resources>

@@ -18,4 +18,8 @@
     <string name="diagnostics_report_title">Отчёт диагностики</string>
     <string name="diagnostics_report_subtitle">Работает без накопителя; данные диска добавляются при подключении.</string>
     <string name="diagnostics_restore_gpt_validation_pending">Восстановление заблокировано, пока дамп GPT не проверен.</string>
+
+    <!-- Заголовок объединённой карточки резервной копии и восстановления. -->
+    <string name="diagnostics_backup_restore_title">Резервная копия и восстановление</string>
+    <string name="diagnostics_backup_restore_hint">Сохраните секторы и GPT накопителя или восстановите их из файла.</string>
 </resources>

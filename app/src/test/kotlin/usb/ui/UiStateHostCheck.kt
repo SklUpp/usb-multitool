@@ -453,6 +453,25 @@ object UiStateHostCheck {
         require(mapAfterImage.rescueImageUri == "content://docs/a.img") {
             "picking the missing map must keep the image"
         }
+        // The merged backup/restore card only switches panes; picking in one pane must
+        // never clear the other pane's selection, so a pane switch shows both untouched.
+        val bothPicked = UiReducer.reduce(
+            rescuePair.copy(backupUri = "content://backup/gpt.bin"),
+            UiIntent.SetBackupFile("content://backup/other.bin"),
+        ).state
+        require(bothPicked.rescueImageUri == "content://docs/a.img") {
+            "picking a GPT dump must keep the rescue image"
+        }
+        require(bothPicked.rescueMapUri == "content://docs/a.map") {
+            "picking a GPT dump must keep the rescue map"
+        }
+        val rescueAfterGpt = UiReducer.reduce(
+            bothPicked,
+            UiIntent.SetRescueImage("content://docs/c.img"),
+        ).state
+        require(rescueAfterGpt.backupUri == "content://backup/other.bin") {
+            "replacing the rescue image must keep the GPT dump"
+        }
 
         val noBackup =
             UiReducer.reduce(ready, UiIntent.RequestDestructive(DestructiveAction.GPT_RESTORE))
