@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -2058,88 +2059,117 @@ private fun FilePreviewSheet(
     onDismiss: () -> Unit,
 ) {
     val numberLocale = LocalAppNumberLocale.current
+    val bytes = preview.bytes
+    val isText = remember(bytes) {
+        bytes?.all { byte ->
+            val value = byte.toInt() and 0xFF
+            value == 9 || value == 10 || value == 13 || value in 32..126
+        } == true
+    }
+    // One item per visual line: a 64 KiB dump stays virtualized instead of becoming a
+    // single Text that the layout engine measures in full on the main thread.
+    val previewLines = remember(bytes, isText, preview.isDirectory, preview.sizeBytes) {
+        val data = bytes
+        when {
+            data == null || preview.isDirectory ||
+                preview.sizeBytes > FilePreviewTarget.PREVIEW_MAX_BYTES.toULong() -> null
+            isText -> data.toString(Charsets.UTF_8)
+                .lineSequence()
+                .flatMap { line ->
+                    if (line.length <= PREVIEW_TEXT_LINE_CHARS) {
+                        sequenceOf(line)
+                    } else {
+                        line.chunked(PREVIEW_TEXT_LINE_CHARS).asSequence()
+                    }
+                }
+                .toList()
+            else -> data.asList()
+                .chunked(PREVIEW_HEX_BYTES_PER_LINE)
+                .map { chunk ->
+                    chunk.joinToString(" ") { byte ->
+                        (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
+                    }
+                }
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 1.dp,
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = preview.name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            InfoRow(
-                label = stringResource(R.string.files_preview_type),
-                value = stringResource(
-                    if (preview.isDirectory) {
-                        R.string.files_preview_type_folder
-                    } else {
-                        R.string.files_preview_type_file
-                    },
-                ),
-            )
-            InfoRow(
-                label = stringResource(R.string.files_preview_path),
-                value = folderPathLabel(preview.directory) + preview.name,
-                monospaceValue = true,
-            )
-            InfoRow(
-                label = stringResource(R.string.files_preview_size),
-                value = DeviceIdentity.formatCapacity(preview.sizeBytes, numberLocale),
-                monospaceValue = true,
-            )
-            val bytes = preview.bytes
-            when {
-                preview.isDirectory || preview.sizeBytes > FilePreviewTarget.PREVIEW_MAX_BYTES.toULong() ->
+            item(key = "preview-name") {
+                Text(
+                    text = preview.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            item(key = "preview-type") {
+                InfoRow(
+                    label = stringResource(R.string.files_preview_type),
+                    value = stringResource(
+                        if (preview.isDirectory) {
+                            R.string.files_preview_type_folder
+                        } else {
+                            R.string.files_preview_type_file
+                        },
+                    ),
+                )
+            }
+            item(key = "preview-path") {
+                InfoRow(
+                    label = stringResource(R.string.files_preview_path),
+                    value = folderPathLabel(preview.directory) + preview.name,
+                    monospaceValue = true,
+                )
+            }
+            item(key = "preview-size") {
+                InfoRow(
+                    label = stringResource(R.string.files_preview_size),
+                    value = DeviceIdentity.formatCapacity(preview.sizeBytes, numberLocale),
+                    monospaceValue = true,
+                )
+            }
+            if (previewLines == null) {
+                item(key = "preview-no-bytes") {
                     Text(
                         text = stringResource(R.string.files_preview_no_bytes),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                bytes == null ->
-                    Text(
-                        text = stringResource(R.string.files_preview_no_bytes),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                else -> {
-                    val isText = bytes.all { byte ->
-                        val value = byte.toInt() and 0xFF
-                        value == 9 || value == 10 || value == 13 || value in 32..126
-                    }
+                }
+            } else {
+                item(key = "preview-content-label") {
                     Text(
                         text = stringResource(
                             if (isText) R.string.files_preview_text else R.string.files_preview_hex,
                         ),
                         style = MaterialTheme.typography.labelMedium,
                     )
+                }
+                itemsIndexed(
+                    items = previewLines,
+                    key = { index, _ -> index },
+                    contentType = { _, _ -> "preview-line" },
+                ) { _, line ->
                     Text(
-                        text = if (isText) {
-                            bytes.toString(Charsets.UTF_8)
-                        } else {
-                            bytes.joinToString(" ") { byte ->
-                                (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
-                            }
-                        },
+                        text = line,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 240.dp)
-                            .verticalScroll(rememberScrollState()),
                     )
-                    if (preview.truncated) {
+                }
+                if (preview.truncated) {
+                    item(key = "preview-truncated") {
                         Text(
                             text = stringResource(R.string.files_preview_truncated),
                             style = MaterialTheme.typography.labelSmall,
@@ -2310,3 +2340,6 @@ private fun sheetActionRow(
         )
     }
 }
+
+private const val PREVIEW_TEXT_LINE_CHARS = 240
+private const val PREVIEW_HEX_BYTES_PER_LINE = 16

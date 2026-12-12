@@ -50,4 +50,5 @@
     <string name="ui_partitions_name_invalid">Name must be 1–36 characters without separators.</string>
     <string name="ui_partitions_label_invalid">The selected filesystem rejects this label (length or characters).</string>
     <string name="ui_partitions_info_size">Size</string>
+    <string name="ui_partitions_create_size_basis_lba">Size, MiB (from LBA %1$s)</string>
 </resources>

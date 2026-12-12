@@ -879,6 +879,8 @@ internal fun ImportOverwriteDialog(
     onCancel: () -> Unit,
 ) {
     var destructiveAck by remember(proposal) { mutableStateOf(false) }
+    val markers = proposal.templateMarkers
+    val visibleMarkers = remember(markers) { markers.take(6) }
 
     BasicAlertDialog(
         onDismissRequest = onCancel,
@@ -894,17 +896,21 @@ internal fun ImportOverwriteDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
                     .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     text = stringResource(R.string.import_overwrite_title),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                // Only the facts scroll; the acknowledgement and both actions stay fixed,
+                // so a template with many destructive markers cannot push Replace away.
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
@@ -937,51 +943,61 @@ internal fun ImportOverwriteDialog(
                             monospaceValue = true,
                         )
                     }
-                    if (proposal.templateMarkers.isNotEmpty()) {
+                    if (markers.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.import_markers_title),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.error,
                         )
-                        proposal.templateMarkers.forEach { marker ->
+                        visibleMarkers.forEach { marker ->
                             Text(
                                 text = marker,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
+                        if (markers.size > visibleMarkers.size) {
+                            Text(
+                                text = stringResource(
+                                    R.string.import_markers_more,
+                                    markers.size - visibleMarkers.size,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .toggleable(
-                                value = destructiveAck,
-                                enabled = actionsEnabled,
-                                role = Role.Checkbox,
-                                onValueChange = { destructiveAck = it },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Checkbox(
-                            checked = destructiveAck,
-                            onCheckedChange = null,
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = destructiveAck,
                             enabled = actionsEnabled,
-                        )
-                        Text(
-                            text = stringResource(
-                                if (proposal.templateMarkers.isEmpty()) {
-                                    R.string.import_overwrite_ack
-                                } else {
-                                    R.string.import_markers_ack
-                                },
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                            role = Role.Checkbox,
+                            onValueChange = { destructiveAck = it },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Checkbox(
+                        checked = destructiveAck,
+                        onCheckedChange = null,
+                        enabled = actionsEnabled,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (markers.isEmpty()) {
+                                R.string.import_overwrite_ack
+                            } else {
+                                R.string.import_markers_ack
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -998,7 +1014,11 @@ internal fun ImportOverwriteDialog(
                         onClick = onReplace,
                         enabled = actionsEnabled && destructiveAck,
                         colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
+                            contentColor = if (markers.isEmpty()) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
                         ),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {

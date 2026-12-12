@@ -447,14 +447,6 @@ fun PartitionsScreen(
                                 liveRegion = LiveRegionMode.Polite
                             },
                         )
-                        Text(
-                            text = stringResource(
-                                R.string.partitions_create_basis_hint,
-                                formatGroupedULong(regionBase),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         val sizeAbsRange = if (parsedStart != null && parsedCount != null &&
                             parsedCount > 0UL &&
                             parsedStart <= ULong.MAX_VALUE - (parsedCount - 1UL)
@@ -647,7 +639,12 @@ fun PartitionsScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 label = {
-                                    Text(stringResource(R.string.partitions_create_size_basis))
+                                    Text(
+                                        stringResource(
+                                            R.string.ui_partitions_create_size_basis_lba,
+                                            formatGroupedULong(regionBase),
+                                        ),
+                                    )
                                 },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
@@ -1872,17 +1869,28 @@ private fun SelectedPartitionActionsSheet(
                 null
             }
             val labelFs = selected.filesystemId
+            val sharedReason = accessReason
+            if (sharedReason != null) {
+                Text(
+                    text = sharedReason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp, vertical = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             PartitionActionRow(
                 label = stringResource(R.string.partitions_actions_format),
                 enabled = editable && binding != null,
-                reason = accessReason,
+                reason = null,
                 destructive = true,
                 onClick = { onFilesystemMenu(binding) },
             )
             PartitionActionRow(
                 label = stringResource(R.string.partitions_actions_rename),
                 enabled = editable && geometryKnown && !selected.readOnly && namesSupported,
-                reason = accessReason ?: when {
+                reason = when {
                     !geometryKnown -> stringResource(R.string.partitions_actions_reason_geometry)
                     selected.readOnly -> stringResource(R.string.partitions_actions_reason_read_only)
                     !namesSupported -> stringResource(R.string.partitions_actions_reason_names)
@@ -1894,7 +1902,7 @@ private fun SelectedPartitionActionsSheet(
                 label = stringResource(R.string.partitions_actions_label),
                 enabled = editable && labelFs != null &&
                     FormatCatalog.supportsVolumeLabelRename(labelFs),
-                reason = accessReason ?: if (labelFs == null ||
+                reason = if (labelFs == null ||
                     !FormatCatalog.supportsVolumeLabelRename(labelFs)
                 ) {
                     stringResource(R.string.partitions_actions_reason_no_label)
@@ -1907,7 +1915,7 @@ private fun SelectedPartitionActionsSheet(
                 label = stringResource(R.string.partitions_actions_role),
                 enabled = editable && geometryKnown && !selected.isVtoyEfiRole &&
                     state.isEfiWriteAllowed(selected),
-                reason = accessReason ?: when {
+                reason = when {
                     !geometryKnown ->
                         stringResource(R.string.partitions_actions_reason_geometry)
                     selected.isVtoyEfiRole ->
@@ -1934,7 +1942,7 @@ private fun SelectedPartitionActionsSheet(
                         if (selected.displayBootable) R.string.answer_yes else R.string.answer_no,
                     ),
                 enabled = editable && geometryKnown && !selected.isVtoyEfiRole,
-                reason = accessReason ?: when {
+                reason = when {
                     !geometryKnown ->
                         stringResource(R.string.partitions_actions_reason_geometry)
                     selected.isVtoyEfiRole ->
@@ -1990,7 +1998,7 @@ private fun SelectedPartitionActionsSheet(
                 PartitionActionRow(
                     label = stringResource(R.string.partitions_actions_exfat_check),
                     enabled = state.actionsEnabled,
-                    reason = commonReason,
+                    reason = null,
                     onClick = {
                         onIntent(UiIntent.RunExfatCheck(selected.id))
                         onDismiss()
@@ -2000,7 +2008,7 @@ private fun SelectedPartitionActionsSheet(
             PartitionActionRow(
                 label = stringResource(R.string.partitions_actions_delete),
                 enabled = editable,
-                reason = accessReason,
+                reason = null,
                 destructive = true,
                 onClick = {
                     onIntent(UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION))

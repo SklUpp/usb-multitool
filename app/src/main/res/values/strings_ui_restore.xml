@@ -22,4 +22,5 @@
     <!-- Merged backup/restore card heading. -->
     <string name="diagnostics_backup_restore_title">Backup &amp; restore</string>
     <string name="diagnostics_backup_restore_hint">Save the stick\'s sectors and GPT, or restore them from a file.</string>
+    <string name="confirm_repair_kept_count">Kept partitions: %1$d.</string>
 </resources>

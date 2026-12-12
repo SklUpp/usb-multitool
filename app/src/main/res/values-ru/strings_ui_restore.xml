@@ -22,4 +22,5 @@
     <!-- Заголовок объединённой карточки резервной копии и восстановления. -->
     <string name="diagnostics_backup_restore_title">Резервная копия и восстановление</string>
     <string name="diagnostics_backup_restore_hint">Сохраните секторы и GPT накопителя или восстановите их из файла.</string>
+    <string name="confirm_repair_kept_count">Сохраняется разделов: %1$d.</string>
 </resources>

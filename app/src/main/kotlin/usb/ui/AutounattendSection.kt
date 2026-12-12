@@ -3374,28 +3374,43 @@ private fun GenerateDialog(
                         onCheckedChange = { wipe = it },
                         enabled = actionsEnabled,
                     )
-                    partitions.forEachIndexed { index, draft ->
-                        LayoutPartitionRow(
-                            index = index,
-                            draft = draft,
-                            installTarget =
-                                diskLayoutInstallTargetPartitionId(draftLayout.partitions) == index + 1,
-                            actionsEnabled = actionsEnabled,
-                            canMoveUp = index > 0,
-                            canMoveDown = index < partitions.lastIndex,
-                            onChange = { changed -> partitions[index] = changed },
-                            onMoveUp = {
-                                val previous = partitions[index - 1]
-                                partitions[index - 1] = draft
-                                partitions[index] = previous
-                            },
-                            onMoveDown = {
-                                val next = partitions[index + 1]
-                                partitions[index + 1] = draft
-                                partitions[index] = next
-                            },
-                            onRemove = { partitions.removeAt(index) },
-                        )
+                    // The row editor mutates state on every keystroke; virtualizing keeps
+                    // a 16-partition plan from rebuilding the whole form. The bound also
+                    // prevents an unbounded LazyColumn inside the scrolling dialog.
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        itemsIndexed(
+                            items = partitions,
+                            key = { index, _ -> "layout-row-$index" },
+                            contentType = { _, _ -> "layout-row" },
+                        ) { index, draft ->
+                            LayoutPartitionRow(
+                                index = index,
+                                draft = draft,
+                                installTarget =
+                                    diskLayoutInstallTargetPartitionId(draftLayout.partitions) ==
+                                    index + 1,
+                                actionsEnabled = actionsEnabled,
+                                canMoveUp = index > 0,
+                                canMoveDown = index < partitions.lastIndex,
+                                onChange = { changed -> partitions[index] = changed },
+                                onMoveUp = {
+                                    val previous = partitions[index - 1]
+                                    partitions[index - 1] = draft
+                                    partitions[index] = previous
+                                },
+                                onMoveDown = {
+                                    val next = partitions[index + 1]
+                                    partitions[index + 1] = draft
+                                    partitions[index] = next
+                                },
+                                onRemove = { partitions.removeAt(index) },
+                            )
+                        }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DiskPartitionRole.entries.forEach { role ->

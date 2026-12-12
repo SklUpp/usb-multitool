@@ -670,10 +670,15 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
     } else when (confirmation.action) {
         DestructiveAction.GPT_REPAIR -> {
             lines += stringResource(R.string.confirm_repair_keeps)
-            if (confirmation.initialPartitionNames.size == confirmation.initialPartitions.size) {
-                confirmation.initialPartitionNames.forEach { name ->
-                    lines += stringResource(R.string.confirm_repair_kept_partition, name)
-                }
+            if (confirmation.initialPartitionNames.size == confirmation.initialPartitions.size &&
+                confirmation.initialPartitionNames.isNotEmpty()
+            ) {
+                // One counted line; the details card and layout review already enumerate
+                // each partition, so repeating every name here only inflates the warning.
+                lines += stringResource(
+                    R.string.confirm_repair_kept_count,
+                    confirmation.initialPartitionNames.size,
+                )
             }
         }
         DestructiveAction.F3_CAPACITY_PROBE ->
