@@ -40,4 +40,6 @@
     <string name="partitions_actions_reason_vtoyefi">The VTOYEFI partition keeps its role and boot flag.</string>
     <string name="partitions_actions_reason_efi_write">EFI write access is disabled for this layout.</string>
     <string name="partitions_format_stale">The selected partition changed. Close this sheet and choose the partition again.</string>
+    <string name="ui_partitions_name_invalid">Name must be 1–36 characters without separators.</string>
+    <string name="ui_partitions_label_invalid">The selected filesystem rejects this label (length or characters).</string>
 </resources>

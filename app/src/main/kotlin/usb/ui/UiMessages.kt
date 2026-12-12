@@ -820,7 +820,7 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
                 )
                 val exact = java.text.NumberFormat.getIntegerInstance(locale)
                     .format(java.math.BigInteger(bytes.toString()))
-                lines += ConfirmationLine(stringResource(R.string.confirm_raw_bytes, human, exact))
+                lines += stringResource(R.string.confirm_raw_bytes, human, exact)
             }
             if (start == 0UL) {
                 lines += stringResource(R.string.raw_write_whole_disk_warning)

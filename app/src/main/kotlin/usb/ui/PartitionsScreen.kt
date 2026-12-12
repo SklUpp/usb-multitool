@@ -840,7 +840,11 @@ fun PartitionsScreen(
                                 isError = nameProblem != null,
                                 supportingText = {
                                     Text(
-                                        nameProblem ?: stringResource(R.string.partitions_name_support),
+                                        if (nameProblem != null) {
+                                            stringResource(R.string.ui_partitions_name_invalid)
+                                        } else {
+                                            stringResource(R.string.partitions_name_support)
+                                        },
                                     )
                                 },
                             )
@@ -874,8 +878,11 @@ fun PartitionsScreen(
                                 isError = labelProblem != null,
                                 supportingText = {
                                     Text(
-                                        labelProblem
-                                            ?: stringResource(R.string.partitions_volume_label_support),
+                                        if (labelProblem != null) {
+                                            stringResource(R.string.ui_partitions_label_invalid)
+                                        } else {
+                                            stringResource(R.string.partitions_volume_label_support)
+                                        },
                                     )
                                 },
                             )

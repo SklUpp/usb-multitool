@@ -2,7 +2,7 @@
 <resources>
     <!-- Создание раздела: видимое свободное место, база полей и пресеты. -->
     <string name="partitions_create_free_line">Свободно: %1$s (%2$s МиБ) · LBA %3$s–%4$s</string>
-    <string name="partitions_create_basis_hint">Значения МиБ отсчитываются от LBA %1$s (начала области).</string>
+    <string name="partitions_create_basis_hint">Значения начала/конца отсчитываются от LBA %1$s (начало региона).</string>
     <string name="partitions_create_start_basis">Начало, МиБ от начала области</string>
     <string name="partitions_create_end_basis">Конец, МиБ от начала области</string>
     <string name="partitions_create_size_basis">Размер, МиБ от начала раздела</string>
@@ -40,4 +40,6 @@
     <string name="partitions_actions_reason_vtoyefi">Раздел VTOYEFI сохраняет свою роль и флаг загрузки.</string>
     <string name="partitions_actions_reason_efi_write">Запись в EFI отключена для этой разметки.</string>
     <string name="partitions_format_stale">Выбранный раздел изменился. Закройте лист и выберите раздел снова.</string>
+    <string name="ui_partitions_name_invalid">Имя должно быть 1–36 символов без разделителей.</string>
+    <string name="ui_partitions_label_invalid">Выбранная ФС не принимает такую метку (длина или символы).</string>
 </resources>
