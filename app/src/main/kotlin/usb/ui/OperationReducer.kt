@@ -189,11 +189,30 @@ internal object OperationReducer {
             } else {
                 selectionCleared
             }
-        return when {
+        // A layout rewrite may change VTOYEFI's VENTOY_VERSION; the host must re-read it
+        // for this exact attachment. The effect carries identity+generation so a late
+        // terminal result cannot refresh (and overwrite) a newer stick's installed facts.
+        val installedReRead =
+            if (intent.title.rereadsInstalledVentoyRelease()) {
+                listOf(
+                    UiEffect.RecheckVentoyInstalledRelease(
+                        attachGeneration = intent.attachmentGeneration,
+                        identity = state.device?.identity,
+                    ),
+                )
+            } else {
+                emptyList()
+            }
+        val result = when {
             invalidatesFiles -> filesReload(invalidated)
             invalidated.filesScreen.filesListingState == FilesListingState.Stale -> filesStart(invalidated)
             invalidatesCaches -> ReduceResult(invalidated)
             else -> ReduceResult(state)
+        }
+        return if (installedReRead.isEmpty()) {
+            result
+        } else {
+            result.copy(effects = result.effects + installedReRead)
         }
     }
 
@@ -291,6 +310,10 @@ private fun OperationTitle.clearsPendingVentoyControls(): Boolean =
         OperationTitle.SetVentoyGlobalSetting -> true
         else -> false
     }
+
+private fun OperationTitle.rereadsInstalledVentoyRelease(): Boolean =
+    this is OperationTitle.Destructive &&
+        (action == DestructiveAction.VENTOY_INSTALL || action == DestructiveAction.VENTOY_UPDATE)
 
 private fun OperationTitle.invalidatesVentoyStickCaches(): Boolean =
     when (this) {

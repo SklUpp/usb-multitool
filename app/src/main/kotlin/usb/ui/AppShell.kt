@@ -897,17 +897,21 @@ private fun DestructiveDecisionDialog(
                 // Long confirmations (a full rescue-restore warning at RU lengths) do
                 // not fit the height-bounded dialog text slot. Scrolling the warning
                 // keeps the acknowledgement row and both buttons permanently visible.
-                Column(
-                    // When an acknowledgement is required, the warning is the
-                    // weighted child (fill = false): the row is measured first and
-                    // the warning scrolls inside the remaining height.
+                // Virtualized: a long rescue/GPT/partition warning must not build every
+                // row just because the dialog opened. Weighted child keeps the ack row
+                // and buttons measured first.
+                val warningLines = remember(confirmation) { confirmationLines(confirmation) }
+                LazyColumn(
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .heightIn(max = 280.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = 280.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    confirmationLines(confirmation).forEach { line ->
+                    itemsIndexed(
+                        items = warningLines,
+                        key = { index, _ -> index },
+                        contentType = { _, line -> if (line.monospace) "mono" else "text" },
+                    ) { _, line ->
                         Text(
                             text = line.text,
                             style = if (line.monospace) {

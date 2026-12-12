@@ -1208,8 +1208,16 @@ sealed interface UiEffect {
         val source: VentoySettingsSource = VentoySettingsSource.Default,
     ) : UiEffect
 
-    /** Read-only probe that republishes the installed VENTOY_VERSION fact. */
-    data object RecheckVentoyInstalledRelease : UiEffect
+    /**
+     * Read-only probe that republishes the installed VENTOY_VERSION fact. A completed
+     * update/install supplies the attachment it targeted: the host must skip the probe
+     * when a different attachment (identity or generation) now owns the screen, so an
+     * old operation can never overwrite a newer stick's facts.
+     */
+    data class RecheckVentoyInstalledRelease(
+        val attachGeneration: Long? = null,
+        val identity: String? = null,
+    ) : UiEffect
 
     /** Read one directory level; [path] is normalized before it reaches the host. */
     data class LoadVentoyFolders(val requestToken: Long, val path: String = "/") : UiEffect

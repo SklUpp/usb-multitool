@@ -74,6 +74,7 @@ set -- \
   "$ROOT/app/src/main/kotlin/usb/ui/OperationReducer.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/FilesReducer.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/PartitionsReducer.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ui/VentoyReleasePresentation.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/VentoyReducer.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/DiagnosticsReducer.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/UiReducer.kt" \

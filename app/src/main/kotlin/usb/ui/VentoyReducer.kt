@@ -1471,7 +1471,7 @@ internal object VentoyReducer {
                     // error through SetVentoyInstalledRelease, restoring the row.
                     ReduceResult(
                         state.copy(installedVentoyReadError = null),
-                        effects = listOf(UiEffect.RecheckVentoyInstalledRelease),
+                        effects = listOf(UiEffect.RecheckVentoyInstalledRelease()),
                     )
             }
 

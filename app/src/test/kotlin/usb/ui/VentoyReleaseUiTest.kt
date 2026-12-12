@@ -475,6 +475,225 @@ class VentoyReleaseUiTest {
     }
 
     @Test
+    fun updateLabelNamesTheCheckedUpstreamWhileInstallStaysLocal() {
+        // No checked upstream: both actions name the local payload.
+        assertEquals(
+            "1.1.18",
+            ventoyUpdateTargetRelease(
+                bundled = "1.1.18",
+                downloaded = null,
+                upstream = null,
+                upstreamPinned = null,
+            ),
+        )
+        // A checked newer upstream is what Update will download and install.
+        assertEquals(
+            "1.1.21",
+            ventoyUpdateTargetRelease(
+                bundled = "1.1.18",
+                downloaded = null,
+                upstream = "1.1.21",
+                upstreamPinned = true,
+            ),
+        )
+        // Downloaded payload shadows bundled, but an even newer upstream still wins.
+        assertEquals(
+            "1.1.21",
+            ventoyUpdateTargetRelease(
+                bundled = "1.1.18",
+                downloaded = "1.1.20",
+                upstream = "1.1.21",
+                upstreamPinned = true,
+            ),
+        )
+        // An older upstream never retargets the label away from the newer local payload.
+        assertEquals(
+            "1.1.20",
+            ventoyUpdateTargetRelease(
+                bundled = "1.1.18",
+                downloaded = "1.1.20",
+                upstream = "1.1.19",
+                upstreamPinned = true,
+            ),
+        )
+        // Upstream without a pinned answer is not the click target: no fence, no claim.
+        assertEquals(
+            "1.1.18",
+            ventoyUpdateTargetRelease(
+                bundled = "1.1.18",
+                downloaded = null,
+                upstream = "1.1.21",
+                upstreamPinned = null,
+            ),
+        )
+        // Install always names the local bundled/downloaded payload.
+        assertEquals("1.1.18", ventoyTargetRelease("1.1.18", null))
+    }
+
+    @Test
+    fun verifiedNewerDownloadContinuesIntoExactlyOneConfirmation() {
+        val start = ready().copy(
+            installedVentoyRelease = "1.1.18",
+            bundledVentoyRelease = "1.1.18",
+        )
+        val requested = UiReducer.reduce(start, UiIntent.RequestDownloadVentoyRelease)
+        val token = OperationTokenGenerator.next()
+        val running = UiReducer.reduce(
+            requested.state,
+            UiIntent.OperationBegan(
+                OperationProgress(
+                    state = OperationState.Running,
+                    title = OperationTitle.DownloadVentoyRelease("1.1.20"),
+                    token = token,
+                ),
+            ),
+        ).state
+        val downloaded = UiReducer.reduce(
+            running,
+            UiIntent.VentoyReleaseDownloaded(token, provenance("1.1.20")),
+        ).state
+        val completed = UiReducer.reduce(
+            downloaded,
+            UiIntent.OperationUpdated(
+                OperationProgress(
+                    state = OperationState.Completed,
+                    title = OperationTitle.DownloadVentoyRelease("1.1.20"),
+                    token = token,
+                ),
+            ),
+        ).state
+
+        assertTrue(ventoyUpdateAfterDownloadAllowed(completed))
+        val withDecision = UiReducer.reduce(
+            completed,
+            UiIntent.RequestDestructive(DestructiveAction.VENTOY_UPDATE),
+        ).state
+        val confirmation = withDecision.confirmation()
+        val source = confirmation?.ventoyRelease as? usb.ventoy.VentoyReleaseSource.Downloaded
+        assertEquals("1.1.20", source?.provenance?.release)
+
+        // A second continuation request while the dialog is open cannot stack another.
+        val again = UiReducer.reduce(
+            withDecision,
+            UiIntent.RequestDestructive(DestructiveAction.VENTOY_UPDATE),
+        ).state
+        assertEquals(withDecision.decisionGeneration, again.decisionGeneration)
+        assertEquals(confirmation, again.confirmation())
+    }
+
+    @Test
+    fun autoUpdateOnlyForAStrictlyNewerVerifiedDownloadOnInstalledVentoy() {
+        val installed = ready().copy(
+            installedVentoyRelease = "1.1.18",
+            bundledVentoyRelease = "1.1.18",
+            ventoyStoreState = verified("1.1.20"),
+        )
+        assertTrue(ventoyUpdateAfterDownloadAllowed(installed))
+
+        assertFalse(
+            "first install must not auto-continue",
+            ventoyUpdateAfterDownloadAllowed(installed.copy(installedVentoyRelease = null)),
+        )
+        assertFalse(
+            "equal download is already installed",
+            ventoyUpdateAfterDownloadAllowed(
+                installed.copy(ventoyStoreState = verified("1.1.18")),
+            ),
+        )
+        assertFalse(
+            "older download is not an update",
+            ventoyUpdateAfterDownloadAllowed(
+                installed.copy(ventoyStoreState = verified("1.1.17")),
+            ),
+        )
+        assertFalse(
+            "non-numeric releases stay manual",
+            ventoyUpdateAfterDownloadAllowed(
+                installed.copy(ventoyStoreState = verified("nightly")),
+            ),
+        )
+        assertFalse(
+            "4K-native media cannot run Update",
+            ventoyUpdateAfterDownloadAllowed(installed.copy(diskSectorSize = 4096)),
+        )
+        assertFalse(
+            "an open decision owns the screen",
+            ventoyUpdateAfterDownloadAllowed(
+                UiReducer.reduce(
+                    installed,
+                    UiIntent.RequestDestructive(DestructiveAction.WIPE),
+                ).state,
+            ),
+        )
+        assertFalse(
+            "a running operation owns the USB lane",
+            ventoyUpdateAfterDownloadAllowed(
+                installed.copy(
+                    operation = OperationProgress(
+                        state = OperationState.Running,
+                        title = OperationTitle.DownloadVentoyRelease("1.1.20"),
+                        token = OperationTokenGenerator.next(),
+                    ),
+                ),
+            ),
+        )
+        assertFalse(
+            "detached stick has no update target",
+            ventoyUpdateAfterDownloadAllowed(
+                installed.copy(device = null, presence = DevicePresence.Absent),
+            ),
+        )
+    }
+
+    @Test
+    fun completedUpdateRereadsInstalledReleaseForTheSameAttachment() {
+        val state = ready(gen = 1L).copy(
+            installedVentoyRelease = "1.1.18",
+            ventoyStoreState = verified("1.1.20"),
+        )
+        val completed = reduceTerminalOperation(
+            state,
+            OperationProgress(
+                state = OperationState.Completed,
+                token = OperationTokenGenerator.next(),
+                title = OperationTitle.Destructive(DestructiveAction.VENTOY_UPDATE),
+            ),
+        )
+        val effect = completed.effects
+            .filterIsInstance<UiEffect.RecheckVentoyInstalledRelease>()
+            .single()
+        assertEquals(1L, effect.attachGeneration)
+        assertEquals(device(1L).identity, effect.identity)
+        assertEquals("1.1.18", completed.state.installedVentoyRelease)
+
+        // A terminal result from an older attachment never probes the newer one.
+        val newerStick = state.copy(
+            device = device(gen = 2L),
+            installedVentoyRelease = "1.1.21",
+        )
+        val wrongGeneration = UiReducer.reduce(
+            newerStick,
+            UiIntent.OperationCompletionEffects(
+                token = OperationTokenGenerator.next(),
+                attachmentGeneration = 1L,
+                title = OperationTitle.Destructive(DestructiveAction.VENTOY_UPDATE),
+                state = OperationState.Completed,
+            ),
+        )
+        assertTrue(
+            wrongGeneration.effects.none {
+                it is UiEffect.RecheckVentoyInstalledRelease
+            },
+        )
+        assertEquals(
+            "the newer attachment's installed facts stay untouched",
+            "1.1.21",
+            wrongGeneration.state.installedVentoyRelease,
+        )
+    }
+
+
+    @Test
     fun bundledReleaseIsIndependentOfDownloadedRelease() {
         val state = ready().copy(
             bundledVentoyRelease = "1.1.18",

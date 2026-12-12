@@ -16,6 +16,49 @@ fun ventoyTargetRelease(bundled: String?, downloaded: String?): String? =
     downloaded?.trim()?.takeIf { it.isNotEmpty() }
         ?: bundled?.trim()?.takeIf { it.isNotEmpty() }
 
+/**
+ * Release the Update action ends at. Update first downloads a checked upstream that is
+ * newer than the local payload, so its label must name that upstream instead of the old
+ * local/installed version; Install keeps naming the local bundled/downloaded target.
+ * A null pinned answer means the upstream was not checked through the normal fence, so
+ * the click handler would write the local target directly.
+ */
+fun ventoyUpdateTargetRelease(
+    bundled: String?,
+    downloaded: String?,
+    upstream: String?,
+    upstreamPinned: Boolean?,
+): String? {
+    val local = ventoyTargetRelease(bundled, downloaded)
+    val checked = upstream?.trim()?.takeIf { it.isNotEmpty() }
+    if (upstreamPinned == null || checked == null) return local
+    if (local == null) return checked
+    val comparison = ventoyReleaseComparison(local, checked)
+    return if (comparison.order != null && comparison.order > 0) checked else local
+}
+
+/**
+ * True when a just-verified download should continue into exactly one Update
+ * confirmation without a silent write. Mirrors the Update gate: an installed Ventoy
+ * exists, the stick is attached and writable, Update is not blocked by 4K-native media,
+ * no modal decision is open, and the downloaded release is strictly newer than the
+ * installed one. App start, stale stores, equal/older downloads, first installs and
+ * duplicate events therefore never fire on their own.
+ */
+fun ventoyUpdateAfterDownloadAllowed(state: AppUiState): Boolean {
+    if (!state.actionsEnabled || state.hasPendingDecision) return false
+    if (state.presence != DevicePresence.Ready) return false
+    if (state.diskSectorSize > 512) return false
+    if (!state.ventoyInstallAvailable) return false
+    val installed = state.installedVentoyRelease?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return false
+    val downloaded = state.downloadedVentoyRelease?.release
+        ?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return false
+    val comparison = ventoyReleaseComparison(installed, downloaded)
+    return comparison.order != null && comparison.order > 0
+}
+
 fun ventoyReleaseComparison(installed: String?, target: String?): VentoyReleaseComparison {
     val left = installed?.trim()?.takeIf { it.isNotEmpty() }
     val right = target?.trim()?.takeIf { it.isNotEmpty() }

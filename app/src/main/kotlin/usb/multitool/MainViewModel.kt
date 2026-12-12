@@ -62,7 +62,9 @@ import usb.ui.BackupFolderAction
 import usb.ui.PendingBackupFolderAction
 import usb.ui.DeviceIdentity
 import usb.ui.DevicePresence
+import usb.ui.DestructiveAction
 import usb.ui.isUsbDetached
+import usb.ui.ventoyUpdateAfterDownloadAllowed
 import usb.ui.FileEntry
 import usb.ui.OperationFailure
 import usb.ui.OperationProgress
@@ -169,6 +171,13 @@ class MainViewModel(
     private var ventoyDownloadMeter: DiskOperation? = null
     private var ventoyDownloadBytesDone = 0L
     private var ventoyDownloadBytesTotal = 0L
+
+    /**
+     * Download token whose verified completion already armed (or deliberately skipped)
+     * the one automatic Update confirmation. Duplicate service events and stale replays
+     * cannot open a second dialog or loop back into another download.
+     */
+    private var ventoyUpdateAfterDownloadToken: OperationToken? = null
 
     /**
      * High-frequency operation ticker. [state] only carries lifecycle-coarse operation
@@ -1353,7 +1362,23 @@ class MainViewModel(
             }
             is UiEffect.ReadFilePreview -> readFilePreview(effect)
             UiEffect.RunSelfTest -> runSelfTest()
-            UiEffect.RecheckVentoyInstalledRelease -> refreshPartitions()
+            is UiEffect.RecheckVentoyInstalledRelease -> {
+                // Post-update re-reads carry the confirmed attachment. If a different
+                // identity/generation owns the UI by dispatch time, leave the newer
+                // stick's facts untouched; its own probe already reads the new install.
+                val expectedGeneration = effect.attachGeneration
+                val expectedIdentity = effect.identity
+                if (expectedGeneration != null) {
+                    val live = state.device
+                    if (live == null ||
+                        live.attachGeneration != expectedGeneration ||
+                        (expectedIdentity != null && live.identity != expectedIdentity)
+                    ) {
+                        return
+                    }
+                }
+                refreshPartitions()
+            }
         }
     }
     fun onSafImagePicked(uri: Uri) = safPickerHost.onSafImagePicked(uri)
@@ -3810,6 +3835,11 @@ class MainViewModel(
                     onIntent(
                         UiIntent.OperationUpdated(progress(OperationState.Completed)),
                     )
+                    // The download was started only to install it: continue into the
+                    // normal destructive confirmation, never a silent write. A stale
+                    // terminal (duplicate event) skips this, and the token fence makes
+                    // it one-shot.
+                    continueVentoyUpdateAfterDownload(token, event.provenance.release)
                 }
             }
             is VentoyDownloadService.VentoyDownloadEvent.StoreChanged -> {
@@ -3879,6 +3909,22 @@ class MainViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * Opens the single Update confirmation a verified newer download implies. Skipped
+     * for first installs, equal/older or non-numeric releases, 4Kn media, a detached
+     * stick, an open decision, and any duplicate/replayed completion for the same token.
+     * The action is still confirmed by the user — nothing is written here.
+     */
+    private fun continueVentoyUpdateAfterDownload(token: OperationToken, release: String) {
+        if (ventoyUpdateAfterDownloadToken == token) return
+        val current = state
+        // A rejected stale token leaves the previous store; never continue from it.
+        if (current.downloadedVentoyRelease?.release != release) return
+        ventoyUpdateAfterDownloadToken = token
+        if (!ventoyUpdateAfterDownloadAllowed(current)) return
+        onIntent(UiIntent.RequestDestructive(DestructiveAction.VENTOY_UPDATE))
     }
 
     /**

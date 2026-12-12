@@ -980,8 +980,9 @@ internal class DestructiveOperationCoordinator(
                             DestructiveAction.GPT_REPAIR,
                             DestructiveAction.GPT_RESTORE,
                             DestructiveAction.RESCUE_RESTORE,
-                            DestructiveAction.VENTOY_INSTALL,
-                            DestructiveAction.VENTOY_UPDATE,
+                            // Ventoy install/update re-read partitions + VENTOY_VERSION
+                            // through the completion effect, which is fenced to the
+                            // confirmed identity/generation (one probe, not two).
                             DestructiveAction.SET_PARTITION_ROLE,
                             DestructiveAction.SET_PARTITION_BOOTABLE,
                             DestructiveAction.RENAME_PARTITION,

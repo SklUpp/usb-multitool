@@ -1005,6 +1005,96 @@ object UiStateHostCheck {
         require(filterControlKeys(catalogue, "no-such-key", describe).isEmpty())
         require(controlKeyMatchesQuery("VTOY_MENU_TIMEOUT", null, "  "))
 
+        // Ventoy update flow: the Update label names the release it will actually
+        // install; the post-download continuation is strictly newer/installed-only; and
+        // a completed layout rewrite re-reads VENTOY_VERSION only for its own attachment.
+        run {
+            val ventoyDevice = DeviceIdentity(
+                label = "Ventoy Stick",
+                capacityBytes = 8_000_000_000uL,
+                attachGeneration = 1L,
+            )
+            fun provenance(release: String) =
+                usb.ventoy.VentoyReleaseProvenance(
+                    release = release,
+                    archiveSha256 = "a".repeat(64),
+                    sourceUrl = "https://example.invalid/ventoy-$release.tar.gz",
+                )
+            val ventoyReady = AppUiState(
+                presence = DevicePresence.Ready,
+                device = ventoyDevice,
+                partitions = listOf(
+                    PartitionTab(
+                        id = "1",
+                        name = "Ventoy",
+                        readOnly = false,
+                        startLba = 2048uL,
+                        sectorCount = 4096uL,
+                        filesystemId = FilesystemId.FAT,
+                    ),
+                ),
+                selectedPartitionId = "1",
+                diskSectorSize = 512,
+                installedVentoyRelease = "1.1.18",
+                bundledVentoyRelease = "1.1.18",
+                ventoyStoreState =
+                    usb.ventoy.VentoyReleaseStoreState.Verified(provenance("1.1.20")),
+            )
+            require(
+                ventoyUpdateTargetRelease("1.1.18", null, "1.1.21", true) == "1.1.21",
+            ) { "Update must name the checked newer upstream it downloads" }
+            require(
+                ventoyUpdateTargetRelease("1.1.18", null, "1.1.21", null) == "1.1.18",
+            ) { "an unchecked upstream must not retarget Update" }
+            require(
+                ventoyUpdateTargetRelease("1.1.18", "1.1.20", "1.1.19", true) == "1.1.20",
+            ) { "an older upstream must not beat the local download" }
+            require(ventoyUpdateAfterDownloadAllowed(ventoyReady)) {
+                "a newer verified download on an installed Ventoy must continue"
+            }
+            require(!ventoyUpdateAfterDownloadAllowed(ventoyReady.copy(installedVentoyRelease = null))) {
+                "a first install must not auto-continue"
+            }
+            require(!ventoyUpdateAfterDownloadAllowed(ventoyReady.copy(diskSectorSize = 4096))) {
+                "4K-native media must not auto-continue"
+            }
+            require(
+                !ventoyUpdateAfterDownloadAllowed(
+                    ventoyReady.copy(
+                        ventoyStoreState =
+                            usb.ventoy.VentoyReleaseStoreState.Verified(provenance("1.1.18")),
+                    ),
+                ),
+            ) { "an already-installed download must not re-fire" }
+
+            val reread = UiReducer.reduce(
+                ventoyReady,
+                UiIntent.OperationCompletionEffects(
+                    token = OperationTokenGenerator.next(),
+                    attachmentGeneration = 1L,
+                    title = OperationTitle.Destructive(DestructiveAction.VENTOY_UPDATE),
+                    state = OperationState.Completed,
+                ),
+            )
+            val rereadEffect = reread.effects
+                .filterIsInstance<UiEffect.RecheckVentoyInstalledRelease>()
+                .single()
+            require(rereadEffect.attachGeneration == 1L) { "re-read lost the generation" }
+            require(rereadEffect.identity == ventoyDevice.identity) { "re-read lost identity" }
+
+            val stale = UiReducer.reduce(
+                ventoyReady.copy(device = ventoyDevice.copy(attachGeneration = 2L)),
+                UiIntent.OperationCompletionEffects(
+                    token = OperationTokenGenerator.next(),
+                    attachmentGeneration = 1L,
+                    title = OperationTitle.Destructive(DestructiveAction.VENTOY_UPDATE),
+                    state = OperationState.Completed,
+                ),
+            )
+            require(stale.effects.none { it is UiEffect.RecheckVentoyInstalledRelease }) {
+                "an old operation must not re-read a newer attachment"
+            }
+        }
         // Files screen truthfulness: only guaranteed EFI protection is RO; no state claims a
         // verified RW yet, the folder path is rooted, and formats come from the name only.
         val efiProbe = PartitionTab(

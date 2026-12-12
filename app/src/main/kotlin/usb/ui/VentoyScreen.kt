@@ -360,22 +360,30 @@ private fun VentoyVersionRow(
         fontWeight = FontWeight.SemiBold,
     )
     val serverBusy = state.ventoyUpstreamChecking || state.ventoyDownloadActive()
-    val targetRelease = ventoyTargetRelease(
+    val localTargetRelease = ventoyTargetRelease(
         bundled = state.bundledVentoyRelease,
         downloaded = state.downloadedVentoyRelease?.release,
     )
-    // Both actions write the downloaded/bundled target, never "the installed version".
+    // Update may download a checked newer upstream before writing, so its label names
+    // that effective target; Install always writes the local bundled/downloaded payload.
+    val updateTargetRelease = ventoyUpdateTargetRelease(
+        bundled = state.bundledVentoyRelease,
+        downloaded = state.downloadedVentoyRelease?.release,
+        upstream = state.upstreamVentoyRelease,
+        upstreamPinned = state.upstreamVentoyPinned,
+    )
     val installedRelease = state.installedVentoyRelease
     val updateActionLabel = when {
-        installedRelease != null && targetRelease != null &&
-            !installedRelease.equals(targetRelease, ignoreCase = true) ->
-            stringResource(R.string.ventoy_update_from_to, installedRelease, targetRelease)
-        installedRelease != null && targetRelease == null ->
+        installedRelease != null && updateTargetRelease != null &&
+            !installedRelease.equals(updateTargetRelease, ignoreCase = true) ->
+            stringResource(R.string.ventoy_update_from_to, installedRelease, updateTargetRelease)
+        installedRelease != null && updateTargetRelease == null ->
             stringResource(R.string.ventoy_update_to, installedRelease)
-        targetRelease != null -> stringResource(R.string.ventoy_update_to, targetRelease)
+        updateTargetRelease != null ->
+            stringResource(R.string.ventoy_update_to, updateTargetRelease)
         else -> stringResource(R.string.ventoy_update)
     }
-    val installActionLabel = targetRelease?.let { target ->
+    val installActionLabel = localTargetRelease?.let { target ->
         stringResource(R.string.ui_ventoy_install_to, target)
     } ?: stringResource(R.string.ventoy_install)
     // Update rewrites an existing Ventoy layout; Install creates one. Both reject
@@ -387,7 +395,7 @@ private fun VentoyVersionRow(
         else -> null
     }
     val downgradeWarning = state.installedVentoyRelease
-        ?.let { installed -> ventoyReleaseComparison(installed, targetRelease) }
+        ?.let { installed -> ventoyReleaseComparison(installed, updateTargetRelease) }
         ?.takeIf { it.order != null && it.order < 0 }
         ?.let { cmp ->
             stringResource(
@@ -590,31 +598,30 @@ private fun VentoyVersionRow(
                     onClick = {
                         val upstream = state.upstreamVentoyRelease
                         val pinned = state.upstreamVentoyPinned
-                        if (upstream != null && pinned != null) {
-                            // Install/update writes the verified download or the bundled
-                            // payload; the installed version is not the source. Download only
-                            // when upstream is newer than that actual local target.
-                            val target = ventoyTargetRelease(
-                                bundled = state.bundledVentoyRelease,
-                                downloaded = state.downloadedVentoyRelease?.release,
-                            )
-                            val cmp = ventoyReleaseComparison(target, upstream)
-                            if (cmp.order != null && cmp.order > 0) {
-                                downloadPrompt = if (pinned == false) {
-                                    DownloadPrompt.Unpinned
-                                } else {
-                                    DownloadPrompt.Generic
-                                }
-                                promptRelease = upstream
-                                promptPinned = pinned
-                                promptRequest = state.ventoyUpstreamRequest
+                        val localTarget = ventoyTargetRelease(
+                            bundled = state.bundledVentoyRelease,
+                            downloaded = state.downloadedVentoyRelease?.release,
+                        )
+                        val target = ventoyUpdateTargetRelease(
+                            bundled = state.bundledVentoyRelease,
+                            downloaded = state.downloadedVentoyRelease?.release,
+                            upstream = upstream,
+                            upstreamPinned = pinned,
+                        )
+                        if (upstream != null && pinned != null &&
+                            target != null && target != localTarget
+                        ) {
+                            // The label named this newer upstream: download it first, then
+                            // the user gets the normal destructive confirmation.
+                            downloadPrompt = if (pinned == false) {
+                                DownloadPrompt.Unpinned
                             } else {
-                                onIntent(
-                                    UiIntent.RequestDestructive(DestructiveAction.VENTOY_UPDATE),
-                                )
+                                DownloadPrompt.Generic
                             }
+                            promptRelease = upstream
+                            promptPinned = pinned
+                            promptRequest = state.ventoyUpstreamRequest
                         } else {
-                            // No checked upstream yet — write bundled/downloaded only.
                             onIntent(
                                 UiIntent.RequestDestructive(DestructiveAction.VENTOY_UPDATE),
                             )
@@ -757,23 +764,31 @@ private fun VentoyVersionRow(
                 )
             },
             text = {
-                Text(
-                    when (prompt) {
-                        DownloadPrompt.Unpinned -> stringResource(
-                            R.string.ventoy_download_unpinned_warning_body,
-                            upstream,
-                        )
-                        DownloadPrompt.AlreadyLatest -> stringResource(
-                            R.string.ventoy_download_already_latest_body,
-                            state.downloadedVentoyRelease?.release
-                                ?: state.installedVentoyRelease
-                                ?: state.bundledVentoyRelease.orEmpty(),
-                            upstream,
-                        )
-                        DownloadPrompt.Generic ->
-                            stringResource(R.string.ventoy_download_warning_body)
-                    },
-                )
+                // Release names/URLs can be long at fontScale 2.0: keep the body in a
+                // bounded scroll so both buttons stay on screen.
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        when (prompt) {
+                            DownloadPrompt.Unpinned -> stringResource(
+                                R.string.ventoy_download_unpinned_warning_body,
+                                upstream,
+                            )
+                            DownloadPrompt.AlreadyLatest -> stringResource(
+                                R.string.ventoy_download_already_latest_body,
+                                state.downloadedVentoyRelease?.release
+                                    ?: state.installedVentoyRelease
+                                    ?: state.bundledVentoyRelease.orEmpty(),
+                                upstream,
+                            )
+                            DownloadPrompt.Generic ->
+                                stringResource(R.string.ventoy_download_warning_body)
+                        },
+                    )
+                }
             },
             confirmButton = {
                 if (prompt != DownloadPrompt.AlreadyLatest) {
