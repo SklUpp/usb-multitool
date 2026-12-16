@@ -651,7 +651,7 @@ class SafBackupCoordinator(
             SafMetadata.contentInfo(resolver, uri)
 
         fun logLine(message: String): String {
-            val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+            val ts = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
                 .format(java.util.Date())
             return "[$ts] $message"
         }

@@ -130,6 +130,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import androidx.activity.compose.BackHandler
@@ -1418,7 +1419,8 @@ private fun StatusDialog(
                                 key = { index -> index },
                                 contentType = { "log-line" },
                             ) { index ->
-                                JournalLine(line = operationLines[index])
+                                val line = operationLines[index]
+                                JournalLine(row = remember(line) { journalRow(line) })
                             }
                         }
                     }
@@ -1491,10 +1493,12 @@ internal fun AppAlertDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     tonalElevation: Dp = 0.dp,
     iconContentColor: Color = AlertDialogDefaults.iconContentColor,
+    properties: DialogProperties = DialogProperties(),
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
+        properties = properties,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         iconContentColor = iconContentColor,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
@@ -1530,6 +1534,8 @@ internal fun TextInputDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
         tonalElevation = 6.dp,
+        // An outside tap must not discard text the user already typed; back/cancel still dismiss.
+        properties = DialogProperties(dismissOnClickOutside = value.isEmpty()),
         title = { Text(title) },
         text = {
             val focusRequester = remember { FocusRequester() }
@@ -1577,10 +1583,10 @@ internal fun TextInputDialog(
 /** One monospace journal row shared by the status dialog and the full log screen. */
 @Composable
 private fun JournalLine(
-    line: String,
+    row: JournalRow,
     modifier: Modifier = Modifier,
+    dateLabel: String? = null,
 ) {
-    val row = remember(line) { journalRow(line) }
     val stampColor = MaterialTheme.colorScheme.onSurfaceVariant
     val levelColor = row.tone.contentColor()
     val levelLabel = stringResource(
@@ -1604,28 +1610,50 @@ private fun JournalLine(
             append(row.text)
         }
     }
-    Text(
-        text = annotated,
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontFamily = FontFamily.Monospace,
-            fontFeatureSettings = "tnum",
-        ),
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = modifier,
+    val rowStyle = MaterialTheme.typography.labelSmall.copy(
+        fontFamily = FontFamily.Monospace,
+        fontFeatureSettings = "tnum",
     )
+    if (dateLabel == null) {
+        Text(
+            text = annotated,
+            style = rowStyle,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = modifier,
+        )
+    } else {
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = dateLabel,
+                style = rowStyle.copy(fontWeight = FontWeight.Medium),
+                color = stampColor,
+            )
+            Text(
+                text = annotated,
+                style = rowStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
 }
 
-private enum class JournalLevel { Error, Warning, Success, Info }
+internal enum class JournalLevel { Error, Warning, Success, Info }
 
-/** One journal row: `HH:mm:ss, Level, text`, blanks omitted. */
-private data class JournalRow(
+/** One journal row: `yyyy-MM-dd HH:mm:ss, Level, text` or legacy `HH:mm:ss`, blanks omitted. */
+internal data class JournalRow(
+    val date: String?,
     val time: String?,
     val level: JournalLevel,
     val text: String,
     val tone: StatusTone,
 )
 
-private val JOURNAL_STAMP = Regex("^\\[([0-9]{1,2}:[0-9]{2}:[0-9]{2})]\\s*(.*)$")
+private val JOURNAL_STAMP = Regex(
+    "^\\[(?:([0-9]{4}-[0-9]{2}-[0-9]{2}) )?([0-9]{1,2}:[0-9]{2}:[0-9]{2})]\\s*(.*)$",
+)
 
 // Whole-word patterns, not substrings: "already" must not match "ready" and the
 // classifier must not depend on a lowercased copy per row.
@@ -1645,10 +1673,11 @@ private val JOURNAL_SUCCESS_PATTERN = Regex(
 
 // ponytail: AppendLog carries no level, so the row infers one from the message words.
 // Replace this classifier with a stored level as soon as that intent grows the field.
-private fun journalRow(line: String): JournalRow {
+internal fun journalRow(line: String): JournalRow {
     val match = JOURNAL_STAMP.find(line.trim())
-    val time = match?.groupValues?.get(1)
-    val text = (match?.groupValues?.get(2) ?: line).trim()
+    val date = match?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
+    val time = match?.groupValues?.get(2)
+    val text = (match?.groupValues?.get(3) ?: line).trim()
     val tone = when {
         JOURNAL_ERROR_PATTERN.containsMatchIn(text) -> StatusTone.Error
         JOURNAL_WARNING_PATTERN.containsMatchIn(text) -> StatusTone.Warning
@@ -1656,6 +1685,7 @@ private fun journalRow(line: String): JournalRow {
         else -> StatusTone.Neutral
     }
     return JournalRow(
+        date = date,
         time = time,
         level = when (tone) {
             StatusTone.Error -> JournalLevel.Error
@@ -1693,6 +1723,7 @@ private fun LogScreen(
     val clearLabel = stringResource(R.string.log_clear)
     val exportLabel = stringResource(R.string.log_export_trace)
     val clearSnackbar = stringResource(R.string.log_clear_snackbar)
+    val copySnackbar = stringResource(R.string.msg_log_copied)
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -1796,8 +1827,15 @@ private fun LogScreen(
                     key = { index -> index },
                     contentType = { "log-line" },
                 ) { index ->
+                    val line = lines[index]
+                    val row = remember(line) { journalRow(line) }
+                    val previousLine = if (index > 0) lines[index - 1] else null
+                    val previousDate = remember(previousLine) {
+                        previousLine?.let { journalRow(it).date }
+                    }
                     JournalLine(
-                        line = lines[index],
+                        row = row,
+                        dateLabel = row.date?.takeIf { it != previousDate },
                         modifier = Modifier.semantics {
                             collectionItemInfo = CollectionItemInfo(
                                 rowIndex = index,
@@ -1862,7 +1900,7 @@ private fun LogScreen(
                         clipboard?.setPrimaryClip(
                             ClipData.newPlainText("log", logClipboardText(lines)),
                         )
-                        onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.LogCopied)))
+                        snackbarScope.launch { snackbarHostState.showSnackbar(copySnackbar) }
                     },
                 ) {
                     Text(stringResource(R.string.log_copy_confirm))

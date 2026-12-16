@@ -5461,7 +5461,7 @@ class MainViewModel(
         SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 
     private fun logLine(message: String): String {
-        val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         return "[$ts] $message"
     }
 
