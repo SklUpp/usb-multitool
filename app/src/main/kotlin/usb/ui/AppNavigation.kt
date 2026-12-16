@@ -1,5 +1,8 @@
 package usb.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -37,12 +43,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import usb.multitool.R
@@ -265,7 +275,14 @@ internal fun SmartDetailsRoute(
                     FilledTonalButton(
                         onClick = { onIntent(UiIntent.StartSmartRead) },
                         enabled = state.actionsEnabled,
-                    ) { Text(stringResource(R.string.diagnostics_smart)) }
+                    ) { Text(stringResource(R.string.smart_read_start)) }
+                    if (!state.actionsEnabled) {
+                        Text(
+                            text = smartDisabledActionReason(state),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
@@ -320,6 +337,16 @@ internal fun SmartDetailsRoute(
             },
         )
     }
+}
+
+/** Why the SMART read action is off right now; presence alone would say "Ready" after eject/busy. */
+@Composable
+private fun smartDisabledActionReason(state: AppUiState): String = when {
+    state.ejectInFlight || state.deviceBusy ->
+        UiMessage.Key(UiMessageKey.WaitForOperation).localized()
+    state.ejected ->
+        UiMessage.Key(UiMessageKey.EjectRescanRequired).localized()
+    else -> UiReducer.presenceMessage(state.presence).localized()
 }
 
 /**
@@ -387,12 +414,15 @@ private fun exportFormatLabel(format: DiagnosticsExportFormat): String =
         },
     )
 
+private const val VentoyMokCertPath = "VTOYEFI/ENROLL_THIS_KEY_IN_MOKMANAGER.cer"
+
 /** Secure Boot MOK enrollment guide; static, non-destructive, no disk access. */
 @Composable
 internal fun VentoyMokGuideRoute(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -409,29 +439,42 @@ internal fun VentoyMokGuideRoute(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.ventoy_mok_intro),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = stringResource(R.string.ventoy_mok_step_1),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = stringResource(R.string.ventoy_mok_step_2),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = stringResource(R.string.ventoy_mok_step_3),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                )
-                Text(
-                    text = stringResource(R.string.ventoy_mok_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = stringResource(R.string.ventoy_mok_intro),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.ventoy_mok_step_1),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.ventoy_mok_step_2),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.ventoy_mok_step_3),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                        )
+                        Text(
+                            text = stringResource(R.string.ventoy_mok_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(
+                                ClipData.newPlainText("mok-cert-path", VentoyMokCertPath),
+                            )
+                        Toast.makeText(context, R.string.msg_copied, Toast.LENGTH_SHORT).show()
+                    },
+                ) { Text(stringResource(R.string.ventoy_mok_copy_path)) }
             }
         }
     }
@@ -537,6 +580,11 @@ internal fun VentoyPluginsRoute(
         removeAutoMemdisk = removeAutoMemdisk,
         removeInjection = removeInjection,
     )
+    val menuAliasHalfFilled = !removeMenuAlias &&
+        menuAliasImage.isBlank() != menuAliasLabel.isBlank()
+    val injectionHalfFilled = !removeInjection &&
+        injectionImage.isBlank() != injectionArchive.isBlank()
+    val focusManager = LocalFocusManager.current
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -622,6 +670,10 @@ internal fun VentoyPluginsRoute(
                     label = { Text(stringResource(R.string.ventoy_plugins_theme)) },
                     singleLine = true,
                     enabled = !removeTheme,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (removeTheme || sections?.hasTheme == true) {
@@ -638,8 +690,17 @@ internal fun VentoyPluginsRoute(
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
                     isError = !removeMenuAlias &&
                         menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
+                    supportingText = if (menuAliasHalfFilled) {
+                        { Text(stringResource(R.string.vd_plugins_menu_alias_half)) }
+                    } else {
+                        null
+                    },
                     singleLine = true,
                     enabled = !removeMenuAlias,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -651,6 +712,10 @@ internal fun VentoyPluginsRoute(
                         menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
                     singleLine = true,
                     enabled = !removeMenuAlias,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (removeMenuAlias || sections?.menuAlias.orEmpty().isNotEmpty()) {
@@ -670,6 +735,10 @@ internal fun VentoyPluginsRoute(
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
                     singleLine = true,
                     enabled = !removeAutoMemdisk,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (removeAutoMemdisk || sections?.autoMemdisk.orEmpty().isNotEmpty()) {
@@ -689,8 +758,17 @@ internal fun VentoyPluginsRoute(
                     placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
                     isError = !removeInjection &&
                         injectionImage.isBlank() != injectionArchive.isBlank(),
+                    supportingText = if (injectionHalfFilled) {
+                        { Text(stringResource(R.string.vd_plugins_injection_half)) }
+                    } else {
+                        null
+                    },
                     singleLine = true,
                     enabled = !removeInjection,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -702,6 +780,8 @@ internal fun VentoyPluginsRoute(
                         injectionImage.isBlank() != injectionArchive.isBlank(),
                     singleLine = true,
                     enabled = !removeInjection,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (removeInjection || sections?.injection.orEmpty().isNotEmpty()) {
@@ -714,28 +794,11 @@ internal fun VentoyPluginsRoute(
                         onCheckedChange = { removeInjection = it },
                     )
                 }
-                val menuAliasHalfFilled = !removeMenuAlias &&
-                    menuAliasImage.isBlank() != menuAliasLabel.isBlank()
-                val injectionHalfFilled = !removeInjection &&
-                    injectionImage.isBlank() != injectionArchive.isBlank()
                 val removesAnySection =
                     removeTheme || removeMenuAlias || removeAutoMemdisk || removeInjection
                 // A group that is half filled would silently drop one side in ventoy.json;
-                // name the missing half and keep Save disabled instead of guessing.
-                if (menuAliasHalfFilled) {
-                    Text(
-                        text = stringResource(R.string.vd_plugins_menu_alias_half),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                if (injectionHalfFilled) {
-                    Text(
-                        text = stringResource(R.string.vd_plugins_injection_half),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+                // name the missing half in the field's supporting text and keep Save disabled
+                // instead of guessing.
                 FilledTonalButton(
                     onClick = {
                         if (removesAnySection) removeConfirmOpen = true
