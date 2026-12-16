@@ -1008,6 +1008,7 @@ fun PartitionsScreen(
         state.device?.attachGeneration,
         state.selectedPartitionId,
     ) { mutableStateOf(false) }
+    var rawWriteExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.actionsEnabled, sourceSheetOpen) {
         if (!state.actionsEnabled) sourceSheetOpen = false
     }
@@ -1513,6 +1514,8 @@ fun PartitionsScreen(
             item(key = "raw-write-card", contentType = "raw-write") {
                 RawWriteSection(
                     state = state,
+                    expanded = rawWriteExpanded,
+                    onExpandedChange = { rawWriteExpanded = it },
                     onIntent = onIntent,
                     onSourceSheetOpen = { sourceSheetOpen = true },
                 )
@@ -2365,6 +2368,8 @@ private fun FactRow(
 @Composable
 private fun RawWriteSection(
     state: AppUiState,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onIntent: (UiIntent) -> Unit,
     onSourceSheetOpen: () -> Unit,
 ) {
@@ -2373,37 +2378,24 @@ private fun RawWriteSection(
         ?: rawSourceName(state.imageUri)
     val rawStaged = state.stagedRawImagePath != null
     val hasImage = rawName != null
-    var expanded by rememberSaveable { mutableStateOf(false) }
     SectionCard(
-        title = stringResource(R.string.partitions_raw_write_title),
+        title = stringResource(R.string.partitions_raw_redesign_title),
         subtitle = null,
         collapsible = false,
         trailing = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                InfoHelpButton(
-                    infoTitle = stringResource(R.string.partitions_raw_info_title),
-                    infoText = listOf(
-                        stringResource(R.string.partitions_raw_write_subtitle),
-                        stringResource(R.string.partitions_raw_overwrite_note),
-                        stringResource(R.string.raw_write_not_partition_note),
-                        stringResource(R.string.raw_map_snap_hint),
-                        stringResource(R.string.raw_write_help_examples),
-                    ).joinToString("\n\n"),
+            val toggleLabel = stringResource(
+                if (expanded) R.string.partitions_raw_write_collapse
+                else R.string.partitions_raw_write_expand,
+            )
+            IconButton(
+                onClick = { onExpandedChange(!expanded) },
+                modifier = Modifier.semantics { contentDescription = toggleLabel },
+            ) {
+                GlyphIcon(
+                    glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
+                    size = 20.dp,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val toggleLabel = stringResource(
-                    if (expanded) R.string.partitions_raw_write_collapse
-                    else R.string.partitions_raw_write_expand,
-                )
-                IconButton(
-                    onClick = { expanded = !expanded },
-                    modifier = Modifier.semantics { contentDescription = toggleLabel },
-                ) {
-                    GlyphIcon(
-                        glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
-                        size = 20.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         },
     ) {
@@ -2412,6 +2404,11 @@ private fun RawWriteSection(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Text(
+                text = stringResource(R.string.partitions_raw_redesign_source),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (!hasImage) {
                 Text(
                     text = stringResource(R.string.wave4_file_not_selected),
@@ -2446,66 +2443,162 @@ private fun RawWriteSection(
                 val sourceSectors = sourceBytes?.takeIf { it > 0L }?.let {
                     ((it + sectorSize - 1L) / sectorSize)
                 }
-                Row(
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = rawName.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        (state.stagedRawImagePath ?: state.imageUri)?.let { path ->
-                            Text(
-                                text = normalizedRestorePath(path),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            text = buildString {
-                                append(sizeLabel)
-                                if (sourceSectors != null) {
-                                    append(", ")
-                                    append(
-                                        stringResource(
-                                            R.string.partitions_raw_source_sectors,
-                                            sourceSectors,
+                    Column(
+                        modifier = Modifier.padding(
+                            start = 12.dp,
+                            end = 4.dp,
+                            top = 8.dp,
+                            bottom = 8.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = rawName.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                (state.stagedRawImagePath ?: state.imageUri)?.let { path ->
+                                    Text(
+                                        text = normalizedRestorePath(path),
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
                                         ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    val clearA11y = stringResource(R.string.partitions_raw_clear_image_a11y)
-                    IconButton(
-                        onClick = {
-                            if (rawStaged) {
-                                onIntent(UiIntent.ClearStagedRawImage(deleteFile = true))
-                            } else {
-                                onIntent(UiIntent.SetImage(uri = null))
+                                Text(
+                                    text = buildString {
+                                        append(sizeLabel)
+                                        if (sourceSectors != null) {
+                                            append(", ")
+                                            append(
+                                                stringResource(
+                                                    R.string.partitions_raw_source_sectors,
+                                                    sourceSectors,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                        },
-                        enabled = state.operation?.state != OperationState.Running &&
-                            state.operation?.state != OperationState.Queued,
-                        modifier = Modifier.semantics { contentDescription = clearA11y },
-                    ) {
-                        GlyphIcon(glyph = Glyph.Close)
+                            val clearA11y =
+                                stringResource(R.string.partitions_raw_clear_image_a11y)
+                            IconButton(
+                                onClick = {
+                                    if (rawStaged) {
+                                        onIntent(UiIntent.ClearStagedRawImage(deleteFile = true))
+                                    } else {
+                                        onIntent(UiIntent.SetImage(uri = null))
+                                    }
+                                },
+                                enabled = state.operation?.state != OperationState.Running &&
+                                    state.operation?.state != OperationState.Queued,
+                                modifier = Modifier.semantics { contentDescription = clearA11y },
+                            ) {
+                                GlyphIcon(glyph = Glyph.Close)
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = onSourceSheetOpen,
+                            enabled = state.actionsEnabled,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.partitions_raw_redesign_replace))
+                        }
                     }
                 }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state.rawSizeMeasuring) {
+                        Text(
+                            text = stringResource(R.string.raw_write_size_measuring),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { onIntent(UiIntent.CancelRawSourceMeasurement) }) {
+                            Text(stringResource(R.string.raw_write_cancel_measure))
+                        }
+                    } else if (state.rawMeasurementWaitingForPrevious) {
+                        Text(
+                            text = stringResource(R.string.raw_write_size_waiting_previous),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { onIntent(UiIntent.CancelRawSourceMeasurement) }) {
+                            Text(stringResource(R.string.raw_write_cancel_measure))
+                        }
+                    } else if (state.rawMeasurementPending) {
+                        Text(
+                            text = stringResource(R.string.raw_write_size_waiting),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (state.rawDecodedSizeError != null ||
+                        state.rawDecodedErrorKind != null
+                    ) {
+                        val text = when (state.rawDecodedErrorKind) {
+                            RawMeasureError.Busy -> stringResource(R.string.raw_write_error_busy)
+                            RawMeasureError.CloseCapacity ->
+                                stringResource(R.string.raw_write_error_close_capacity)
+                            RawMeasureError.Failed, null ->
+                                stringResource(R.string.raw_write_size_measure_failed)
+                        }
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (sourceBytes == null) {
+                        Text(
+                            text = stringResource(R.string.raw_write_problem_source_unknown),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (sourceBytes == null &&
+                        !state.rawSizeMeasuring &&
+                        !state.rawMeasurementPending &&
+                        !state.rawMeasurementWaitingForPrevious
+                    ) {
+                        TextButton(
+                            onClick = { onIntent(UiIntent.RetryRawSourceMeasurement) },
+                            enabled = state.actionsEnabled,
+                        ) {
+                            Text(stringResource(R.string.settings_retry))
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.partitions_raw_redesign_destination),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 val selected = state.selectedPartition()
 
@@ -2588,10 +2681,18 @@ private fun RawWriteSection(
                         rawSectorSize == null ||
                         typedMib < java.math.BigDecimal.ZERO ||
                         rawStartLbaFromMib(mibValue, rawSectorSize) == null)
-                Text(
-                    text = stringResource(R.string.partitions_raw_target_label),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                val draftStart: ULong? = alignedCustomStart
+                val plan = geometry?.let { live ->
+                    draftStart?.let { RawRangePlan.planFromSourceSize(it, sourceBytes, live) }
+                }
+                val planRange = (plan as? RawWritePlan.Ready)?.range
+                val planProblems =
+                    ((plan as? RawWritePlan.Rejected)?.problems ?: emptySet())
+                        .filterNot { sourceBytes == null && it == RawRangeProblem.SourceSizeUnknown }
+                        .toSet()
+                val selectedTargetName = selected
+                    ?.let { partition -> partition.name.ifBlank { partition.id } }
+                    ?.takeIf { it.isNotBlank() }
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2607,124 +2708,34 @@ private fun RawWriteSection(
                         selected = rawTarget == RawTarget.Selected,
                         onClick = { chooseRawTarget(RawTarget.Selected) },
                         enabled = state.actionsEnabled && selected?.startLba != null,
-                        label = { Text(stringResource(R.string.partitions_raw_target_selected)) },
+                        label = {
+                            Text(
+                                if (selectedTargetName != null) {
+                                    stringResource(
+                                        R.string.partitions_raw_redesign_target_selected_named,
+                                        selectedTargetName,
+                                    )
+                                } else {
+                                    stringResource(R.string.partitions_raw_target_selected)
+                                },
+                            )
+                        },
                     )
                     FilterChip(
                         selected = rawTarget == RawTarget.Free,
                         onClick = { chooseRawTarget(RawTarget.Free) },
                         enabled = state.actionsEnabled &&
                             state.freeRegions.any { it.sectorCount > 0UL },
-                        label = { Text(stringResource(R.string.partitions_raw_target_free)) },
+                        label = { Text(stringResource(R.string.partitions_raw_redesign_target_free)) },
                     )
                 }
-                if (rawTarget == RawTarget.WholeDisk || alignedCustomStart == 0UL) {
+                if ((rawTarget == RawTarget.WholeDisk || alignedCustomStart == 0UL) &&
+                    planRange == null
+                ) {
                     Text(
                         text = stringResource(R.string.raw_write_whole_disk_warning),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = if (rawUnit == RawStartUnit.Lba) customStart else customStartMib,
-                        onValueChange = { text ->
-                            rawTargetName = RawTarget.Custom.name
-                            if (rawUnit == RawStartUnit.Lba) {
-                                val digits = text.filter { ch -> ch.isDigit() }
-                                customStart = digits
-                                customStartMib = digits.toULongOrNull()?.let { typed ->
-                                    PartitionRangeMath.alignUp(typed, rawAlignSectors)
-                                }?.let { aligned ->
-                                    rawSectorSize?.let { size -> formatMibInput(aligned, size) }
-                                }.orEmpty()
-                            } else {
-                                val normalized = text
-                                    .filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
-                                    .replace(',', '.')
-                                customStartMib = normalized
-                                // An empty or unparsable MiB field must disarm the draft
-                                // instead of keeping the previously armed LBA.
-                                customStart = rawSectorSize
-                                    ?.let { rawStartLbaFromMib(normalized, it) }
-                                    ?.toString()
-                                    .orEmpty()
-                            }
-                        },
-                        label = {
-                            Text(
-                                stringResource(
-                                    if (rawUnit == RawStartUnit.Lba) {
-                                        R.string.raw_write_start_label
-                                    } else {
-                                        R.string.raw_write_start_mib_label
-                                    },
-                                ),
-                            )
-                        },
-                        singleLine = true,
-                        isError = if (rawUnit == RawStartUnit.Lba) {
-                            customStart.isNotBlank() && customStart.toULongOrNull() == null
-                        } else {
-                            mibError
-                        },
-                        supportingText = {
-                            val message = when {
-                                rawUnit == RawStartUnit.Lba &&
-                                    customStart.isNotBlank() &&
-                                    customStart.toULongOrNull() == null ->
-                                    stringResource(R.string.partitions_raw_field_lba_invalid)
-                                rawUnit == RawStartUnit.Mib && mibError ->
-                                    stringResource(R.string.partitions_raw_field_mib_invalid)
-                                alignedCustomStart != null &&
-                                    alignedCustomStart != typedCustomStart ->
-                                    stringResource(
-                                        R.string.raw_write_start_aligned,
-                                        alignedCustomStart.toLong(),
-                                    )
-                                else -> null
-                            }
-                            if (message != null) Text(message)
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = if (rawUnit == RawStartUnit.Lba) {
-                                KeyboardType.Number
-                            } else {
-                                KeyboardType.Decimal
-                            },
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                alignedCustomStart?.let { setRawStart(it) }
-                            },
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilterChip(
-                        selected = rawUnit == RawStartUnit.Lba,
-                        onClick = {
-                            if (rawUnit != RawStartUnit.Lba) {
-                                (alignedCustomStart ?: typedCustomStart)?.let { lba -> setRawStart(lba) }
-                                rawUnitName = RawStartUnit.Lba.name
-                            }
-                        },
-                        enabled = state.actionsEnabled,
-                        label = { Text(stringResource(R.string.partitions_raw_unit_lba)) },
-                    )
-                    FilterChip(
-                        selected = rawUnit == RawStartUnit.Mib,
-                        onClick = {
-                            if (rawUnit != RawStartUnit.Mib) {
-                                (alignedCustomStart ?: typedCustomStart)?.let { lba -> setRawStart(lba) }
-                                rawUnitName = RawStartUnit.Mib.name
-                            }
-                        },
-                        enabled = state.actionsEnabled && rawSectorSize != null,
-                        label = { Text(stringResource(R.string.partitions_raw_unit_mib)) },
                     )
                 }
                 geometry?.let { liveGeometry ->
@@ -2741,121 +2752,6 @@ private fun RawWriteSection(
                         },
                     )
                 }
-                val draftStart: ULong? = alignedCustomStart
-                val plan = geometry?.let { live ->
-                    draftStart?.let { RawRangePlan.planFromSourceSize(it, sourceBytes, live) }
-                }
-                val planRange = (plan as? RawWritePlan.Ready)?.range
-                val planProblems =
-                    ((plan as? RawWritePlan.Rejected)?.problems ?: emptySet())
-                        .filterNot { sourceBytes == null && it == RawRangeProblem.SourceSizeUnknown }
-                        .toSet()
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (state.rawSizeMeasuring) {
-                    Text(
-                        text = stringResource(R.string.raw_write_size_measuring),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = { onIntent(UiIntent.CancelRawSourceMeasurement) }) {
-                        Text(stringResource(R.string.raw_write_cancel_measure))
-                    }
-                } else if (state.rawMeasurementWaitingForPrevious) {
-                    Text(
-                        text = stringResource(R.string.raw_write_size_waiting_previous),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = { onIntent(UiIntent.CancelRawSourceMeasurement) }) {
-                        Text(stringResource(R.string.raw_write_cancel_measure))
-                    }
-                } else if (state.rawMeasurementPending) {
-                    Text(
-                        text = stringResource(R.string.raw_write_size_waiting),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else if (state.rawDecodedSizeError != null || state.rawDecodedErrorKind != null) {
-                    val text = when (state.rawDecodedErrorKind) {
-                        RawMeasureError.Busy -> stringResource(R.string.raw_write_error_busy)
-                        RawMeasureError.CloseCapacity ->
-                            stringResource(R.string.raw_write_error_close_capacity)
-                        RawMeasureError.Failed, null ->
-                            stringResource(R.string.raw_write_size_measure_failed)
-                    }
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                } else if (sourceBytes == null) {
-                    Text(
-                        text = stringResource(R.string.raw_write_problem_source_unknown),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                if (sourceBytes == null &&
-                    !state.rawSizeMeasuring &&
-                    !state.rawMeasurementPending &&
-                    !state.rawMeasurementWaitingForPrevious
-                ) {
-                    TextButton(
-                        onClick = { onIntent(UiIntent.RetryRawSourceMeasurement) },
-                        enabled = state.actionsEnabled,
-                    ) {
-                        Text(stringResource(R.string.settings_retry))
-                    }
-                }
-                if (geometry != null && planRange != null) {
-                    val attachment = state.device?.let {
-                        RangeProbeAttachment(
-                            identity = it.identity,
-                            attachGeneration = it.attachGeneration,
-                        )
-                    }
-                    val probe = state.rangeProbe
-                    val probeFresh = attachment != null && probe != null && probe.matches(
-                        planRange,
-                        geometry.diskSectorCount,
-                        geometry.sectorSize,
-                        attachment,
-                    )
-                    TextButton(
-                        onClick = {
-                            onIntent(
-                                UiIntent.RequestRangeProbe(
-                                    planRange.startLba,
-                                    planRange.sectorCount,
-                                ),
-                            )
-                        },
-                        enabled = state.actionsEnabled,
-                    ) {
-                        Text(stringResource(R.string.raw_probe_action))
-                    }
-                    if (probeFresh && probe != null) {
-                        Text(
-                            text = when (probe.finding) {
-                                RangeProbeFinding.DataPresent -> stringResource(
-                                    R.string.raw_probe_data_present,
-                                    probe.dataSectors,
-                                    probe.sampledSectors.size,
-                                )
-                                RangeProbeFinding.NoDataInSamples -> stringResource(
-                                    R.string.raw_probe_no_data_sampled,
-                                    probe.sampledSectors.size,
-                                )
-                                RangeProbeFinding.Unknown ->
-                                    stringResource(R.string.raw_probe_unknown)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
                 var rawAdvancedOpen by rememberSaveable(
                     state.imageUri,
                     state.stagedRawImagePath,
@@ -2865,7 +2761,7 @@ private fun RawWriteSection(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = stringResource(R.string.partitions_raw_advanced_title),
+                        text = stringResource(R.string.partitions_redesign_advanced),
                         modifier = Modifier.weight(1f),
                     )
                     GlyphIcon(
@@ -2874,57 +2770,191 @@ private fun RawWriteSection(
                     )
                 }
                 if (rawAdvancedOpen) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.raw_verify_mode_label),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(
-                            RawVerifyMode.Full to R.string.raw_verify_mode_full,
-                            RawVerifyMode.Quick to R.string.raw_verify_mode_quick,
-                            RawVerifyMode.None to R.string.raw_verify_mode_none,
-                        ).forEach { (mode, label) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = if (rawUnit == RawStartUnit.Lba) {
+                                customStart
+                            } else {
+                                customStartMib
+                            },
+                            onValueChange = { text ->
+                                rawTargetName = RawTarget.Custom.name
+                                if (rawUnit == RawStartUnit.Lba) {
+                                    val digits = text.filter { ch -> ch.isDigit() }
+                                    customStart = digits
+                                    customStartMib = digits.toULongOrNull()?.let { typed ->
+                                        PartitionRangeMath.alignUp(typed, rawAlignSectors)
+                                    }?.let { aligned ->
+                                        rawSectorSize?.let { size -> formatMibInput(aligned, size) }
+                                    }.orEmpty()
+                                } else {
+                                    val normalized = text
+                                        .filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
+                                        .replace(',', '.')
+                                    customStartMib = normalized
+                                    // An empty or unparsable MiB field must disarm the draft
+                                    // instead of keeping the previously armed LBA.
+                                    customStart = rawSectorSize
+                                        ?.let { rawStartLbaFromMib(normalized, it) }
+                                        ?.toString()
+                                        .orEmpty()
+                                }
+                            },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        if (rawUnit == RawStartUnit.Lba) {
+                                            R.string.raw_write_start_label
+                                        } else {
+                                            R.string.raw_write_start_mib_label
+                                        },
+                                    ),
+                                )
+                            },
+                            singleLine = true,
+                            isError = if (rawUnit == RawStartUnit.Lba) {
+                                customStart.isNotBlank() && customStart.toULongOrNull() == null
+                            } else {
+                                mibError
+                            },
+                            supportingText = {
+                                val message = when {
+                                    rawUnit == RawStartUnit.Lba &&
+                                        customStart.isNotBlank() &&
+                                        customStart.toULongOrNull() == null ->
+                                        stringResource(R.string.partitions_raw_field_lba_invalid)
+                                    rawUnit == RawStartUnit.Mib && mibError ->
+                                        stringResource(R.string.partitions_raw_field_mib_invalid)
+                                    alignedCustomStart != null &&
+                                        alignedCustomStart != typedCustomStart ->
+                                        stringResource(
+                                            R.string.raw_write_start_aligned,
+                                            alignedCustomStart.toLong(),
+                                        )
+                                    else -> null
+                                }
+                                if (message != null) Text(message)
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (rawUnit == RawStartUnit.Lba) {
+                                    KeyboardType.Number
+                                } else {
+                                    KeyboardType.Decimal
+                                },
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    alignedCustomStart?.let { setRawStart(it) }
+                                },
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             FilterChip(
-                                selected = state.rawVerifyMode == mode,
-                                onClick = { onIntent(UiIntent.SetRawVerifyMode(mode)) },
+                                selected = rawUnit == RawStartUnit.Lba,
+                                onClick = {
+                                    if (rawUnit != RawStartUnit.Lba) {
+                                        (alignedCustomStart ?: typedCustomStart)?.let { lba ->
+                                            setRawStart(lba)
+                                        }
+                                        rawUnitName = RawStartUnit.Lba.name
+                                    }
+                                },
                                 enabled = state.actionsEnabled,
-                                label = { Text(stringResource(label)) },
+                                label = { Text(stringResource(R.string.partitions_raw_unit_lba)) },
+                            )
+                            FilterChip(
+                                selected = rawUnit == RawStartUnit.Mib,
+                                onClick = {
+                                    if (rawUnit != RawStartUnit.Mib) {
+                                        (alignedCustomStart ?: typedCustomStart)?.let { lba ->
+                                            setRawStart(lba)
+                                        }
+                                        rawUnitName = RawStartUnit.Mib.name
+                                    }
+                                },
+                                enabled = state.actionsEnabled && rawSectorSize != null,
+                                label = { Text(stringResource(R.string.partitions_raw_unit_mib)) },
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.raw_verify_mode_label),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(
+                                RawVerifyMode.Full to R.string.raw_verify_mode_full,
+                                RawVerifyMode.Quick to R.string.raw_verify_mode_quick,
+                                RawVerifyMode.None to R.string.raw_verify_mode_none,
+                            ).forEach { (mode, label) ->
+                                FilterChip(
+                                    selected = state.rawVerifyMode == mode,
+                                    onClick = { onIntent(UiIntent.SetRawVerifyMode(mode)) },
+                                    enabled = state.actionsEnabled,
+                                    label = { Text(stringResource(label)) },
+                                )
+                            }
+                        }
+                        var expectedShaInput by rememberSaveable(
+                            state.imageUri,
+                            state.stagedRawImagePath,
+                            state.rawExpectedSha256,
+                        ) { mutableStateOf(state.rawExpectedSha256.orEmpty()) }
+                        OutlinedTextField(
+                            value = expectedShaInput,
+                            onValueChange = { text ->
+                                val filtered = text
+                                    .filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+                                    .take(64)
+                                    .lowercase(java.util.Locale.US)
+                                expectedShaInput = filtered
+                                onIntent(UiIntent.SetRawExpectedSha256(filtered))
+                            },
+                            label = { Text(stringResource(R.string.raw_expected_sha_label)) },
+                            placeholder = { Text(stringResource(R.string.raw_expected_sha_hint)) },
+                            singleLine = true,
+                            isError = expectedShaInput.isNotEmpty() &&
+                                expectedShaInput.length != 64,
+                            supportingText = {
+                                if (expectedShaInput.isNotEmpty() &&
+                                    expectedShaInput.length != 64
+                                ) {
+                                    Text(stringResource(R.string.raw_expected_sha_invalid))
+                                }
+                            },
+                            enabled = state.actionsEnabled &&
+                                state.rawVerifyMode != RawVerifyMode.None,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            InfoHelpButton(
+                                infoTitle = stringResource(R.string.partitions_raw_info_title),
+                                infoText = listOf(
+                                    stringResource(R.string.partitions_raw_write_subtitle),
+                                    stringResource(R.string.partitions_raw_overwrite_note),
+                                    stringResource(R.string.raw_write_not_partition_note),
+                                    stringResource(R.string.raw_map_snap_hint),
+                                    stringResource(R.string.raw_write_help_examples),
+                                ).joinToString("\n\n"),
+                            )
+                            Text(
+                                text = stringResource(R.string.partitions_raw_redesign_help),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                    var expectedShaInput by rememberSaveable(
-                        state.imageUri,
-                        state.stagedRawImagePath,
-                        state.rawExpectedSha256,
-                    ) { mutableStateOf(state.rawExpectedSha256.orEmpty()) }
-                    OutlinedTextField(
-                        value = expectedShaInput,
-                        onValueChange = { text ->
-                            val filtered = text
-                                .filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
-                                .take(64)
-                                .lowercase(java.util.Locale.US)
-                            expectedShaInput = filtered
-                            onIntent(UiIntent.SetRawExpectedSha256(filtered))
-                        },
-                        label = { Text(stringResource(R.string.raw_expected_sha_label)) },
-                        placeholder = { Text(stringResource(R.string.raw_expected_sha_hint)) },
-                        singleLine = true,
-                        isError = expectedShaInput.isNotEmpty() && expectedShaInput.length != 64,
-                        supportingText = {
-                            if (expectedShaInput.isNotEmpty() && expectedShaInput.length != 64) {
-                                Text(stringResource(R.string.raw_expected_sha_invalid))
-                            }
-                        },
-                        enabled = state.actionsEnabled && state.rawVerifyMode != RawVerifyMode.None,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
                 }
                 if (geometry == null) {
                     EmptyHint(
@@ -2949,8 +2979,6 @@ private fun RawWriteSection(
                     planRange?.let { range ->
                         val end = range.startLba + range.sectorCount - 1UL
                         val sectorSize = geometry.sectorSize
-                        val startMibText = formatMibDecimal(range.startLba, sectorSize)
-                        val endMibText = formatMibDecimal(end + 1UL, sectorSize)
                         val startLbaText = formatGroupedULong(range.startLba)
                         val endLbaText = formatGroupedULong(end)
                         val countText = formatGroupedULong(range.sectorCount)
@@ -2958,67 +2986,112 @@ private fun RawWriteSection(
                             fontFamily = FontFamily.Monospace,
                             fontFeatureSettings = "tnum",
                         )
-                        // One line carries both units; the map and the input fields
-                        // already repeat the start, so per-unit rows only added noise.
-                        Text(
-                            text = stringResource(
-                                R.string.partitions_raw_binding,
-                                startLbaText,
-                                endLbaText,
-                                countText,
-                                startMibText,
-                                endMibText,
-                            ),
-                            style = monoFacts,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        // The destructive dialog repeats this, but the decision starts
-                        // here: name the drive and the exact byte count up front.
-                        state.device?.let { device -> device.displayName(state.numberLocale) }?.let { name ->
-                            Text(
-                                text = stringResource(
-                                    R.string.partitions_raw_confirm_target,
-                                    name,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                         val sectorBytes = sectorSize.coerceAtLeast(1).toULong()
-                        if (range.sectorCount <= ULong.MAX_VALUE / sectorBytes) {
+                        val sizeText = if (range.sectorCount <= ULong.MAX_VALUE / sectorBytes) {
                             val writeBytes = range.sectorCount * sectorBytes
+                            formatBinarySize(
+                                writeBytes.coerceAtMost(Long.MAX_VALUE.toULong()).toLong(),
+                                state.numberLocale,
+                            )
+                        } else {
+                            null
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            state.device?.let { device ->
+                                device.displayName(state.numberLocale)
+                            }?.let { name ->
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             Text(
-                                text = stringResource(
-                                    R.string.partitions_raw_confirm_bytes,
-                                    formatBinarySize(
-                                        writeBytes.coerceAtMost(Long.MAX_VALUE.toULong()).toLong(),
-                                        state.numberLocale,
-                                    ),
-                                    formatGroupedULong(writeBytes),
-                                ),
+                                text = if (sizeText != null) {
+                                    stringResource(
+                                        R.string.partitions_raw_redesign_range,
+                                        startLbaText,
+                                        endLbaText,
+                                        countText,
+                                        sizeText,
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.partitions_raw_redesign_range_no_size,
+                                        startLbaText,
+                                        endLbaText,
+                                        countText,
+                                    )
+                                },
                                 style = monoFacts,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        }
-                        rangeAssessment?.message?.let { warning ->
-                            Text(
-                                text = warning,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (rangeAssessment.ok) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.error
+                            rangeAssessment?.message?.let { warning ->
+                                Text(
+                                    text = warning,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (rangeAssessment.ok) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    },
+                                    modifier = if (rangeAssessment.ok) {
+                                        Modifier
+                                    } else {
+                                        Modifier.semantics {
+                                            liveRegion = LiveRegionMode.Polite
+                                        }
+                                    },
+                                )
+                            }
+                            val attachment = state.device?.let {
+                                RangeProbeAttachment(
+                                    identity = it.identity,
+                                    attachGeneration = it.attachGeneration,
+                                )
+                            }
+                            val probe = state.rangeProbe
+                            val probeFresh = attachment != null && probe != null &&
+                                probe.matches(
+                                    range,
+                                    geometry.diskSectorCount,
+                                    geometry.sectorSize,
+                                    attachment,
+                                )
+                            TextButton(
+                                onClick = {
+                                    onIntent(
+                                        UiIntent.RequestRangeProbe(
+                                            range.startLba,
+                                            range.sectorCount,
+                                        ),
+                                    )
                                 },
-                                modifier = if (rangeAssessment.ok) {
-                                    Modifier
-                                } else {
-                                    Modifier.semantics {
-                                        liveRegion = LiveRegionMode.Polite
-                                    }
-                                },
-                            )
+                                enabled = state.actionsEnabled,
+                            ) {
+                                Text(stringResource(R.string.raw_probe_action))
+                            }
+                            if (probeFresh && probe != null) {
+                                Text(
+                                    text = when (probe.finding) {
+                                        RangeProbeFinding.DataPresent -> stringResource(
+                                            R.string.raw_probe_data_present,
+                                            probe.dataSectors,
+                                            probe.sampledSectors.size,
+                                        )
+                                        RangeProbeFinding.NoDataInSamples -> stringResource(
+                                            R.string.raw_probe_no_data_sampled,
+                                            probe.sampledSectors.size,
+                                        )
+                                        RangeProbeFinding.Unknown ->
+                                            stringResource(R.string.raw_probe_unknown)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
 
@@ -3143,8 +3216,8 @@ private fun RawWriteSection(
                     OperationAction(
                         state = state,
                         onIntent = onIntent,
-                                                applyButton = OperationApply(
-                            label = stringResource(R.string.partitions_raw_write_sectors),
+                        applyButton = OperationApply(
+                            label = stringResource(R.string.partitions_raw_redesign_action),
                             enabled = writeEnabled,
                             onClick = {
                                 draftStart?.let { start ->
@@ -3865,15 +3938,6 @@ private fun formatGroupedULong(value: ULong): String {
             groupedIntegerFormat = it
         }
     return format.format(java.math.BigInteger(value.toString()))
-}
-
-private fun formatMibDecimal(lba: ULong, sectorSize: Int): String {
-    val bytes = java.math.BigDecimal(lba.toString())
-        .multiply(java.math.BigDecimal.valueOf(sectorSize.toLong()))
-    return bytes
-        .divide(java.math.BigDecimal.valueOf(1024L * 1024L), 2, java.math.RoundingMode.HALF_UP)
-        .stripTrailingZeros()
-        .toPlainString()
 }
 
 /** Editable MiB text keeps sector-level resolution, unlike the two-decimal fact pills. */
