@@ -88,7 +88,7 @@ private enum class DownloadPrompt {
 }
 
 /** Ventoy sub-section, hoisted so returning from a Files picker or another tab keeps it. */
-internal enum class VentoySection { Install, Windows, Advanced }
+enum class VentoySection { Install, Windows, Advanced }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
