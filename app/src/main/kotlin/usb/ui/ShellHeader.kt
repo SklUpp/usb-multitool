@@ -1,5 +1,8 @@
 package usb.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -40,15 +44,23 @@ internal fun ShellHeader(
     ejectInFlight: Boolean,
     ejected: Boolean,
     journalOpen: Boolean,
+    hasStatusDetails: Boolean,
     logButtonFocus: FocusRequester,
     onOpenSettings: () -> Unit,
     onOpenLog: () -> Unit,
+    onOpenStatus: () -> Unit,
     onRequestEject: () -> Unit,
     onRequestEjectRescan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val serialLabel = device?.serialNumber?.trim()?.takeIf { it.isNotEmpty() }
-        ?.let { stringResource(R.string.header_serial, it) }
+    val context = LocalContext.current
+    val clipboard = remember(context) {
+        context.getSystemService(ClipboardManager::class.java)
+    }
+    val serial = device?.serialNumber?.trim()?.takeIf { it.isNotEmpty() }
+    val serialLabel = serial?.let { stringResource(R.string.redesign_shell_serial_value, it) }
+    val serialCopiedLabel = stringResource(R.string.redesign_shell_serial_copied)
+    val serialClipLabel = stringResource(R.string.redesign_shell_serial_clip_label)
     val subtitle = when {
         ejectInFlight -> stringResource(R.string.header_ejecting)
         ejected -> stringResource(R.string.header_ejected)
@@ -60,7 +72,6 @@ internal fun ShellHeader(
                     } ?: "USB",
                 )
                 partitionScheme?.name?.let { append(", ").append(it) }
-                serialLabel?.let { append(", ").append(it) }
             }
             DevicePresence.PermissionRequired -> stringResource(R.string.header_permission)
             DevicePresence.Busy -> stringResource(R.string.header_busy)
@@ -120,6 +131,40 @@ internal fun ShellHeader(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         shadowElevation = 3.dp,
                     ) {
+                        if (hasStatusDetails) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.status_dialog_title)) },
+                                onClick = {
+                                    moreOpen = false
+                                    onOpenStatus()
+                                },
+                            )
+                        }
+                        if (serial != null && serialLabel != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = serialLabel,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                trailingIcon = {
+                                    AppIcon(AppGlyph.Copy, contentDescription = null)
+                                },
+                                onClick = {
+                                    moreOpen = false
+                                    clipboard?.setPrimaryClip(
+                                        ClipData.newPlainText(serialClipLabel, serial),
+                                    )
+                                    Toast.makeText(
+                                        context,
+                                        serialCopiedLabel,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.settings_title_screen)) },
                             onClick = { moreOpen = false; onOpenSettings() },
@@ -152,7 +197,7 @@ internal fun ShellHeader(
         // Scaffold's safeDrawing inset already places the content below the status bar;
         // the app bar's own status-bar inset would add a second gap above the title.
         // Keep the M3 default 64 dp height so the two-line title is not clipped at large
-        // fontScale; status block outer pad stays 4+4 dp so idle stack has no dead band.
+        // fontScale.
         windowInsets = WindowInsets(0, 0, 0, 0),
     )
 }

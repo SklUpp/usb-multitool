@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Copyable serial item in the header overflow menu. -->
+    <string name="redesign_shell_serial_value">Серийный номер: %1$s</string>
+    <!-- Short toast after copying the serial from the overflow menu. -->
+    <string name="redesign_shell_serial_copied">Серийный номер скопирован</string>
+    <!-- System clipboard label for the copied serial. -->
+    <string name="redesign_shell_serial_clip_label">Серийный номер USB</string>
+</resources>

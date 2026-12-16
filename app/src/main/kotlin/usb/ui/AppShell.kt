@@ -60,8 +60,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -147,35 +149,37 @@ import java.util.Locale
  *
  * Layout contract:
  * - safe drawing insets bound the whole shell (targetSdk 36 draws edge to edge), so neither
- *   the header, the tabs, the status block nor the log layer touches the system bars;
+ *   the header, the tabs, the active bar nor the log layer touches the system bars;
  * - top: one compact device header (also on Settings) whose title/subtitle surface is
- *   separate from the language, theme and log controls (no max-height clipping). Directly
- *   under it a permanent status block (inset `surfaceContainer*` band, shared 12 dp side
- *   rhythm) with a `Status` label and one-line operation/state summary, always fully
- *   tappable (48 dp), no subtitle and no separate expand control; thin progress track only
- *   while running. Gaps header → block → content stay in the 8–12 dp band. The block stays
- *   on Files, Partitions, Ventoy and Service, hides on Settings and while the journal is
- *   open, and opens the centred status dialog even when idle. The block carries no cancel
- *   and no dividers. It is the only status surface: both operation facts and non-operation
- *   rejections/errors land here, never a snackbar;
+ *   separate from the journal, status, language, theme and overflow controls (no
+ *   max-height clipping). The subtitle keeps only capacity and table scheme; the serial
+ *   lives in the overflow menu as a copyable item. There is no permanent idle status
+ *   card. Transient status messages and operation outcomes appear as bottom snackbars
+ *   with a journal action; long failures stay longer;
+ * - bottom: the navigation bar. While an operation is running or queued a compact
+ *   active-operation bar sits above the navigation bar (and as a bottom overlay over
+ *   secondary routes) with operation label, state/progress facts and a thin progress
+ *   track; tapping its body opens the status dialog and its Cancel button goes through
+ *   the existing confirmation. It has no live region, so TalkBack is not spammed by
+ *   progress ticks;
  * - middle: the active tab (weight 1, own scroll), always composed; a horizontal swipe
  *   selects the adjacent tab through the reducer and the content slides in the tab
  *   direction (RTL included). A child that consumes the drag keeps it; once the shell
  *   qualifies its own gesture it consumes the drag so a clickable row is not tapped, and
  *   a gesture starting in a system back edge is ignored. The full log screen is an opaque
- *   layer that covers the tab content and hides the status block; the header stays so the
- *   journal can close from it. While the journal is open the header log/more controls are
- *   omitted so focus stays inside the journal; the system bottom inset is guarded while it
- *   shows; the covered tab is marked invisible to accessibility but keeps its state;
- * While a Files pick session owns the screen the header, status block, navigation bar and
+ *   layer that covers the tab content; the header stays so the journal can close from
+ *   it. While the journal is open the header log/more controls are omitted so focus
+ *   stays inside the journal; the system bottom inset is guarded while it shows; the
+ *   covered tab is marked invisible to accessibility but keeps its state;
+ * While a Files pick session owns the screen the header, active bar, navigation bar and
  * log layer hide; the tab swipe stays off. The existing picker branch is still the tab
  * content with its own continue/back controls, and Back routes to the reducer cancel,
  * which refuses while a copy runs or a confirmation is open.
- * - bottom: only the navigation bar. Status details live in a centred dialog opened from
- *   the status block: title Status, operation name, compact status (≤2 lines), temporary
- *   operation journal in the shared journal format (no device-summary padding), two-step
- *   cancel when running; closing never cancels. Status text lives in the permanent block
- *   and the status dialog.
+ * - Status details live in a centred dialog opened from the active bar or the header
+ *   overflow menu whenever an operation or status message exists: title Status,
+ *   operation name, compact status (≤2 lines), temporary operation journal in the shared
+ *   journal format (no device-summary padding), two-step cancel when running; closing
+ *   never cancels.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -252,11 +256,10 @@ fun AppShell(
         // also lives at the root, so its handler below is unaffected.
         val shellRouteActive = currentRoute == AppRoute.MainTabs
         val pickOpen = state.filesPickMode != null
-        // Shell status lives in OperationStatusHost only; LogScreen keeps its own host.
+        // Shell status details only exist while an operation or status message is present;
+        // drop a stale open dialog when both disappear.
         var statusDialogOpen by rememberSaveable { mutableStateOf(false) }
         var runningExitDialog by rememberSaveable { mutableStateOf(false) }
-        // The strip shows the bare ready fallback when there is neither an operation
-        // result nor a standalone status; opening details from that idle state is empty.
         val hasStatusDetails = state.operation != null || state.statusMessage != null
         LaunchedEffect(hasStatusDetails) {
             if (!hasStatusDetails) statusDialogOpen = false
@@ -291,6 +294,68 @@ fun AppShell(
         val popRoute = remember(navigation) {
             { navigation.pop() }
         }
+        // One snackbar host owns all transient shell feedback. Sequence/token markers are
+        // saveable so a rotation or process restore does not repeat a shown message.
+        val snackbarHostState = remember { SnackbarHostState() }
+        var lastStatusSnackbarSequence by rememberSaveable { mutableStateOf(Long.MIN_VALUE) }
+        var lastTerminalSnackbarToken by rememberSaveable { mutableStateOf(0L) }
+        val journalSnackbarAction = stringResource(R.string.log_screen_title)
+        val standaloneStatus = newerStandaloneStatusMessage(state)
+        val standaloneStatusText = standaloneStatus?.localized()
+        val standaloneStatusIsError = standaloneStatus?.isErrorStatus() == true
+        val terminalOperationToken = state.operation
+            ?.takeIf { it.state.isTerminal() }
+            ?.token
+            ?.value
+        val terminalSnackbar = rememberOperationOutcomeSnackbar(
+            operation = state.operation,
+            diskSectorSize = state.diskSectorSize,
+            numberLocale = state.numberLocale,
+        )
+        LaunchedEffect(state.statusSequence) {
+            val message = standaloneStatusText ?: return@LaunchedEffect
+            val sequence = state.statusSequence
+            if (sequence == lastStatusSnackbarSequence) return@LaunchedEffect
+            lastStatusSnackbarSequence = sequence
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = journalSnackbarAction,
+                withDismissAction = false,
+                duration = if (standaloneStatusIsError) {
+                    SnackbarDuration.Long
+                } else {
+                    SnackbarDuration.Short
+                },
+            )
+            if (result == SnackbarResult.ActionPerformed &&
+                navigation.currentRoute != AppRoute.Logs
+            ) {
+                openLog()
+            }
+        }
+        LaunchedEffect(terminalOperationToken) {
+            val outcome = terminalSnackbar ?: return@LaunchedEffect
+            val token = terminalOperationToken ?: return@LaunchedEffect
+            if (token == lastTerminalSnackbarToken) return@LaunchedEffect
+            lastTerminalSnackbarToken = token
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = outcome.message,
+                actionLabel = journalSnackbarAction,
+                withDismissAction = false,
+                duration = if (outcome.isError) {
+                    SnackbarDuration.Long
+                } else {
+                    SnackbarDuration.Short
+                },
+            )
+            if (result == SnackbarResult.ActionPerformed &&
+                navigation.currentRoute != AppRoute.Logs
+            ) {
+                openLog()
+            }
+        }
         val requestEject = remember(onIntent) { { onIntent(UiIntent.RequestEject) } }
         val requestEjectRescan = remember(onIntent) { { onIntent(UiIntent.RequestEjectRescan) } }
         val readOnlyReturn = navigation.readOnlyReturn
@@ -315,7 +380,6 @@ fun AppShell(
         LaunchedEffect(operationLocked, operationToken) {
             navigation.trackOperation(operationLocked, operationToken, state.tab)
         }
-        // Strip is read-only: the former details dialog is gone.
         val compactHeight = LocalConfiguration.current.screenHeightDp < 480
         // Modal pick task owns Back: cancel routes through the reducer, and Back stays
         // inert while a copy runs or a confirmation is open (the reducer keeps the
@@ -418,6 +482,11 @@ fun AppShell(
                 NavigationSuiteType.NavigationBar
             }
         val shellBody: @Composable () -> Unit = {
+            val mainRoute = currentRoute == AppRoute.MainTabs
+            val bottomSnackbarInset = suiteVisible &&
+                suiteType != NavigationSuiteType.NavigationBar &&
+                !(state.operation?.state == OperationState.Running ||
+                    state.operation?.state == OperationState.Queued)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -437,8 +506,8 @@ fun AppShell(
                         },
                     ),
             ) {
-                // Settings owns a single TopAppBar and hides header/status; the picker
-                // owns the whole screen.
+                // Settings owns a single TopAppBar and hides header; the picker owns the
+                // whole screen.
                 if (!pickOpen && !settingsOpen) {
                     Column(
                         modifier = Modifier
@@ -454,27 +523,13 @@ fun AppShell(
                             ejectInFlight = state.ejectInFlight,
                             ejected = state.ejected,
                             journalOpen = journalOpen,
+                            hasStatusDetails = hasStatusDetails,
                             logButtonFocus = logButtonFocus,
                             onOpenSettings = openSettings,
                             onOpenLog = openLog,
+                            onOpenStatus = { statusDialogOpen = true },
                             onRequestEject = requestEject,
                             onRequestEjectRescan = requestEjectRescan,
-                        )
-                    }
-                    if (!journalOpen) {
-                        LiveOperationStatusHost(
-                            fallbackOperation = state.operation,
-                            progressFlow = progressFlow,
-                            diskSectorSize = state.diskSectorSize,
-                            statusMessage = state.statusMessage,
-                            statusSequence = state.statusSequence,
-                            operationStatusSequence = state.operationStatusSequence,
-                            numberLocale = state.numberLocale,
-                            onOpenDetails = if (hasStatusDetails) {
-                                { statusDialogOpen = true }
-                            } else {
-                                null
-                            },
                         )
                     }
                 }
@@ -544,6 +599,51 @@ fun AppShell(
                                 .fillMaxWidth(),
                         )
                     }
+                    // Main-route snackbars sit above the active bar (the Box ends where
+                    // the bar starts) and above the navigation suite content bounds.
+                    if (mainRoute) {
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .then(
+                                    if (bottomSnackbarInset) {
+                                        Modifier.windowInsetsPadding(
+                                            WindowInsets.navigationBars.only(
+                                                WindowInsetsSides.Bottom,
+                                            ),
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        )
+                    }
+                }
+                if (suiteVisible) {
+                    LiveActiveOperationBar(
+                        fallbackOperation = state.operation,
+                        progressFlow = progressFlow,
+                        diskSectorSize = state.diskSectorSize,
+                        numberLocale = state.numberLocale,
+                        onOpenDetails = { statusDialogOpen = true },
+                        onRequestCancel = { runningExitDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (suiteType != NavigationSuiteType.NavigationBar) {
+                                    Modifier.windowInsetsPadding(
+                                        WindowInsets.navigationBars.only(
+                                            WindowInsetsSides.Bottom,
+                                        ),
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
                 }
             }
         }
@@ -665,25 +765,35 @@ fun AppShell(
                     }
                 },
             )
-            // A running operation must stay visible and cancelable on Settings/Logs/SMART/
-            // Plugins too; those routes cover the shell strip.
-            if (currentRoute.overlaysShell() && state.operation != null) {
-                Box(
+            // A running operation and transient feedback stay visible and cancelable on
+            // Settings/Logs/SMART/Plugins too; those routes cover the shell bar. Safe-area
+            // padding keeps both above the system navigation bar.
+            if (currentRoute.overlaysShell()) {
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
                         .windowInsetsPadding(
-                            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                            ),
                         ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    LiveOperationStatusHost(
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                    LiveActiveOperationBar(
                         fallbackOperation = state.operation,
                         progressFlow = progressFlow,
                         diskSectorSize = state.diskSectorSize,
-                        statusMessage = state.statusMessage,
-                        statusSequence = state.statusSequence,
-                        operationStatusSequence = state.operationStatusSequence,
                         numberLocale = state.numberLocale,
                         onOpenDetails = { statusDialogOpen = true },
+                        onRequestCancel = { runningExitDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -1235,42 +1345,6 @@ internal fun ActionList(
 }
 
 @Composable
-private fun rememberLiveOperation(
-    fallbackOperation: OperationProgress?,
-    progressFlow: StateFlow<OperationProgress?>?,
-): OperationProgress? =
-    if (progressFlow != null) {
-        progressFlow.collectAsState(initial = fallbackOperation).value ?: fallbackOperation
-    } else {
-        fallbackOperation
-    }
-
-@Composable
-private fun LiveOperationStatusHost(
-    fallbackOperation: OperationProgress?,
-    progressFlow: StateFlow<OperationProgress?>?,
-    diskSectorSize: Int,
-    statusMessage: UiMessage?,
-    statusSequence: Long,
-    operationStatusSequence: Long,
-    numberLocale: Locale,
-    onOpenDetails: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val liveOperation = rememberLiveOperation(fallbackOperation, progressFlow)
-    OperationStatusHost(
-        operation = liveOperation,
-        diskSectorSize = diskSectorSize,
-        statusMessage = statusMessage,
-        statusSequence = statusSequence,
-        operationStatusSequence = operationStatusSequence,
-        numberLocale = numberLocale,
-        onOpenDetails = onOpenDetails,
-        modifier = modifier,
-    )
-}
-
-@Composable
 private fun RunningExitAlertDialog(
     fallbackOperation: OperationProgress?,
     progressFlow: StateFlow<OperationProgress?>?,
@@ -1357,8 +1431,8 @@ private fun StatusDialog(
         ?: readback
         ?: op?.resultMessage
         ?: statusLine
-    // Closing a finished operation retires its strip too; a running one only hides the
-    // dialog so the live banner and cancel action stay reachable.
+    // Closing a finished operation retires it; a running one only hides the dialog so
+    // the active bar and cancel action stay reachable.
     val closeAndRetire: () -> Unit = {
         op?.takeIf { it.state.isTerminal() }?.let { onIntent(UiIntent.OperationCleared(it.token)) }
         onDismiss()

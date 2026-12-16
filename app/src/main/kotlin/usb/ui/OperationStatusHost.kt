@@ -1,25 +1,24 @@
 package usb.ui
 
-import kotlin.math.roundToInt
+import android.content.res.Resources
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -27,23 +26,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.content.res.Resources
 import java.util.Locale
+import kotlinx.coroutines.flow.StateFlow
 import usb.formatBinaryBytesPerSecond
 import usb.formatEtaDuration
+import usb.multitool.R
 import usb.remainingSeconds
 import usb.image.ReadbackProblem
 import usb.image.ReadbackVerdict
-import usb.multitool.R
 
 /**
  * One numeric progress line: percent, throughput and ETA only when measured. Each fact
@@ -52,7 +47,7 @@ import usb.multitool.R
 internal fun operationProgressFacts(metric: String?, speed: String?, eta: String?): String =
     listOfNotNull(metric, speed, eta).filter { it.isNotEmpty() }.joinToString(FACT_SEPARATOR)
 
-/** Field separator shared by every status surface: strip, dialog and journal prefix. */
+/** Field separator shared by every status surface: bar, dialog, snackbar and journal prefix. */
 internal const val FACT_SEPARATOR = ", "
 
 /** Colour family of one status fact; `error` is reserved for real failures. */
@@ -83,7 +78,7 @@ private data class OperationStatusFacts(
     val resultTone: StatusTone,
     val tone: StatusTone,
 ) {
-    /** One-line strip text; the progress dialog owns the percentage. */
+    /** Compact one-line summary; the progress/result details stay separate. */
     val summary: String get() = listOfNotNull(name, state).joinToString(" — ")
 }
 
@@ -105,6 +100,46 @@ internal fun newerStandaloneStatusMessage(state: AppUiState): UiMessage? =
         statusSequence = state.statusSequence,
         operationStatusSequence = state.operationStatusSequence,
     )
+
+/** Errors keep the snackbar visible longer; informational feedback stays short. */
+internal fun UiMessage.isErrorStatus(): Boolean = when (this) {
+    is UiMessage.Failure -> failure != OperationFailure.Cancelled
+    is UiMessage.InvalidTargetLayout -> true
+    is UiMessage.Raw -> true
+    is UiMessage.Key -> when (key) {
+        UiMessageKey.NoDevice,
+        UiMessageKey.PermissionRequired,
+        UiMessageKey.DeviceBusy,
+        UiMessageKey.DeviceDisconnected,
+        UiMessageKey.WaitForOperation,
+        UiMessageKey.OperationInProgress,
+        UiMessageKey.FormatUnsupported,
+        UiMessageKey.InvalidFreeRegion,
+        UiMessageKey.RawRangeInvalid,
+        UiMessageKey.RawShaMismatch,
+        UiMessageKey.NoIsoForLink,
+        UiMessageKey.NoDeviceForLink,
+        UiMessageKey.LinkMismatch,
+        UiMessageKey.FilesPickTargetInvalid,
+        UiMessageKey.VentoyDataPartitionMissing,
+        UiMessageKey.VentoyDataPartitionRequired,
+        UiMessageKey.OverwriteNotConfirmed,
+        UiMessageKey.TargetChanged,
+        UiMessageKey.CannotOpenUsb,
+        UiMessageKey.CannotReadUsb,
+        UiMessageKey.CannotReadPartitionTable,
+        UiMessageKey.UasDeviceUnsupported,
+        UiMessageKey.IsoHashFailed,
+        UiMessageKey.VentoyStoreUnavailable,
+        UiMessageKey.VolumeSyncUnconfirmed,
+        UiMessageKey.EjectBusy,
+        UiMessageKey.EjectStale,
+        UiMessageKey.EjectRescanRequired,
+        -> true
+        else -> false
+    }
+    else -> false
+}
 
 @Composable
 private fun rememberOperationStatusFacts(
@@ -246,180 +281,186 @@ internal fun rawReadbackSummary(
     result = null,
 ).readback
 
+/** High-frequency ticker value: only the child reading this flow recomposes on ticks. */
+@Composable
+internal fun rememberLiveOperation(
+    fallbackOperation: OperationProgress?,
+    progressFlow: StateFlow<OperationProgress?>?,
+): OperationProgress? =
+    if (progressFlow != null) {
+        progressFlow.collectAsState(initial = fallbackOperation).value ?: fallbackOperation
+    } else {
+        fallbackOperation
+    }
+
 /**
- * Permanent status block under the header: inset `surfaceContainer*` band (not a card,
- * not an error banner). Whole block is tappable (48 dp). `Status` label plus a one-line
- * operation/state summary (no subtitle, no separate expand control).
- * Idle/standalone use neutral ink. The title announces running operation state and
- * standalone messages, while the progress track remains visible without becoming a live
- * region. Thin rounded progress track only while running. No dividers.
+ * Compact active-operation bar pinned above the bottom navigation or safe area. Shown
+ * only while the operation is running or queued. The body opens the status dialog; the
+ * trailing Cancel button routes through the existing confirmation instead of cancelling
+ * directly. No live region: ticks update the visible percent without announcing each one.
  */
 @Composable
-internal fun OperationStatusHost(
-    operation: OperationProgress?,
+internal fun ActiveOperationBar(
+    operation: OperationProgress,
     diskSectorSize: Int,
-    statusMessage: UiMessage?,
-    statusSequence: Long,
-    operationStatusSequence: Long,
-    modifier: Modifier = Modifier,
     numberLocale: Locale = Locale.US,
-    onOpenDetails: (() -> Unit)? = null,
+    onOpenDetails: () -> Unit,
+    onRequestCancel: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val running = operation?.state == OperationState.Running ||
-        operation?.state == OperationState.Queued
-    val facts = rememberOperationStatusFacts(operation, diskSectorSize, numberLocale)
-    val newerStandaloneText = newerStandaloneStatusMessage(
-        operation = operation,
-        statusMessage = statusMessage,
-        statusSequence = statusSequence,
-        operationStatusSequence = operationStatusSequence,
-    )?.localized()
-    val lineText = (when {
-        // Keep the operation name/state while running and append the refusal, so neither
-        // the transfer identity nor the reason an action was rejected disappears.
-        running && newerStandaloneText != null && facts != null ->
-            facts.summary + FACT_SEPARATOR + newerStandaloneText
-        newerStandaloneText != null -> newerStandaloneText
-        facts != null ->
-            if (running) {
-                facts.summary
-            } else {
-                if (facts.tone == StatusTone.Error) {
-                    facts.result ?: facts.readback ?: facts.summary
-                } else {
-                    facts.readback ?: facts.result ?: facts.summary
-                }
-            }
-        else -> null
-    })
-        ?: statusMessage?.localized()
-        ?: stringResource(R.string.shell_status_ready)
-    val progressDescription = stringResource(R.string.shell_status_progress)
+    if (operation.state != OperationState.Running &&
+        operation.state != OperationState.Queued
+    ) {
+        return
+    }
+    val facts = rememberOperationStatusFacts(operation, diskSectorSize, numberLocale) ?: return
+    val detail = listOfNotNull(facts.state, facts.progress)
+        .filter { it.isNotEmpty() }
+        .joinToString(FACT_SEPARATOR)
     val openDetailsLabel = stringResource(R.string.shell_status_open_details)
-
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(top = 4.dp, bottom = 4.dp)
-            .heightIn(min = 48.dp)
-            .then(
-                if (onOpenDetails != null) {
-                    Modifier.clickable(
-                        role = Role.Button,
-                        onClickLabel = openDetailsLabel,
-                        onClick = onOpenDetails,
-                    )
-                } else {
-                    Modifier
-                },
-            ),
-        colors = CardDefaults.cardColors(
-            // One step above the shell surface: surfaceContainerLow is nearly the same
-            // colour as the background in both palettes, so the strip lost its edge.
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-        shape = MaterialTheme.shapes.small,
+    val progressDescription = stringResource(R.string.shell_status_progress)
+    val cancelable = OperationPresentation.isCancelable(operation)
+    val total = operation.bytesTotal
+    val animatedFraction by animateFloatAsState(
+        targetValue = operation.fraction.coerceIn(0f, 1f),
+        animationSpec = tween(100),
+        label = "active-op-progress",
+    )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.status_dialog_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = lineText.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (newerStandaloneText == null && facts?.tone == StatusTone.Error) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    // Large font scales need a third line for the refusal/failure reason.
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier
                         .weight(1f)
-                        .then(
-                            if (lineText != null) {
-                                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                            } else {
-                                Modifier
-                            },
-                        ),
-                )
-            }
-            if (running) {
-                val total = operation?.bytesTotal ?: 0L
-                val fraction = (operation?.fraction ?: 0f).coerceIn(0f, 1f)
-                val animatedFraction = animateFloatAsState(
-                    targetValue = fraction,
-                    animationSpec = tween(100),
-                    label = "status-progress",
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics {
-                            contentDescription = progressDescription
-                            if (total > 0L) {
-                                progressBarRangeInfo = ProgressBarRangeInfo(
-                                    current = animatedFraction.value,
-                                    range = 0f..1f,
-                                )
-                            }
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .heightIn(min = 48.dp)
+                        .semantics(mergeDescendants = true) {}
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = openDetailsLabel,
+                            onClick = onOpenDetails,
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    val progressModifier = Modifier
-                        .weight(1f)
-                        .height(4.dp)
-                    if (total > 0L) {
-                        LinearProgressIndicator(
-                            progress = { animatedFraction.value },
-                            modifier = progressModifier,
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    Text(
+                        text = facts.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (detail.isNotEmpty()) {
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    } else {
-                        LinearProgressIndicator(
-                            modifier = progressModifier,
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        )
-                    }
-                    if (total > 0L) {
-                        ProgressPercentText(animatedFraction)
                     }
                 }
+                if (cancelable) {
+                    TextButton(
+                        onClick = onRequestCancel,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_cancel),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+            val progressModifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .semantics { contentDescription = progressDescription }
+            if (total > 0L) {
+                LinearProgressIndicator(
+                    progress = { animatedFraction },
+                    modifier = progressModifier,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = progressModifier,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
             }
         }
     }
 }
 
-/** Recompute the label only when the rounded percentage changes, not every animation frame. */
+/** [ActiveOperationBar] fed by the live ticker, absent on idle and terminal states. */
 @Composable
-private fun ProgressPercentText(fraction: State<Float>) {
-    val percent by remember(fraction) {
-        derivedStateOf { "${(fraction.value * 100f).roundToInt()}%" }
+internal fun LiveActiveOperationBar(
+    fallbackOperation: OperationProgress?,
+    progressFlow: StateFlow<OperationProgress?>?,
+    diskSectorSize: Int,
+    numberLocale: Locale = Locale.US,
+    onOpenDetails: () -> Unit,
+    onRequestCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val liveOperation = rememberLiveOperation(fallbackOperation, progressFlow)
+    val active = liveOperation?.takeIf {
+        it.state == OperationState.Running || it.state == OperationState.Queued
     }
-    Text(
-        text = percent,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-    )
+    if (active != null) {
+        ActiveOperationBar(
+            operation = active,
+            diskSectorSize = diskSectorSize,
+            numberLocale = numberLocale,
+            onOpenDetails = onOpenDetails,
+            onRequestCancel = onRequestCancel,
+            modifier = modifier,
+        )
+    }
+}
+
+/** Concise terminal-operation feedback for the shell snackbar. */
+internal data class OperationOutcomeSnackbar(
+    val message: String,
+    val isError: Boolean,
+)
+
+@Composable
+internal fun rememberOperationOutcomeSnackbar(
+    operation: OperationProgress?,
+    diskSectorSize: Int,
+    numberLocale: Locale = Locale.US,
+): OperationOutcomeSnackbar? {
+    val terminal = operation?.takeIf { it.state.isTerminal() } ?: return null
+    val facts = rememberOperationStatusFacts(terminal, diskSectorSize, numberLocale) ?: return null
+    val detail = if (facts.tone == StatusTone.Error) {
+        facts.result ?: facts.readback
+    } else {
+        facts.readback ?: facts.result
+    }
+    val message = if (detail.isNullOrBlank()) {
+        facts.summary
+    } else {
+        facts.summary + FACT_SEPARATOR + detail
+    }
+    val isError = facts.tone == StatusTone.Error ||
+        facts.resultTone == StatusTone.Error ||
+        facts.readbackTone == StatusTone.Error
+    return OperationOutcomeSnackbar(message = message, isError = isError)
 }
