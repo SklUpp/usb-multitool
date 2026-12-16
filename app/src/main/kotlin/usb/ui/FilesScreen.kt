@@ -1,5 +1,8 @@
 package usb.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -62,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -590,21 +594,31 @@ fun FilesScreen(
             newFolderPath = null
             newFolderBinding = null
         }
+        val newFolderValid = FilesReducer.validEntryName(newFolderName)
+        val newFolderError = newFolderName.isNotEmpty() && !newFolderValid
         TextInputDialog(
             title = stringResource(R.string.files_create_folder),
             label = stringResource(R.string.files_folder_name),
             value = newFolderName,
             onValueChange = { newFolderName = it },
-            confirmEnabled = newFolderName.isNotBlank(),
+            confirmEnabled = newFolderValid,
             confirmLabel = stringResource(R.string.action_create),
+            error = newFolderError,
+            supportingText = if (newFolderError) {
+                stringResource(R.string.msg_invalid_folder_name)
+            } else {
+                null
+            },
             onConfirm = {
-                val name = newFolderName
-                val targetPath = newFolderPath
-                val binding = newFolderBinding
-                if (name.isNotEmpty() && targetPath != null && binding != null) {
-                    onIntent(UiIntent.CreateFolder(name, targetPath, binding))
+                if (FilesReducer.validEntryName(newFolderName)) {
+                    val name = newFolderName
+                    val targetPath = newFolderPath
+                    val binding = newFolderBinding
+                    if (targetPath != null && binding != null) {
+                        onIntent(UiIntent.CreateFolder(name, targetPath, binding))
+                    }
+                    dismissNewFolder()
                 }
-                dismissNewFolder()
             },
             onDismiss = dismissNewFolder,
         )
@@ -621,17 +635,30 @@ fun FilesScreen(
     }
     liveRenameTarget?.let { target ->
         val binding = renameBinding
+        val renameValid = FilesReducer.validEntryName(renameName)
+        val renameSame = renameName == target.name
+        val renameError = renameName.isNotEmpty() && (!renameValid || renameSame)
+        val renameMessage = when {
+            renameName.isEmpty() -> null
+            !renameValid -> stringResource(R.string.msg_invalid_entry_name)
+            renameSame -> stringResource(R.string.msg_rename_same_name)
+            else -> null
+        }
         TextInputDialog(
             title = stringResource(R.string.files_rename_title),
             label = stringResource(R.string.files_new_name),
             value = renameName,
             onValueChange = { renameName = it },
-            confirmEnabled = binding != null && renameName.isNotEmpty(),
+            confirmEnabled = binding != null && renameValid && !renameSame,
             confirmLabel = stringResource(R.string.action_rename),
+            error = renameError,
+            supportingText = renameMessage,
             onConfirm = {
-                if (binding != null) onIntent(UiIntent.RenameEntry(target.name, renameName, binding))
-                renameTarget = null
-                renameBinding = null
+                if (binding != null && FilesReducer.validEntryName(renameName) && renameName != target.name) {
+                    onIntent(UiIntent.RenameEntry(target.name, renameName, binding))
+                    renameTarget = null
+                    renameBinding = null
+                }
             },
             onDismiss = { renameTarget = null; renameBinding = null },
         )
@@ -1901,6 +1928,8 @@ private fun FileRow(
                     FontWeight.Normal
                 },
                 color = contentColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         },
         supportingContent = if (!entry.isDirectory) {
@@ -2085,21 +2114,18 @@ private fun FilePreviewSheet(
     onDismiss: () -> Unit,
 ) {
     val numberLocale = LocalAppNumberLocale.current
+    val context = LocalContext.current
     val bytes = preview.bytes
-    val isText = remember(bytes) {
-        bytes?.all { byte ->
-            val value = byte.toInt() and 0xFF
-            value == 9 || value == 10 || value == 13 || value in 32..126
-        } == true
-    }
+    val decodedText = remember(bytes) { bytes?.let(FilePreviewDecoder::decodeText) }
+    val isText = decodedText != null
     // One item per visual line: a 64 KiB dump stays virtualized instead of becoming a
     // single Text that the layout engine measures in full on the main thread.
-    val previewLines = remember(bytes, isText, preview.isDirectory, preview.sizeBytes) {
+    val previewLines = remember(bytes, decodedText, isText, preview.isDirectory, preview.sizeBytes) {
         val data = bytes
         when {
             data == null || preview.isDirectory ||
                 preview.sizeBytes > FilePreviewTarget.PREVIEW_MAX_BYTES.toULong() -> null
-            isText -> data.toString(Charsets.UTF_8)
+            isText && decodedText != null -> decodedText
                 .lineSequence()
                 .flatMap { line ->
                     if (line.length <= PREVIEW_TEXT_LINE_CHARS) {
@@ -2117,6 +2143,15 @@ private fun FilePreviewSheet(
                     }
                 }
         }
+    }
+    val previewPath = remember(preview.directory, preview.name) {
+        folderPathLabel(preview.directory) + preview.name
+    }
+    val copyableText = decodedText.takeIf { previewLines != null }
+    val copyToClipboard = { label: String, text: String ->
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(context, R.string.msg_copied, Toast.LENGTH_SHORT).show()
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2139,6 +2174,30 @@ private fun FilePreviewSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            item(key = "preview-actions") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            copyToClipboard(preview.name, previewPath)
+                        },
+                    ) {
+                        Text(stringResource(R.string.files_preview_copy_path))
+                    }
+                    if (copyableText != null) {
+                        TextButton(
+                            onClick = {
+                                copyToClipboard(preview.name, copyableText)
+                            },
+                        ) {
+                            Text(stringResource(R.string.files_preview_copy_text))
+                        }
+                    }
+                }
+            }
             item(key = "preview-type") {
                 InfoRow(
                     label = stringResource(R.string.files_preview_type),
@@ -2154,7 +2213,7 @@ private fun FilePreviewSheet(
             item(key = "preview-path") {
                 InfoRow(
                     label = stringResource(R.string.files_preview_path),
-                    value = folderPathLabel(preview.directory) + preview.name,
+                    value = previewPath,
                     monospaceValue = true,
                 )
             }
