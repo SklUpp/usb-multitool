@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Backup & restore redesign -->
+    <string name="diagnostics_backup_restore_title_compact">Копия и восстановление</string>
+    <string name="diagnostics_backup_restore_subtitle_compact">Сохранение и восстановление секторов и GPT накопителя.</string>
+    <string name="diagnostics_backup_save_image_title">Сохранить образ восстановления</string>
+    <string name="diagnostics_backup_save_gpt_title">Сохранить копию GPT</string>
+    <string name="diagnostics_file_not_selected_short">Не выбран</string>
+    <string name="diagnostics_clear_selection">Очистить выбор</string>
+    <string name="diagnostics_restore_pick_folder">Выбрать папку…</string>
+    <string name="diagnostics_pick_file_compact">Выбрать…</string>
+    <string name="diagnostics_restore_choose_map_reason">Добавьте карту секторов для этого образа.</string>
+    <string name="diagnostics_restore_choose_gpt_reason">Сначала выберите файл дампа GPT.</string>
+
+    <!-- Diagnostics polish -->
+    <string name="diagnostics_exfat_check_again">Перед повторным исправлением запустите проверку.</string>
+    <string name="diagnostics_f3_announced_value">Заявленный размер: %1$s</string>
+    <string name="diagnostics_f3_real_value">Фактический размер: %1$s</string>
+    <string name="diagnostics_f3_type_value">Вердикт: %1$s</string>
+    <string name="diagnostics_f3_restored_value">Тестовые блоки восстановлены: %1$s</string>
+    <string name="diagnostics_gpt_repair_primary_damaged">Исправление недоступно, пока основная GPT повреждена; восстановите GPT из файла.</string>
+    <string name="diagnostics_danger_zone_title">Опасная зона</string>
+    <string name="diagnostics_danger_zone_body">Безвозвратно стирает все данные на устройстве.</string>
+</resources>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Backup & restore redesign -->
+    <string name="diagnostics_backup_restore_title_compact">Backup &amp; restore</string>
+    <string name="diagnostics_backup_restore_subtitle_compact">Save or restore stick sectors and GPT.</string>
+    <string name="diagnostics_backup_save_image_title">Save rescue image</string>
+    <string name="diagnostics_backup_save_gpt_title">Save GPT copy</string>
+    <string name="diagnostics_file_not_selected_short">Not selected</string>
+    <string name="diagnostics_clear_selection">Clear selection</string>
+    <string name="diagnostics_restore_pick_folder">Choose folder…</string>
+    <string name="diagnostics_pick_file_compact">Choose…</string>
+    <string name="diagnostics_restore_choose_map_reason">Add the sector map for this image.</string>
+    <string name="diagnostics_restore_choose_gpt_reason">Choose a GPT dump first.</string>
+
+    <!-- Diagnostics polish -->
+    <string name="diagnostics_exfat_check_again">Run Check again before another repair.</string>
+    <string name="diagnostics_f3_announced_value">Announced size: %1$s</string>
+    <string name="diagnostics_f3_real_value">Probed size: %1$s</string>
+    <string name="diagnostics_f3_type_value">Verdict: %1$s</string>
+    <string name="diagnostics_f3_restored_value">Test blocks restored: %1$s</string>
+    <string name="diagnostics_gpt_repair_primary_damaged">Repair is blocked while the primary GPT is damaged; restore GPT from a file instead.</string>
+    <string name="diagnostics_danger_zone_title">Danger zone</string>
+    <string name="diagnostics_danger_zone_body">Erases all data on the device permanently.</string>
+</resources>
