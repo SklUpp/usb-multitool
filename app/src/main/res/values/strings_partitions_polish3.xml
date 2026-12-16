@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="partitions_scheme_switch_label">Change scheme</string>
+    <string name="partitions_format_warning">Formatting erases existing data on this partition.</string>
+    <string name="partitions_raw_pick_image_title">Raw write source</string>
+</resources>

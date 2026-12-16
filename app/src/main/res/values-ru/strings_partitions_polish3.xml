@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="partitions_scheme_switch_label">Сменить схему</string>
+    <string name="partitions_format_warning">Форматирование стирает данные в этом разделе.</string>
+    <string name="partitions_raw_pick_image_title">Источник образа для записи</string>
+</resources>
