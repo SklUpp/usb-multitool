@@ -872,6 +872,11 @@ data class FilesUiState(
     /** Read-only info/preview target for the selected file; null closes the sheet. */
     val filePreview: FilePreviewTarget? = null,
     /**
+     * Monotonic id of the newest preview open/close. [UiEffect.ReadFilePreview] and
+     * [UiIntent.SetFilePreviewBytes] carry it with path/name; stale answers are dropped.
+     */
+    val filePreviewGeneration: Long = 0L,
+    /**
      * Id of newest directory-list request. Answers echo this value plus path, selected
      * partition, identity and attach generation; anything else is dropped.
      */

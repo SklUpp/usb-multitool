@@ -7,20 +7,36 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FilePreviewTest {
-    private fun state(size: ULong = 16UL) = AppUiState(
+    private fun state(
+        size: ULong = 16UL,
+        path: String = "/docs",
+        name: String = "a.txt",
+    ) = AppUiState(
         filesScreen = FilesUiState(
-            currentPath = "/docs",
-            files = listOf(FileEntry("a.txt", isDirectory = false, sizeBytes = size)),
+            currentPath = path,
+            files = listOf(FileEntry(name, isDirectory = false, sizeBytes = size)),
         )
     )
+
+    private fun openPreview(
+        state: AppUiState,
+        name: String = "a.txt",
+    ): Pair<AppUiState, UiEffect.ReadFilePreview> {
+        val result = UiReducer.reduce(state, UiIntent.PreviewFile(name))
+        return result.state to (result.effects.single() as UiEffect.ReadFilePreview)
+    }
+
+    private fun answer(effect: UiEffect.ReadFilePreview, bytes: ByteArray) =
+        UiIntent.SetFilePreviewBytes(effect.generation, effect.path, effect.name, bytes)
 
     @Test
     fun openingASmallFileRequestsPreviewBytes() {
         val result = UiReducer.reduce(state(), UiIntent.PreviewFile("a.txt"))
         val preview = result.state.filesScreen.filePreview!!
         assertEquals("/docs", preview.directory)
+        assertEquals(1L, result.state.filesScreen.filePreviewGeneration)
         assertEquals(
-            listOf(UiEffect.ReadFilePreview("/docs", "a.txt")),
+            listOf(UiEffect.ReadFilePreview(1L, "/docs", "a.txt")),
             result.effects,
         )
     }
@@ -41,18 +57,60 @@ class FilePreviewTest {
     }
 
     @Test
-    fun bytesApplyOnlyToTheCurrentSheet() {
-        val opened = UiReducer.reduce(state(), UiIntent.PreviewFile("a.txt")).state
-        val applied = UiReducer.reduce(opened, UiIntent.SetFilePreviewBytes("a.txt", byteArrayOf(1, 2)))
+    fun currentResultIsAccepted() {
+        val (opened, effect) = openPreview(state())
+        val applied = UiReducer.reduce(opened, answer(effect, byteArrayOf(1, 2)))
         assertArrayEquals(byteArrayOf(1, 2), applied.state.filesScreen.filePreview!!.bytes)
-        val stale = UiReducer.reduce(opened, UiIntent.SetFilePreviewBytes("other.txt", byteArrayOf(3)))
+    }
+
+    @Test
+    fun staleResultFromDifferentDirectoryOrNameIsIgnored() {
+        val (opened, effect) = openPreview(state())
+        val wrongPath = UiReducer.reduce(
+            opened,
+            UiIntent.SetFilePreviewBytes(effect.generation, "/other", "a.txt", byteArrayOf(3)),
+        )
+        assertNull(wrongPath.state.filesScreen.filePreview!!.bytes)
+        val wrongName = UiReducer.reduce(
+            opened,
+            UiIntent.SetFilePreviewBytes(effect.generation, "/docs", "other.txt", byteArrayOf(4)),
+        )
+        assertNull(wrongName.state.filesScreen.filePreview!!.bytes)
+    }
+
+    @Test
+    fun staleResultFromAnotherDirectoryWithSameNameIsIgnored() {
+        val (firstOpened, firstEffect) = openPreview(state(path = "/dir1", name = "notes.txt"), "notes.txt")
+        val (secondOpened, secondEffect) = openPreview(
+            firstOpened.copy(
+                filesScreen = firstOpened.filesScreen.copy(currentPath = "/dir2"),
+            ),
+            "notes.txt",
+        )
+        assertEquals("/dir2", secondEffect.path)
+        val stale = UiReducer.reduce(secondOpened, answer(firstEffect, byteArrayOf(1)))
         assertNull(stale.state.filesScreen.filePreview!!.bytes)
+        val fresh = UiReducer.reduce(stale.state, answer(secondEffect, byteArrayOf(2)))
+        assertArrayEquals(byteArrayOf(2), fresh.state.filesScreen.filePreview!!.bytes)
+    }
+
+    @Test
+    fun staleGenerationFromSamePathIsIgnored() {
+        val (firstOpened, firstEffect) = openPreview(state())
+        val (secondOpened, secondEffect) = openPreview(firstOpened)
+        assertTrue(secondEffect.generation > firstEffect.generation)
+        val stale = UiReducer.reduce(secondOpened, answer(firstEffect, byteArrayOf(1)))
+        assertNull(stale.state.filesScreen.filePreview!!.bytes)
+        val fresh = UiReducer.reduce(stale.state, answer(secondEffect, byteArrayOf(2)))
+        assertArrayEquals(byteArrayOf(2), fresh.state.filesScreen.filePreview!!.bytes)
     }
 
     @Test
     fun closingTheSheetDropsTheAnswer() {
-        val closed = UiReducer.reduce(state(), UiIntent.PreviewFile(null)).state
-        val applied = UiReducer.reduce(closed, UiIntent.SetFilePreviewBytes("a.txt", byteArrayOf(1)))
+        val (opened, effect) = openPreview(state())
+        val closed = UiReducer.reduce(opened, UiIntent.PreviewFile(null)).state
+        assertTrue(closed.filesScreen.filePreviewGeneration > opened.filesScreen.filePreviewGeneration)
+        val applied = UiReducer.reduce(closed, answer(effect, byteArrayOf(1)))
         assertNull(applied.state.filesScreen.filePreview)
     }
 }

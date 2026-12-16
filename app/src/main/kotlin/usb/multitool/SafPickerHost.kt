@@ -47,7 +47,7 @@ internal class SafPickerHost(
 
     /**
      * Reads at most [FilePreviewTarget.PREVIEW_MAX_BYTES] under the files lock. The answer
-     * is dropped when the attachment changed or the sheet already shows another file.
+     * is dropped when the attachment changed or the sheet moved to another request.
      */
     fun readFilePreview(effect: UiEffect.ReadFilePreview) {
         val pin = currentAttachmentPin() ?: return
@@ -61,7 +61,14 @@ internal class SafPickerHost(
                 }
             }.getOrNull() ?: return@launch
             if (currentAttachmentPin() != pin) return@launch
-            onIntent(UiIntent.SetFilePreviewBytes(effect.name, bytes))
+            onIntent(
+                UiIntent.SetFilePreviewBytes(
+                    generation = effect.generation,
+                    path = effect.path,
+                    name = effect.name,
+                    bytes = bytes,
+                )
+            )
         }
     }
 

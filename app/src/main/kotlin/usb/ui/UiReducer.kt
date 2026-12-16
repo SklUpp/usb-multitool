@@ -723,7 +723,12 @@ sealed class UiIntent {
     /** Open the read-only info/preview sheet for [name], or close it when null. */
     data class PreviewFile(val name: String?) : UiIntent()
     /** Host answer for [UiEffect.ReadFilePreview]; ignored when the sheet moved on. */
-    data class SetFilePreviewBytes(val name: String, val bytes: ByteArray) : UiIntent()
+    data class SetFilePreviewBytes(
+        val generation: Long,
+        val path: String,
+        val name: String,
+        val bytes: ByteArray,
+    ) : UiIntent()
 
     /** Persist the extended ventoy.json plugin fields; the host mounts and rewrites the file. */
     data class SaveVentoyPlugins(val plugins: VentoyPluginSettings) : UiIntent()
@@ -975,7 +980,11 @@ sealed interface UiEffect {
 
     data class LoadFiles(val path: String) : UiEffect
     /** Read-only preview of one small file; answer via [UiIntent.SetFilePreviewBytes]. */
-    data class ReadFilePreview(val path: String, val name: String) : UiEffect
+    data class ReadFilePreview(
+        val generation: Long,
+        val path: String,
+        val name: String,
+    ) : UiEffect
     data class LaunchWindowsImport(
         val kind: WindowsImportKind = WindowsImportKind.Image,
         val directory: String,
@@ -2053,6 +2062,12 @@ object UiReducer {
                                 )
                             },
                         filePreview = if (keepPath) state.filesScreen.filePreview else null,
+                        filePreviewGeneration =
+                            if (keepPath || state.filesScreen.filePreview == null) {
+                                state.filesScreen.filePreviewGeneration
+                            } else {
+                                state.filesScreen.filePreviewGeneration + 1L
+                            },
                         // Probe keeps the last listing; Ready clears until FilesListed lands.
                         files = when {
                             ejectStillPinned -> emptyList()
@@ -2501,10 +2516,17 @@ object UiReducer {
                         conflict = null,
                     ),
                     filePreview = null,
+                    filePreviewGeneration =
+                        if (state.filesScreen.filePreview != null) {
+                            state.filesScreen.filePreviewGeneration + 1L
+                        } else {
+                            state.filesScreen.filePreviewGeneration
+                        },
                 )
             ))
 
         is UiIntent.PreviewFile -> {
+            val generation = state.filesScreen.filePreviewGeneration + 1L
             val target = intent.name?.let { name ->
                 state.filesScreen.files.firstOrNull { it.name == name }
             }
@@ -2520,12 +2542,19 @@ object UiReducer {
                 state.copy(
                     filesScreen = state.filesScreen.copy(
                         filePreview = preview,
+                        filePreviewGeneration = generation,
                     )
                 ),
                 effects = if (preview != null && !preview.isDirectory &&
                     preview.sizeBytes <= FilePreviewTarget.PREVIEW_MAX_BYTES.toULong()
                 ) {
-                    listOf(UiEffect.ReadFilePreview(preview.directory, preview.name))
+                    listOf(
+                        UiEffect.ReadFilePreview(
+                            generation = generation,
+                            path = preview.directory,
+                            name = preview.name,
+                        )
+                    )
                 } else {
                     emptyList()
                 },
@@ -2534,7 +2563,11 @@ object UiReducer {
 
         is UiIntent.SetFilePreviewBytes -> {
             val current = state.filesScreen.filePreview
-            if (current == null || current.name != intent.name) {
+            if (current == null ||
+                intent.generation != state.filesScreen.filePreviewGeneration ||
+                intent.path != current.directory ||
+                intent.name != current.name
+            ) {
                 ReduceResult(state)
             } else {
                 ReduceResult(
