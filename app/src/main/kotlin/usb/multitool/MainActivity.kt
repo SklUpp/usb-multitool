@@ -17,6 +17,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import usb.ui.PendingBackupFolderAction
 import usb.ui.DevicePresence
 import usb.ui.DiagnosticsExportFormat
 import usb.ui.DiagnosticsReportExporter
+import usb.ui.OperationState
 import usb.ui.ReportFact
 import usb.ui.UiEffect
 import usb.ui.UiIntent
@@ -78,6 +80,12 @@ class MainActivity : ComponentActivity() {
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* result handled by state */ }
+
+    /**
+     * POST_NOTIFICATIONS is requested at most once per Activity session, when a
+     * foreground operation starts, instead of on every launch.
+     */
+    private var notificationPermissionRequested = false
 
     /**
      * The single SAF launch/result owner. Every OpenDocument/OpenDocumentTree/
@@ -1073,9 +1081,16 @@ class MainActivity : ComponentActivity() {
                 UiIntent.Status(UiMessage.Key(UiMessageKey.BackupFolderActionLost)),
             )
         }
-        requestPermissionsIfNeeded()
         setContent {
             val state by viewModel.uiState.collectAsState()
+            LaunchedEffect(state.operation?.token, state.operation?.state) {
+                val operationState = state.operation?.state
+                if (operationState == OperationState.Running ||
+                    operationState == OperationState.Queued
+                ) {
+                    requestNotificationPermissionIfNeeded()
+                }
+            }
             val darkTheme = state.isDarkTheme(androidx.compose.foundation.isSystemInDarkTheme())
             SideEffect { applySystemBarIconAppearance(darkTheme) }
             AppShell(
@@ -1289,11 +1304,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestPermissionsIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
+    private fun requestNotificationPermissionIfNeeded() {
+        if (notificationPermissionRequested) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionRequested = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         // MANAGE_EXTERNAL_STORAGE stays declared in the manifest only; the app never asks
         // for it at startup because Ventoy assets and downloads are app-private now.

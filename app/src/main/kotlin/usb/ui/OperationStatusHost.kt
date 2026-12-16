@@ -421,6 +421,5 @@ private fun ProgressPercentText(fraction: State<Float>) {
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }

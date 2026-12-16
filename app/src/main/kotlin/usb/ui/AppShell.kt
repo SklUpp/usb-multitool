@@ -255,6 +255,12 @@ fun AppShell(
         // Shell status lives in OperationStatusHost only; LogScreen keeps its own host.
         var statusDialogOpen by rememberSaveable { mutableStateOf(false) }
         var runningExitDialog by rememberSaveable { mutableStateOf(false) }
+        // The strip shows the bare ready fallback when there is neither an operation
+        // result nor a standalone status; opening details from that idle state is empty.
+        val hasStatusDetails = state.operation != null || state.statusMessage != null
+        LaunchedEffect(hasStatusDetails) {
+            if (!hasStatusDetails) statusDialogOpen = false
+        }
         val operationLocked = state.deviceBusy
         val operationToken = state.operation?.token?.toString()
         var restoreLogFocus by remember { mutableStateOf(false) }
@@ -464,7 +470,11 @@ fun AppShell(
                             statusSequence = state.statusSequence,
                             operationStatusSequence = state.operationStatusSequence,
                             numberLocale = state.numberLocale,
-                            onOpenDetails = { statusDialogOpen = true },
+                            onOpenDetails = if (hasStatusDetails) {
+                                { statusDialogOpen = true }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -1244,7 +1254,7 @@ private fun LiveOperationStatusHost(
     statusSequence: Long,
     operationStatusSequence: Long,
     numberLocale: Locale,
-    onOpenDetails: () -> Unit,
+    onOpenDetails: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val liveOperation = rememberLiveOperation(fallbackOperation, progressFlow)
