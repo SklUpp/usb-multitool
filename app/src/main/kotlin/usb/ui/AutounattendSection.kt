@@ -62,12 +62,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -120,6 +122,7 @@ import usb.ventoy.XmlFieldIntent
 import usb.ventoy.SettingStatus
 import usb.ventoy.UnreadableProblem
 import usb.ventoy.VentoyControlCatalog
+import usb.ventoy.VentoyControlKeyDef
 import usb.ventoy.VentoyControlKeyKind
 import usb.ventoy.VentoyControlSetting
 import usb.ventoy.VentoyGlobalSettings
@@ -692,6 +695,7 @@ internal fun AutounattendSection(
                 TextButton(
                     onClick = { addImagesOpen = true },
                     enabled = state.actionsEnabled && candidates?.images?.isNotEmpty() == true,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.unattend_choose_image)) }
             } else {
                 rows.take(if (showAllImages) rows.size else 3).forEach { (image, xml) ->
@@ -736,10 +740,38 @@ internal fun AutounattendSection(
                         ) { GlyphIcon(Glyph.Close, size = 20.dp) }
                     }
                 }
-                if (rows.size > 3) TextButton(onClick = { showAllImages = !showAllImages }) { Text(stringResource(if (showAllImages) R.string.unattend_collapse else R.string.unattend_show_all)) }
+                if (rows.size > 3) {
+                    TextButton(
+                        onClick = { showAllImages = !showAllImages },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (showAllImages) R.string.unattend_collapse
+                                else R.string.unattend_show_all,
+                            ),
+                        )
+                    }
+                }
             }
             if (rows.isNotEmpty()) {
-                Button(onClick = { addImagesOpen = true }, enabled = state.actionsEnabled && candidates?.images?.isNotEmpty() == true) { Text(stringResource(R.string.unattend_add_image)) }
+                val imagesAvailable = candidates?.images?.isNotEmpty() == true
+                Button(
+                    onClick = { addImagesOpen = true },
+                    enabled = state.actionsEnabled && imagesAvailable,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.unattend_add_image)) }
+                if (!state.actionsEnabled || !imagesAvailable) {
+                    Text(
+                        text = if (!state.actionsEnabled) {
+                            stringResource(R.string.polish3_operation_busy)
+                        } else {
+                            stringResource(R.string.unattend_no_images_add_to_ventoy)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         if (addImagesOpen) {
@@ -757,46 +789,61 @@ internal fun AutounattendSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 360.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
                 ) {
-                items(
-                    items = candidates?.images.orEmpty(),
-                    key = { it.imagePath },
-                    contentType = { "image" },
-                ) { image ->
-                    val selectable = image.problem == null && !image.bound
-                    val checked = image.imagePath in selected
-                    PopupChoiceBlock(
-                        selected = checked,
-                        enabled = selectable,
-                        role = Role.Checkbox,
-                        onClick = {
-                            if (selectable) {
-                                selected = if (checked) {
-                                    selected - image.imagePath
-                                } else {
-                                    selected + image.imagePath
+                    items(
+                        items = candidates?.images.orEmpty(),
+                        key = { it.imagePath },
+                        contentType = { "image" },
+                    ) { image ->
+                        val selectable = image.problem == null && !image.bound
+                        val checked = image.imagePath in selected
+                        PopupChoiceBlock(
+                            selected = checked,
+                            enabled = selectable,
+                            role = Role.Checkbox,
+                            onClick = {
+                                if (selectable) {
+                                    selected = if (checked) {
+                                        selected - image.imagePath
+                                    } else {
+                                        selected + image.imagePath
+                                    }
                                 }
-                            }
-                        },
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            },
                         ) {
-                            Checkbox(checked = checked, onCheckedChange = null, enabled = selectable)
-                            Column(Modifier.padding(8.dp)) {
-                                Text(image.imagePath)
-                                image.problem?.let {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Checkbox(checked = checked, onCheckedChange = null, enabled = selectable)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
                                     Text(
-                                        stringResource(bindProblemText(it)),
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = image.imagePath,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
+                                    image.problem?.let {
+                                        Text(
+                                            text = stringResource(bindProblemText(it)),
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
                 }
                 Button(
                     onClick = {
@@ -808,8 +855,17 @@ internal fun AutounattendSection(
                     enabled = state.actionsEnabled,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = 24.dp, vertical = 16.dp),
                 ) { Text(stringResource(R.string.action_confirm)) }
+                if (!state.actionsEnabled) {
+                    Text(
+                        text = stringResource(R.string.polish3_operation_busy),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    )
+                }
             }
         }
     }
@@ -1080,12 +1136,13 @@ internal fun GlobalSettingsCard(
             )
         }
         if (!settingsGone) {
+            val editorEnabled = state.actionsEnabled && settings != null && !sourceLoading
             Button(
                 onClick = {
                     editorBaseline = state.pendingVentoyControls
                     editorOpen = true
                 },
-                enabled = state.actionsEnabled && settings != null && !sourceLoading,
+                enabled = editorEnabled,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp),
@@ -1094,6 +1151,17 @@ internal fun GlobalSettingsCard(
                     stringResource(R.string.redesign_ventoy_editor_open),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!editorEnabled) {
+                Text(
+                    text = when {
+                        sourceLoading -> stringResource(R.string.settings_source_status_reading)
+                        settings == null -> stringResource(R.string.settings_not_loaded)
+                        else -> stringResource(R.string.polish3_settings_editor_busy)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             val fileEntries = (settings as? VentoyGlobalSettings.Present)?.entries.orEmpty()
@@ -1143,6 +1211,7 @@ internal fun GlobalSettingsCard(
     }
 }
 
+/** Immutable snapshot used for dirty checks and the final commit payload. */
 private data class EditorPairDraft(
     val id: String,
     val originalKey: String?,
@@ -1150,6 +1219,28 @@ private data class EditorPairDraft(
     val originalValue: String,
     val value: String,
 )
+
+/**
+ * One editable key/value row. The row owns its text as snapshot state so typing only
+ * invalidates the row (and the small derived counters), never the whole editor dialog.
+ */
+@Stable
+private class EditorDraftRow(
+    val id: String,
+    val originalKey: String?,
+    initialKey: String,
+    val originalValue: String,
+    initialValue: String,
+) {
+    var key by mutableStateOf(initialKey)
+    var value by mutableStateOf(initialValue)
+
+    val changed: Boolean
+        get() = originalKey == null || key != originalKey || value != originalValue
+
+    fun snapshot(): EditorPairDraft =
+        EditorPairDraft(id, originalKey, key, originalValue, value)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1177,12 +1268,16 @@ private fun GlobalSettingsEditorDialog(
         if (customProblem != null) customProblemRequester.bringIntoView()
     }
     // Pending changes seed a new dialog session, but must not reset local rows while editing.
-    val drafts = remember(entries) {
-        mutableStateListOf<EditorPairDraft>().apply {
+    val rows = remember(entries) {
+        mutableStateListOf<EditorDraftRow>().apply {
+            val firstIndexByKey = HashMap<String, Int>(entries.size)
+            entries.forEachIndexed { index, entry ->
+                if (entry.key !in firstIndexByKey) firstIndexByKey[entry.key] = index
+            }
             entries.forEachIndexed { index, entry ->
                 if (VentoyControlCatalog.known(entry.key) == null ||
-                    entries.indexOfFirst { it.key == entry.key } != index
-                ) add(EditorPairDraft("entry:$index", entry.key, entry.key, entry.rawValue, entry.rawValue))
+                    firstIndexByKey[entry.key] != index
+                ) add(EditorDraftRow("entry:$index", entry.key, entry.key, entry.rawValue, entry.rawValue))
             }
             state.pendingVentoyControls.forEach { pending ->
                 if (VentoyControlCatalog.known(pending.key) != null) return@forEach
@@ -1190,22 +1285,22 @@ private fun GlobalSettingsEditorDialog(
                 if (pending.value == null) {
                     removeAll { it.originalKey == pending.key }
                 } else if (existing != null) {
-                    val index = indexOf(existing)
-                    this[index] = existing.copy(value = pending.value)
+                    existing.value = pending.value
                 } else {
-                    add(EditorPairDraft("pending:${pending.key}", null, pending.key, "", pending.value))
+                    add(EditorDraftRow("pending:${pending.key}", null, pending.key, "", pending.value))
                 }
             }
         }
     }
     // Snapshot of the rows this session opened with; edits past it need a discard warning.
-    val initialDrafts = remember(entries) { drafts.toList() }
+    val initialDrafts = remember(rows) { rows.map { it.snapshot() } }
     fun normalizedControls(controls: List<VentoyControlSetting>): List<Pair<String, String?>> =
         controls.map { it.key to it.value }.sortedWith(compareBy({ it.first }, { it.second }))
     fun requestClose() {
         val controlsDirty =
             normalizedControls(state.pendingVentoyControls) != normalizedControls(baseline)
-        if (controlsDirty || drafts != initialDrafts ||
+        val currentDrafts = rows.map { it.snapshot() }
+        if (controlsDirty || currentDrafts != initialDrafts ||
             customKey.isNotBlank() || customValue.isNotBlank()
         ) {
             discardConfirm = true
@@ -1216,7 +1311,9 @@ private fun GlobalSettingsEditorDialog(
     // MD3 full-screen dialog: single TopAppBar (X/title/Save), no bottom duplicate footer.
     // Backend/commit path untouched: save lambda identical to old Apply footer.
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     fun commitDrafts() {
+        val drafts = rows.map { it.snapshot() }
         val rawOriginalCounts = entries.groupingBy { it.key }.eachCount()
         val duplicateOriginalCounts = rawOriginalCounts.filterValues { it > 1 }
         val draftOriginalCounts = drafts.mapNotNull { it.originalKey }.groupingBy { it }.eachCount()
@@ -1303,12 +1400,17 @@ private fun GlobalSettingsEditorDialog(
     val pendingKnownCount = state.pendingVentoyControls.count {
         VentoyControlCatalog.known(it.key) != null
     }
-    val changedDraftCount = drafts.count {
-        it.originalKey == null || it.key != it.originalKey || it.value != it.originalValue
+    // Derived counters notify only when the number changes, not on every keystroke.
+    val changedDraftCount by remember(rows) {
+        derivedStateOf { rows.count { it.changed } }
     }
-    val deletedDraftCount = initialDrafts.count { original ->
-        original.originalKey != null &&
-            drafts.none { it.originalKey == original.originalKey }
+    val initialOriginalKeys = remember(initialDrafts) {
+        initialDrafts.mapNotNull { it.originalKey }
+    }
+    val deletedDraftCount by remember(rows, initialOriginalKeys) {
+        derivedStateOf {
+            initialOriginalKeys.count { key -> rows.none { it.originalKey == key } }
+        }
     }
     val changedCount = pendingKnownCount + changedDraftCount + deletedDraftCount
     // The editor only stages rows: this action opens the single write confirmation.
@@ -1320,12 +1422,28 @@ private fun GlobalSettingsEditorDialog(
     val officialKeySet = remember(state.ventoyControlKeyCatalog) {
         state.ventoyControlKeyCatalog?.keys?.map { it.key }?.toSet().orEmpty()
     }
-    // Filtered once per draft change instead of on every recomposition.
-    val officialDrafts by remember(officialKeySet, drafts) {
-        derivedStateOf { drafts.filter { it.key in officialKeySet } }
+    // Keyed on values, not on whole lists: editing a value does not rebuild either list.
+    val officialRows by remember(rows, officialKeySet) {
+        derivedStateOf { rows.filter { it.key in officialKeySet } }
     }
-    val customDrafts by remember(officialKeySet, drafts) {
-        derivedStateOf { drafts.filter { it.key !in officialKeySet } }
+    val customRows by remember(rows, officialKeySet) {
+        derivedStateOf { rows.filter { it.key !in officialKeySet } }
+    }
+    // First occurrence per key, matching the previous firstOrNull scan without rescanning
+    // the full file/pending lists inside every known-control row.
+    val entryByKey = remember(entries) {
+        val map = HashMap<String, VentoySetting>(entries.size)
+        entries.forEach { entry -> if (entry.key !in map) map[entry.key] = entry }
+        map
+    }
+    val pendingByKey = remember(state.pendingVentoyControls) {
+        val pendingList = state.pendingVentoyControls
+        val map = HashMap<String, VentoyControlSetting>(pendingList.size)
+        pendingList.forEach { setting -> if (setting.key !in map) map[setting.key] = setting }
+        map
+    }
+    val deleteRow: (EditorDraftRow) -> Unit = remember(rows) {
+        { row -> rows.remove(row) }
     }
     BasicAlertDialog(
         onDismissRequest = { requestClose() },
@@ -1362,32 +1480,55 @@ private fun GlobalSettingsEditorDialog(
                 },
             ) { inner ->
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(inner).padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(inner)
+                        .imePadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     applyProblem?.let {
-                        Text(
-                            text = it,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.labelSmall,
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .bringIntoViewRequester(applyProblemRequester)
                                 // A validation failure appears without a tap: announce it.
                                 .semantics { liveRegion = LiveRegionMode.Polite },
-                        )
+                        ) {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                        }
                     }
-                    if (changedCount > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Text(
-                            text = stringResource(R.string.redesign_ventoy_editor_changes, changedCount),
+                            text = stringResource(R.string.polish3_editor_staged_note),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (changedCount > 0) {
+                            Badge(
+                                text = stringResource(R.string.redesign_ventoy_editor_changes, changedCount),
+                                container = MaterialTheme.colorScheme.primaryContainer,
+                                content = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
                     }
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .weight(1f, fill = true)
-                            .imePadding(),
+                            .fillMaxWidth(),
                         contentPadding = PaddingValues(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -1412,11 +1553,11 @@ private fun GlobalSettingsEditorDialog(
                                         VentoyControlCatalog.known.forEach { known ->
                                             key(known.key) {
                                                 KnownControlRow(
-                                                    known,
-                                                    entries,
-                                                    state.pendingVentoyControls,
-                                                    state.actionsEnabled,
-                                                    onIntent,
+                                                    known = known,
+                                                    onDisk = entryByKey[known.key],
+                                                    staged = pendingByKey[known.key],
+                                                    actionsEnabled = state.actionsEnabled,
+                                                    onIntent = onIntent,
                                                 )
                                             }
                                         }
@@ -1437,7 +1578,7 @@ private fun GlobalSettingsEditorDialog(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                if (officialDrafts.isEmpty()) {
+                                if (officialRows.isEmpty()) {
                                     Text(
                                         text = stringResource(R.string.redesign_ventoy_official_empty),
                                         style = MaterialTheme.typography.bodySmall,
@@ -1447,20 +1588,16 @@ private fun GlobalSettingsEditorDialog(
                             }
                         }
                         items(
-                            items = officialDrafts,
+                            items = officialRows,
                             key = { "official:${it.id}" },
                             contentType = { "official-control" },
-                        ) { draft ->
+                        ) { row ->
                             EditablePairRow(
-                                draft = draft,
+                                row = row,
                                 actionsEnabled = state.actionsEnabled,
-                                onChange = { changed ->
-                                    val i = drafts.indexOfFirst { it.id == draft.id }
-                                    if (i >= 0) drafts[i] = changed
-                                },
-                                onDelete = { drafts.removeAll { it.id == draft.id } },
+                                onDelete = deleteRow,
                                 keyReadOnly = true,
-                                description = ventoyKeyShortDescription(draft.key),
+                                description = ventoyKeyShortDescription(row.key),
                             )
                         }
                         item(key = "official-add") {
@@ -1485,7 +1622,7 @@ private fun GlobalSettingsEditorDialog(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                if (customDrafts.isEmpty() && !customAddOpen) {
+                                if (customRows.isEmpty() && !customAddOpen) {
                                     Text(
                                         text = stringResource(R.string.redesign_ventoy_custom_empty),
                                         style = MaterialTheme.typography.bodySmall,
@@ -1495,23 +1632,19 @@ private fun GlobalSettingsEditorDialog(
                             }
                         }
                         items(
-                            items = customDrafts,
+                            items = customRows,
                             key = { "custom:${it.id}" },
                             contentType = { "custom-control" },
-                        ) { draft ->
+                        ) { row ->
                             EditablePairRow(
-                                draft = draft,
+                                row = row,
                                 actionsEnabled = state.actionsEnabled,
-                                onChange = { changed ->
-                                    val i = drafts.indexOfFirst { it.id == draft.id }
-                                    if (i >= 0) drafts[i] = changed
-                                },
-                                onDelete = { drafts.removeAll { it.id == draft.id } },
+                                onDelete = deleteRow,
                             )
                         }
                         item(key = "custom-add") {
                         if (customAddOpen) {
-                            val existingKeys = drafts.map { it.key }.filter { it.isNotBlank() }.toSet() +
+                            val existingKeys = rows.map { it.key }.filter { it.isNotBlank() }.toSet() +
                                 VentoyControlCatalog.known.map { it.key }.toSet() +
                                 state.ventoyControlKeyCatalog?.keys?.map { it.key }.orEmpty().toSet()
                             OutlinedTextField(
@@ -1521,8 +1654,14 @@ private fun GlobalSettingsEditorDialog(
                                     customProblem = null
                                 },
                                 label = { Text(stringResource(R.string.settings_key_label)) },
+                                supportingText = if (customKey.isBlank()) {
+                                    { Text(stringResource(R.string.settings_problem_key_empty)) }
+                                } else {
+                                    null
+                                },
                                 singleLine = true,
                                 enabled = state.actionsEnabled,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             OutlinedTextField(
@@ -1534,6 +1673,10 @@ private fun GlobalSettingsEditorDialog(
                                 label = { Text(stringResource(R.string.settings_value_label)) },
                                 singleLine = true,
                                 enabled = state.actionsEnabled,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { focusManager.clearFocus() },
+                                ),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             customProblem?.let {
@@ -1575,9 +1718,9 @@ private fun GlobalSettingsEditorDialog(
                                             else -> null
                                         }
                                         if (customProblem == null) {
-                                            drafts.add(
-                                                EditorPairDraft(
-                                                    "new:${drafts.size}:$trimmed",
+                                            rows.add(
+                                                EditorDraftRow(
+                                                    "new:${rows.size}:$trimmed",
                                                     null,
                                                     trimmed,
                                                     "",
@@ -1601,7 +1744,7 @@ private fun GlobalSettingsEditorDialog(
                                 enabled = state.actionsEnabled,
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
-                                Text(stringResource(R.string.wave4_add_custom))
+                                Text(stringResource(R.string.polish3_add_custom))
                             }
                         }
                         }
@@ -1633,14 +1776,15 @@ private fun GlobalSettingsEditorDialog(
         )
     }
     if (officialPickerOpen) {
+        val existingKeys = rows.map { it.key }.filter { it.isNotBlank() }.toSet() +
+            VentoyControlCatalog.known.map { it.key }.toSet()
         OfficialControlKeyPickerDialog(
             state = state,
-            existingKeys = drafts.map { it.key }.filter { it.isNotBlank() }.toSet() +
-                VentoyControlCatalog.known.map { it.key }.toSet(),
+            existingKeys = existingKeys,
             onIntent = onIntent,
             onAdd = { key, value ->
-                drafts.add(
-                    EditorPairDraft("official:${drafts.size}:$key", null, key, "", value),
+                rows.add(
+                    EditorDraftRow("official:${rows.size}:$key", null, key, "", value),
                 )
                 officialPickerOpen = false
             },
@@ -1755,7 +1899,11 @@ private fun AutounattendRawEditorDialog(
                             ) { GlyphIcon(Glyph.Close) }
                         },
                         actions = {
-                            TextButton(onClick = ::commitDraft, enabled = actionsEnabled) {
+                            TextButton(
+                                onClick = ::commitDraft,
+                                enabled = actionsEnabled,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
                                 Text(saveLabel)
                             }
                         },
@@ -1776,23 +1924,42 @@ private fun AutounattendRawEditorDialog(
                     Text(
                         stringResource(R.string.unattend_editor_help),
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (!actionsEnabled) {
+                        Text(
+                            text = stringResource(R.string.polish3_editor_busy),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     OutlinedTextField(
                         value = xmlName,
                         onValueChange = { xmlName = it },
                         label = { Text(stringResource(R.string.unattend_xml_name)) },
                         singleLine = true,
                         enabled = actionsEnabled,
+                        isError = xmlName.isBlank() || !xmlName.endsWith(".xml", true) ||
+                            '/' in xmlName || ".." in xmlName,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 applyProblem?.let {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    ) {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = draft,
@@ -1813,6 +1980,8 @@ private fun AutounattendRawEditorDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(MaterialTheme.shapes.small)
                             .toggleable(
                                 value = destructiveAck,
                                 enabled = actionsEnabled,
@@ -1865,21 +2034,20 @@ private fun AutounattendRawEditorDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditablePairRow(
-    draft: EditorPairDraft,
+    row: EditorDraftRow,
     actionsEnabled: Boolean,
-    onChange: (EditorPairDraft) -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (EditorDraftRow) -> Unit,
     keyReadOnly: Boolean = false,
     description: String? = null,
 ) {
     val deleteLabel = stringResource(R.string.settings_delete_row)
-    val changed = draft.originalKey == null ||
-        draft.key != draft.originalKey ||
-        draft.value != draft.originalValue
+    val currentActionsEnabled by rememberUpdatedState(actionsEnabled)
+    val currentOnDelete by rememberUpdatedState(onDelete)
+    val changed = row.changed
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart && actionsEnabled) {
-                onDelete()
+            if (value == SwipeToDismissBoxValue.EndToStart && currentActionsEnabled) {
+                currentOnDelete(row)
                 true
             } else {
                 false
@@ -1956,7 +2124,7 @@ private fun EditablePairRow(
                         val keyFieldLabel = stringResource(R.string.settings_key_label)
                         if (keyReadOnly) {
                             Text(
-                                text = draft.key,
+                                text = row.key,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                 ),
@@ -1965,13 +2133,13 @@ private fun EditablePairRow(
                                 modifier = Modifier
                                     .weight(1f)
                                     .semantics {
-                                        contentDescription = "$keyFieldLabel: ${draft.key}"
+                                        contentDescription = "$keyFieldLabel: ${row.key}"
                                     },
                             )
                         } else {
                             OutlinedTextField(
-                                value = draft.key,
-                                onValueChange = { onChange(draft.copy(key = it)) },
+                                value = row.key,
+                                onValueChange = { row.key = it },
                                 label = { Text(keyFieldLabel) },
                                 singleLine = true,
                                 enabled = actionsEnabled,
@@ -1985,7 +2153,7 @@ private fun EditablePairRow(
                         }
                         // Explicit delete affordance — swipe alone is not enough for a11y.
                         IconButton(
-                            onClick = onDelete,
+                            onClick = { currentOnDelete(row) },
                             enabled = actionsEnabled,
                             modifier = Modifier
                                 .size(48.dp)
@@ -1994,8 +2162,8 @@ private fun EditablePairRow(
                     }
                     val valueFieldLabel = stringResource(R.string.settings_value_label)
                     OutlinedTextField(
-                        value = draft.value,
-                        onValueChange = { onChange(draft.copy(value = it)) },
+                        value = row.value,
+                        onValueChange = { row.value = it },
                         label = { Text(valueFieldLabel) },
                         singleLine = true,
                         enabled = actionsEnabled,
@@ -2051,13 +2219,11 @@ private fun ventoyKeyShortDescription(key: String): String? =
 @Composable
 private fun KnownControlRow(
     known: VentoyKnownControl,
-    entries: List<VentoySetting>,
-    pending: List<VentoyControlSetting>,
+    onDisk: VentoySetting?,
+    staged: VentoyControlSetting?,
     actionsEnabled: Boolean,
     onIntent: (UiIntent) -> Unit,
 ) {
-    val staged = pending.firstOrNull { it.key == known.key }
-    val onDisk = entries.firstOrNull { it.key == known.key }
     val booleanKey =
         known.allowed.size == 2 && known.allowed.containsAll(listOf("0", "1"))
     // Both official Windows 11 bypass controls default to 1 in Ventoy.
@@ -2374,12 +2540,22 @@ private fun CompactStagedControls(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
-            text = stringResource(R.string.settings_staged),
+            text = stringResource(R.string.polish3_staged_count, pending.size),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
         )
-        pending.forEach { setting ->
-            key(setting.key) {
+        // Bounded lazy list: a long staged batch stays scrollable inside the card.
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 240.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            items(
+                items = pending,
+                key = { it.key },
+                contentType = { "staged-control" },
+            ) { setting ->
                 ListItem(
                     headlineContent = {
                         Text(
@@ -2417,22 +2593,40 @@ private fun CompactStagedControls(
 }
 
 
-/** One-line preview of the controls read from the selected ventoy.json. */
+/** Bounded, virtualized preview of the controls read from the selected ventoy.json. */
 @Composable
 private fun VentoyFileSettingsPreview(entries: List<VentoySetting>) {
     var expanded by remember(entries) { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val visible = if (expanded) entries else entries.subList(0, minOf(1, entries.size))
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = stringResource(R.string.settings_file_preview_title),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
+            Column(
                 modifier = Modifier.weight(1f),
-            )
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_file_preview_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (entries.size > 1) {
+                    Text(
+                        text = stringResource(
+                            R.string.polish3_file_preview_count,
+                            entries.size,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (entries.size > 1) {
                 TextButton(
                     onClick = { expanded = !expanded },
@@ -2448,36 +2642,53 @@ private fun VentoyFileSettingsPreview(entries: List<VentoySetting>) {
                 }
             }
         }
-        val visible = if (expanded) entries else entries.take(1)
-        visible.forEachIndexed { index, setting ->
-            ListItem(
-                headlineContent = {
-                    Text(
-                        text = "${index + 1}. ${setting.key}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                supportingContent = {
-                    Text(
-                        text = controlValueText(setting.key, setting.rawValue, ""),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.small)
-                    .heightIn(min = 48.dp),
-            )
+                    .heightIn(max = 280.dp),
+                contentPadding = PaddingValues(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                itemsIndexed(
+                    items = visible,
+                    key = { index, setting -> "$index:${setting.key}" },
+                    contentType = { _, _ -> "file-setting" },
+                ) { index, setting ->
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                text = "${index + 1}. ${setting.key}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = controlValueText(setting.key, setting.rawValue, ""),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .heightIn(min = 48.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -2562,6 +2773,26 @@ private fun ConfigFileStatusRow(
     }
 }
 
+/** Picker input kept outside the list so typing a value never recomposes key rows. */
+@Stable
+private class OfficialPickerState {
+    var query by mutableStateOf("")
+    var selectedKey by mutableStateOf<String?>(null)
+    var value by mutableStateOf("")
+    var problem by mutableStateOf<String?>(null)
+
+    fun select(key: String) {
+        selectedKey = key
+        value = ""
+        problem = null
+    }
+
+    fun editValue(next: String) {
+        value = next
+        problem = null
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun OfficialControlKeyPickerDialog(
@@ -2573,17 +2804,16 @@ private fun OfficialControlKeyPickerDialog(
 ) {
     val catalog = state.ventoyControlKeyCatalog
     val defs = catalog?.keys.orEmpty()
-    var selectedKey by remember { mutableStateOf<String?>(null) }
-    var value by remember { mutableStateOf("") }
-    var problem by remember { mutableStateOf<String?>(null) }
+    val picker = remember { OfficialPickerState() }
     val resources = LocalContext.current.resources
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
-    val selected = defs.firstOrNull { it.key == selectedKey }
-    var query by remember { mutableStateOf("") }
+    val selected = defs.firstOrNull { it.key == picker.selectedKey }
     // Filter on query/catalog changes only; a selected key stays visible while its value
     // editor is in use, even when the new query no longer matches it.
-    val filteredDefs = remember(defs, query, selectedKey, resources) {
+    val filteredDefs = remember(defs, picker.query, picker.selectedKey, resources) {
+        val query = picker.query
+        val selectedKey = picker.selectedKey
         if (query.isBlank()) {
             defs
         } else {
@@ -2603,21 +2833,23 @@ private fun OfficialControlKeyPickerDialog(
         }
     }
     LaunchedEffect(defs) {
-        if (selectedKey != null && defs.none { it.key == selectedKey }) {
-            selectedKey = null
-            value = ""
+        val current = picker.selectedKey
+        if (current != null && defs.none { it.key == current }) {
+            picker.selectedKey = null
+            picker.value = ""
+            picker.problem = null
         }
     }
     AppAlertDialog(
         onDismissRequest = onDismiss,
         tonalElevation = 6.dp,
-        title = { Text(stringResource(R.string.wave4_catalog_keys_title)) },
+        modifier = Modifier.imePadding(),
+        title = { Text(stringResource(R.string.polish3_catalog_title)) },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 560.dp)
-                    .imePadding(),
+                    .heightIn(max = 560.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
@@ -2641,9 +2873,18 @@ private fun OfficialControlKeyPickerDialog(
                     FilledTonalIconButton(
                         onClick = { onIntent(UiIntent.RefreshVentoyControlKeyCatalog) },
                         enabled = !state.ventoyControlKeyCatalogLoading,
-                        modifier = Modifier.semantics { contentDescription = refreshLabel },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = refreshLabel },
                     ) {
-                        GlyphIcon(glyph = Glyph.Refresh, size = 20.dp)
+                        if (state.ventoyControlKeyCatalogLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            GlyphIcon(glyph = Glyph.Refresh, size = 20.dp)
+                        }
                     }
                 }
                 when {
@@ -2697,10 +2938,10 @@ private fun OfficialControlKeyPickerDialog(
                 }
                 if (defs.isNotEmpty()) {
                     OutlinedTextField(
-                        value = query,
-                        onValueChange = {
-                            query = it
-                            problem = null
+                        value = picker.query,
+                        onValueChange = { next ->
+                            picker.query = next
+                            picker.problem = null
                         },
                         label = { Text(stringResource(R.string.ui_ventoy_key_search)) },
                         singleLine = true,
@@ -2709,10 +2950,10 @@ private fun OfficialControlKeyPickerDialog(
                         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (query.isNotBlank()) {
+                    if (picker.query.isNotBlank()) {
                         Text(
                             text = if (filteredDefs.isEmpty()) {
-                                stringResource(R.string.ui_ventoy_key_search_empty, query.trim())
+                                stringResource(R.string.ui_ventoy_key_search_empty, picker.query.trim())
                             } else {
                                 stringResource(
                                     R.string.ui_ventoy_key_search_count,
@@ -2724,13 +2965,30 @@ private fun OfficialControlKeyPickerDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    val currentDef = selected
+                    if (currentDef == null) {
+                        Text(
+                            text = stringResource(R.string.polish3_picker_select_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        OfficialSelectedValueEditor(
+                            def = currentDef,
+                            picker = picker,
+                            alreadySet = currentDef.key in existingKeys,
+                            actionsEnabled = state.actionsEnabled,
+                            onDone = { focusManager.clearFocus() },
+                        )
+                    }
                 }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(
                         items = filteredDefs,
@@ -2738,115 +2996,70 @@ private fun OfficialControlKeyPickerDialog(
                         contentType = { "control-key" },
                     ) { def ->
                         val alreadySet = def.key in existingKeys
-                        val selectedRow = selectedKey == def.key
+                        val selectedRow = picker.selectedKey == def.key
                         PopupChoiceBlock(
                             selected = selectedRow,
                             enabled = state.actionsEnabled && !alreadySet,
-                            onClick = {
-                                selectedKey = def.key
-                                value = ""
-                                problem = null
-                            },
+                            onClick = { picker.select(def.key) },
                         ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                .heightIn(min = 48.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .heightIn(min = 48.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Text(
-                                    text = def.key,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (alreadySet) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     Text(
-                                        text = stringResource(R.string.wave4_catalog_already_set),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = def.key,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
                                     )
-                                }
-                            }
-                            ventoyKeyShortDescription(def.key)?.let { description ->
-                                Text(
-                                    text = description,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (selectedRow) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.wave4_catalog_value_title),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    if (def.allowed.isNotEmpty()) {
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            def.allowed.forEach { option ->
-                                                ValueChoiceChip(
-                                                    label = option,
-                                                    selected = value == option,
-                                                    enabled = state.actionsEnabled,
-                                                    onClick = {
-                                                        value = option
-                                                        problem = null
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        OutlinedTextField(
-                                            value = value,
-                                            onValueChange = {
-                                                value = it
-                                                problem = null
-                                            },
-                                            label = { Text(stringResource(R.string.settings_value_label)) },
-                                            singleLine = true,
-                                            enabled = state.actionsEnabled,
-                                            keyboardOptions = if (def.kind == VentoyControlKeyKind.INTEGER) {
-                                                KeyboardOptions(
-                                                    keyboardType = KeyboardType.Number,
-                                                    imeAction = ImeAction.Done,
-                                                )
-                                            } else {
-                                                KeyboardOptions(imeAction = ImeAction.Done)
-                                            },
-                                            keyboardActions = KeyboardActions(
-                                                onDone = { focusManager.clearFocus() },
-                                            ),
-                                            modifier = Modifier.fillMaxWidth(),
+                                    if (alreadySet) {
+                                        Text(
+                                            text = stringResource(R.string.wave4_catalog_already_set),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    } else if (selectedRow) {
+                                        Text(
+                                            text = stringResource(R.string.polish3_picker_selected),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
                                         )
                                     }
                                 }
+                                ventoyKeyShortDescription(def.key)?.let { description ->
+                                    Text(
+                                        text = description,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                        }
                         }
                     }
                 }
-                problem?.let { message ->
+                picker.problem?.let { message ->
                     Text(
                         text = message,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     )
                 }
             }
@@ -2855,6 +3068,7 @@ private fun OfficialControlKeyPickerDialog(
             TextButton(
                 onClick = {
                     val def = selected
+                    val value = picker.value
                     val issue = when {
                         def == null -> resources.getString(R.string.wave4_catalog_select_key)
                         def.key in existingKeys -> resources.getString(
@@ -2873,9 +3087,9 @@ private fun OfficialControlKeyPickerDialog(
                             ?.let { resources.controlIssueText(it) }
                     }
                     if (issue != null) {
-                        problem = issue
+                        picker.problem = issue
                     } else if (def != null) {
-                        problem = null
+                        picker.problem = null
                         onAdd(def.key, value)
                     }
                 },
@@ -2894,6 +3108,115 @@ private fun OfficialControlKeyPickerDialog(
             }
         },
     )
+}
+
+/**
+ * Editor panel for the selected official key. Kept outside the key list and reads
+ * [picker]'s value internally so typing recomposes only this panel.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OfficialSelectedValueEditor(
+    def: VentoyControlKeyDef,
+    picker: OfficialPickerState,
+    alreadySet: Boolean,
+    actionsEnabled: Boolean,
+    onDone: () -> Unit,
+) {
+    val editable = actionsEnabled && !alreadySet
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 180.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = def.key,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!alreadySet) {
+                    Text(
+                        text = stringResource(R.string.polish3_picker_selected),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            ventoyKeyShortDescription(def.key)?.let { description ->
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (alreadySet) {
+                Text(
+                    text = stringResource(R.string.polish3_picker_already_set_reason),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Text(
+                text = stringResource(R.string.wave4_catalog_value_title),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (def.allowed.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    def.allowed.forEach { option ->
+                        ValueChoiceChip(
+                            label = option,
+                            selected = picker.value == option,
+                            enabled = editable,
+                            onClick = { picker.editValue(option) },
+                        )
+                    }
+                }
+            } else {
+                OutlinedTextField(
+                    value = picker.value,
+                    onValueChange = picker::editValue,
+                    label = { Text(stringResource(R.string.settings_value_label)) },
+                    singleLine = true,
+                    enabled = editable,
+                    keyboardOptions = if (def.kind == VentoyControlKeyKind.INTEGER) {
+                        KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done,
+                        )
+                    } else {
+                        KeyboardOptions(imeAction = ImeAction.Done)
+                    },
+                    keyboardActions = KeyboardActions(onDone = { onDone() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -3059,6 +3382,7 @@ internal fun LayoutConfirmDialog(
             TextButton(
                 onClick = { onConfirm(true) },
                 enabled = actionsEnabled,
+                modifier = Modifier.heightIn(min = 48.dp),
                 colors = if (confirmation.wipe) {
                     ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
@@ -3069,7 +3393,10 @@ internal fun LayoutConfirmDialog(
             ) { Text(stringResource(R.string.layout_confirm_apply)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
@@ -3217,6 +3544,23 @@ private fun GenerateDialog(
     val validXmlName = xmlName.isNotBlank() && xmlName.endsWith(".xml", true) && '/' !in xmlName && ".." !in xmlName
     val canGenerate = actionsEnabled && validXmlName && language.isNotBlank() && layoutValid && accountValid &&
         digestReady && (!planNeedsAck || destructiveAck)
+    val firstLayoutProblem = layoutProblems.firstOrNull()
+    val layoutProblemText = if (firstLayoutProblem != null) {
+        autounattendProblemText(firstLayoutProblem)
+    } else {
+        null
+    }
+    val fixLayoutLabel = stringResource(R.string.polish3_generate_fix_layout)
+    val generateDisabledReason: String? = when {
+        !actionsEnabled -> stringResource(R.string.polish3_generate_busy)
+        !validXmlName -> stringResource(R.string.unattend_xml_name_invalid)
+        language.isBlank() -> stringResource(R.string.unattend_problem_language)
+        !accountValid -> stringResource(R.string.vd_account_name_required)
+        !layoutValid -> layoutProblemText ?: fixLayoutLabel
+        !digestReady -> stringResource(R.string.polish3_generate_no_digest)
+        planNeedsAck && !destructiveAck -> stringResource(R.string.polish3_generate_ack_required)
+        else -> null
+    }
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -3227,9 +3571,10 @@ private fun GenerateDialog(
             // fields stay reachable on short screens.
             Column(
                 modifier = Modifier
-                    .heightIn(max = 400.dp)
-                    .verticalScroll(rememberScrollState())
-                    .imePadding(),
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val targetDirectory = template.substringBeforeLast('/', "/").trimEnd('/')
@@ -3241,6 +3586,16 @@ private fun GenerateDialog(
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (generateDisabledReason != null) {
+                    Text(
+                        text = generateDisabledReason,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    )
+                }
                 OutlinedTextField(
                     value = xmlName,
                     onValueChange = { xmlName = it },
@@ -3710,10 +4065,14 @@ private fun GenerateDialog(
                 } else {
                     ButtonDefaults.textButtonColors()
                 },
+                modifier = Modifier.heightIn(min = 48.dp),
             ) { Text(stringResource(R.string.unattend_generate)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
@@ -3802,7 +4161,12 @@ private fun LayoutPartitionRow(
                 },
                 label = { Text(stringResource(R.string.params_layout_size)) },
                 singleLine = true,
+                enabled = actionsEnabled,
                 isError = draft.sizeText.toLongOrNull()?.let { it > 0 } != true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Next,
+                ),
                 modifier = Modifier.weight(1f),
             )
             LayoutRolePicker(
@@ -3817,6 +4181,8 @@ private fun LayoutPartitionRow(
             onValueChange = { text -> onChange(draft.copy(label = text)) },
             label = { Text(stringResource(R.string.params_layout_label)) },
             singleLine = true,
+            enabled = actionsEnabled,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth(),
         )
     }

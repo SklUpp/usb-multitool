@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Редактор key/value: отзывчивость и полировка вложенных диалогов. Паритет с values 1:1. -->
+<resources>
+    <string name="polish3_add_custom">Добавить свой ключ</string>
+    <string name="polish3_catalog_title">Официальные ключи раздела control</string>
+    <string name="polish3_editor_busy">Редактирование недоступно, пока выполняется другая операция.</string>
+    <string name="polish3_editor_staged_note">Изменения хранятся в памяти до подтверждения обновления.</string>
+    <string name="polish3_file_preview_count">Настроек в файле: %1$d</string>
+    <string name="polish3_generate_ack_required">Подтвердите предупреждение об удалении данных, чтобы включить создание.</string>
+    <string name="polish3_generate_busy">Создание недоступно, пока выполняется другая операция.</string>
+    <string name="polish3_generate_fix_layout">Исправьте разметку диска, чтобы включить создание.</string>
+    <string name="polish3_generate_no_digest">Контрольная сумма шаблона недоступна — перезагрузите шаблон.</string>
+    <string name="polish3_operation_busy">Недоступно до завершения текущей операции.</string>
+    <string name="polish3_picker_already_set_reason">Этот ключ уже задан — выберите другой.</string>
+    <string name="polish3_picker_select_hint">Выберите ключ в списке, чтобы задать значение.</string>
+    <string name="polish3_picker_selected">Выбран</string>
+    <string name="polish3_settings_editor_busy">Недоступно, пока выполняется другая операция.</string>
+    <string name="polish3_staged_count">Отложенные настройки (%1$d)</string>
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Key/value editor responsiveness and nested dialog polish. Keep values-ru in 1:1 parity. -->
+<resources>
+    <string name="polish3_add_custom">Add custom key</string>
+    <string name="polish3_catalog_title">Official control keys</string>
+    <string name="polish3_editor_busy">Editing is unavailable while another operation is running.</string>
+    <string name="polish3_editor_staged_note">Changes stay in memory until the update is confirmed.</string>
+    <string name="polish3_file_preview_count">%1$d settings in the file</string>
+    <string name="polish3_generate_ack_required">Confirm the destructive acknowledgement to enable generation.</string>
+    <string name="polish3_generate_busy">Generation is unavailable while another operation is running.</string>
+    <string name="polish3_generate_fix_layout">Fix the disk layout to enable generation.</string>
+    <string name="polish3_generate_no_digest">The template checksum is unavailable; reload the template.</string>
+    <string name="polish3_operation_busy">Unavailable until the current operation finishes.</string>
+    <string name="polish3_picker_already_set_reason">This key is already set; choose another key.</string>
+    <string name="polish3_picker_select_hint">Select a key from the list to set its value.</string>
+    <string name="polish3_picker_selected">Selected</string>
+    <string name="polish3_settings_editor_busy">Unavailable while another operation is running.</string>
+    <string name="polish3_staged_count">Staged settings (%1$d)</string>
+</resources>
