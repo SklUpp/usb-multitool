@@ -12,12 +12,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowEnvironment
+import usb.ui.OperationState
 
 /**
- * Startup permission contract of the real launcher Activity: Android 13 must ask for
- * POST_NOTIFICATIONS per fresh launch while it is missing, and a granted permission or
- * an older platform must not ask at all. Nothing here mocks the app: the Activity, the
- * Launcher, the merged manifest and the platform check are the production code.
+ * Notification permission contract of the real launcher Activity: plain startup must not
+ * ask for POST_NOTIFICATIONS; the first Running/Queued operation on Android 13+ asks once
+ * while the permission is missing. A granted permission or an older platform never asks.
+ * Nothing here mocks the app: the Activity, launcher, merged manifest and platform check
+ * are production code.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -30,8 +32,17 @@ class MainActivityPermissionsTest {
     }
 
     @Test
-    fun android13LaunchRequestsPostNotifications() {
+    fun android13LaunchDoesNotRequestPostNotifications() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).create().get()
+
+        assertNull(shadowOf(activity).lastRequestedPermission)
+    }
+
+    @Test
+    fun android13OperationStartRequestsPostNotifications() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().get()
+
+        activity.onOperationStateChanged(OperationState.Running)
 
         assertEquals(
             listOf(Manifest.permission.POST_NOTIFICATIONS),
@@ -40,19 +51,32 @@ class MainActivityPermissionsTest {
     }
 
     @Test
-    fun grantedPostNotificationsAreNotRequestedAgain() {
+    fun finishedOperationWithoutStartDoesNotRequestPostNotifications() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().get()
+
+        activity.onOperationStateChanged(null)
+        activity.onOperationStateChanged(OperationState.Completed)
+
+        assertNull(shadowOf(activity).lastRequestedPermission)
+    }
+
+    @Test
+    fun grantedPostNotificationsAreNotRequestedOnOperationStart() {
         shadowOf(RuntimeEnvironment.getApplication())
             .grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-
         val activity = Robolectric.buildActivity(MainActivity::class.java).create().get()
+
+        activity.onOperationStateChanged(OperationState.Queued)
 
         assertNull(shadowOf(activity).lastRequestedPermission)
     }
 
     @Test
     @Config(sdk = [31])
-    fun android12DoesNotAskForPostNotifications() {
+    fun android12DoesNotAskForPostNotificationsOnOperationStart() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).create().get()
+
+        activity.onOperationStateChanged(OperationState.Running)
 
         assertNull(shadowOf(activity).lastRequestedPermission)
     }

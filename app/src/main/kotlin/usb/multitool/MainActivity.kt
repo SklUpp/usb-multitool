@@ -1084,12 +1084,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.uiState.collectAsState()
             LaunchedEffect(state.operation?.token, state.operation?.state) {
-                val operationState = state.operation?.state
-                if (operationState == OperationState.Running ||
-                    operationState == OperationState.Queued
-                ) {
-                    requestNotificationPermissionIfNeeded()
-                }
+                onOperationStateChanged(state.operation?.state)
             }
             val darkTheme = state.isDarkTheme(androidx.compose.foundation.isSystemInDarkTheme())
             SideEffect { applySystemBarIconAppearance(darkTheme) }
@@ -1304,7 +1299,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
+    internal fun onOperationStateChanged(operationState: OperationState?) {
+        if (operationState != OperationState.Running && operationState != OperationState.Queued) return
         if (notificationPermissionRequested) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
