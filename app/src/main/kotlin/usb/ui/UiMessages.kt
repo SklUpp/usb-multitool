@@ -3,6 +3,7 @@ package usb.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -796,8 +797,9 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
                         confirmation.initialPartitionNames.first(),
                     )
                 } else {
+                    val resources = LocalResources.current
                     val items = confirmation.initialPartitionNames.joinToString("\n") { name ->
-                        stringResource(R.string.confirm_erase_partition_item, name)
+                        resources.getString(R.string.confirm_erase_partition_item, name)
                     }
                     lines += stringResource(R.string.confirm_erase_partitions_list, items)
                 }
