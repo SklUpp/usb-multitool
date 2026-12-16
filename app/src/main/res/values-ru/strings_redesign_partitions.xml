@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Компактная строка: ёмкость · схема, файловая система · размер. -->
+    <string name="partitions_redesign_pair">%1$s · %2$s</string>
+    <!-- Свёрнутый подраздел схемы на вкладке «Разметка». -->
+    <string name="partitions_redesign_advanced">Дополнительно</string>
+    <string name="partitions_redesign_create">Создать раздел</string>
+    <string name="partitions_redesign_open_files">Открыть в Файлах</string>
+    <string name="partitions_redesign_details_show">Подробнее</string>
+    <string name="partitions_redesign_details_hide">Скрыть подробности</string>
+    <!-- Измеренное свободное и занятое место выбранного раздела. -->
+    <string name="partitions_redesign_usage">Свободно %1$s · занято %2$s</string>
+    <!-- Справка о цветах карты и минимальной ширине сегментов. -->
+    <string name="partitions_redesign_map_help_title">Цвета карты</string>
+    <string name="partitions_redesign_map_help_text">Особые (спец.) и зарезервированные разделы имеют свои оттенки; незанятые диапазоны LBA приглушены. Узкие сегменты получают минимальную видимую ширину, чтобы маленькие разделы можно было нажать.</string>
+</resources>

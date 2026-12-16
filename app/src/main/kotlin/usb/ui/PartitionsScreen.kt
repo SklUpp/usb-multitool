@@ -5,16 +5,7 @@ import usb.fs.FilesystemId
 import usb.fs.FormatCatalog
 import usb.fs.VolumeLabel
 import usb.partition.PartitionName
-import usb.partition.TableScheme
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -37,9 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -68,7 +56,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,7 +73,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -118,9 +104,16 @@ import usb.multitool.R
 /** Small pull toward MiB/partition boundaries; the slider still steps whole MiB. */
 private const val MAGNET_THRESHOLD_MIB = 0.8f
 
+/** Minimum visual width of a nonzero map segment, capped by width/segment count. */
+private const val MIN_SEGMENT_WIDTH_DP = 16f
+
+/** Segments at least this wide draw their own short name inside the map. */
+private const val SEGMENT_LABEL_MIN_WIDTH_DP = 48f
+
 /**
- * Partitions tab: layout strip + list, sticky selector, selected facts, compact
- * GPT/MBR capsule beside the Layout title, and two-phase sector write. Backup GPT
+ * Partitions tab: compact summary with a collapsed scheme/initialize subsection, an
+ * interactive map that keeps tiny partitions visible, selected-partition actions and
+ * facts, an inline keyed partition list, and two-phase sector write. Backup GPT
  * repair/restore stays on Diagnostics (Backup GPT copy), not on this tab.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -999,11 +992,17 @@ fun PartitionsScreen(
             compareBy<PartitionTab> { it.startLba ?: ULong.MAX_VALUE }.thenBy { it.id },
         )
     }
+    val overlaps = remember(state.partitions) {
+        overlappingPartitions(state.partitions)
+    }
     val currentScheme = state.partitionScheme?.toPartitionScheme()
     val schemeBlocked = state.partitionTableAmbiguous || state.partitionTableDamaged || !state.tableValid
     val blockedHint = writeBlockHint(state)
     val latestState by rememberUpdatedState(state)
-    val listState = rememberLazyListState()
+    var schemeAdvancedExpanded by rememberSaveable(
+        state.device?.identity,
+        state.device?.attachGeneration,
+    ) { mutableStateOf(false) }
     var sourceSheetOpen by remember(
         state.device?.identity,
         state.device?.attachGeneration,
@@ -1021,7 +1020,6 @@ fun PartitionsScreen(
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            state = listState,
             contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1044,207 +1042,318 @@ fun PartitionsScreen(
                     EmptyHint(reason.localized())
                 }
             }
-            item(key = "layout-card", contentType = "layout") {
-            SectionCard(
-                title = stringResource(R.string.partitions_layout_title),
-                subtitle = diskGeometry(state)?.let { geometry ->
-                    val partitionCount = pluralStringResource(
-                        R.plurals.partitions_count_label,
-                        state.partitions.size,
-                        state.partitions.size,
-                    )
-                    val specialCount = state.partitions.count { it.special }
-                    val countLabel = stringResource(
-                        R.string.partitions_layout_count_with_special,
-                        partitionCount,
-                        pluralStringResource(
-                            R.plurals.partitions_layout_special_count,
-                            specialCount,
-                            specialCount,
+            item(key = "layout-summary", contentType = "summary") {
+                val geometry = diskGeometry(state)
+                val capacityLabel = geometry?.sizeLabel
+                    ?: stringResource(R.string.partitions_capacity_unknown)
+                val schemeLabel = state.partitionScheme?.name
+                    ?: stringResource(R.string.partitions_scheme_unknown)
+                val partitionCount = pluralStringResource(
+                    R.plurals.partitions_count_label,
+                    state.partitions.size,
+                    state.partitions.size,
+                )
+                val specialCount = state.partitions.count { it.special }
+                val countLabel = stringResource(
+                    R.string.partitions_layout_count_with_special,
+                    partitionCount,
+                    pluralStringResource(
+                        R.plurals.partitions_layout_special_count,
+                        specialCount,
+                        specialCount,
+                    ),
+                )
+                val schemeNeedsAttention = !state.partitionTableRecognized ||
+                    state.partitionTableDamaged
+                val advancedExpanded = schemeNeedsAttention || schemeAdvancedExpanded
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(
+                            start = 16.dp,
+                            end = 8.dp,
+                            top = 12.dp,
+                            bottom = 12.dp,
                         ),
-                    )
-                    stringResource(
-                        R.string.partitions_layout_subtitle,
-                        stringResource(
-                            R.string.partitions_layout_mib,
-                            geometry.exactMib,
-                        ),
-                        formatGroupedULong(0UL),
-                        formatGroupedULong(geometry.lastLbaInclusive),
-                        countLabel,
-                    )
-                },
-                titleColor = MaterialTheme.colorScheme.onSurface,
-                trailing = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val needsInitialize = !state.partitionTableRecognized &&
-                            state.partitionTableRecognition !=
-                            usb.partition.TableRecognition.SUPERFLOPPY &&
-                            state.tableValid && !state.partitionTableAmbiguous
-                        val capsuleTarget = currentScheme?.let {
-                            if (it == PartitionScheme.Gpt) PartitionScheme.Mbr
-                            else PartitionScheme.Gpt
-                        }
-                        val capsuleScheme = currentScheme?.toTableScheme()?.name
-                        if (!needsInitialize && capsuleScheme != null && capsuleTarget != null) {
-                            val targetName = capsuleTarget.toTableScheme().name
-                            val capsuleA11y = stringResource(
-                                R.string.partitions_scheme_capsule_a11y,
-                                capsuleScheme,
-                                targetName,
-                            )
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier
-                                    .wrapContentWidth()
-                                    .heightIn(min = 48.dp)
-                                    .semantics { contentDescription = capsuleA11y }
-                                    .clickable(
-                                        enabled = state.actionsEnabled && !schemeBlocked,
-                                        role = Role.Button,
-                                        onClick = {
-                                            onIntent(
-                                                UiIntent.RequestInitializePartitionTable(capsuleTarget),
-                                            )
-                                        },
-                                    )
-                                    .alpha(if (state.actionsEnabled && !schemeBlocked) 1f else 0.38f),
+                        Row(verticalAlignment = Alignment.Top) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
+                                Text(
+                                    text = stringResource(R.string.partitions_layout_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.partitions_redesign_pair,
+                                        capacityLabel,
+                                        schemeLabel,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = countLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            InfoHelpButton(
+                                infoTitle = stringResource(R.string.partitions_scheme_help_title_next),
+                                infoText = stringResource(R.string.partitions_scheme_help_text_next),
+                            )
+                        }
+                        if (!state.tableValid) {
+                            Text(
+                                text = state.statusMessage?.localized()
+                                    ?: stringResource(R.string.partitions_corrupt),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            )
+                        }
+                        if (state.partitionTableDamaged) {
+                            Text(
+                                text = stringResource(R.string.partitions_gpt_primary_damaged_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            )
+                            Text(
+                                text = stringResource(R.string.partitions_gpt_recovery_diagnostics_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 8.dp),
+                        ) {
+                            Column {
+                                val expandLabel = stringResource(
+                                    if (advancedExpanded) R.string.section_collapse
+                                    else R.string.section_expand,
+                                )
+                                val expandState = stringResource(
+                                    if (advancedExpanded) R.string.section_expanded
+                                    else R.string.section_collapsed,
+                                )
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clickable(
+                                            enabled = !schemeNeedsAttention,
+                                            role = Role.Button,
+                                            onClickLabel = expandLabel,
+                                            onClick = {
+                                                schemeAdvancedExpanded = !schemeAdvancedExpanded
+                                            },
+                                        )
+                                        .semantics { stateDescription = expandState }
+                                        .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = capsuleScheme,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.partitions_scheme_arrow),
+                                        text = stringResource(R.string.partitions_redesign_advanced),
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f),
                                     )
-                                    Surface(
-                                        shape = MaterialTheme.shapes.extraSmall,
-                                        color = MaterialTheme.colorScheme.errorContainer,
+                                    GlyphIcon(
+                                        glyph = if (advancedExpanded) Glyph.ChevronUp
+                                        else Glyph.ChevronDown,
+                                        size = 20.dp,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (advancedExpanded) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Text(
-                                            text = targetName,
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                            ),
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(
-                                                horizontal = 8.dp,
-                                                vertical = 4.dp,
-                                            ),
-                                        )
+                                        val needsInitialize = !state.partitionTableRecognized &&
+                                            state.partitionTableRecognition !=
+                                            usb.partition.TableRecognition.SUPERFLOPPY &&
+                                            state.tableValid && !state.partitionTableAmbiguous
+                                        val capsuleTarget = currentScheme?.let {
+                                            if (it == PartitionScheme.Gpt) PartitionScheme.Mbr
+                                            else PartitionScheme.Gpt
+                                        }
+                                        val capsuleScheme = currentScheme?.toTableScheme()?.name
+                                        val capsuleVisible = !needsInitialize &&
+                                            capsuleScheme != null && capsuleTarget != null
+                                        if (capsuleVisible &&
+                                            capsuleTarget != null &&
+                                            capsuleScheme != null
+                                        ) {
+                                            val targetScheme = capsuleTarget
+                                            val fromScheme = capsuleScheme
+                                            val targetName = targetScheme.toTableScheme().name
+                                            val capsuleA11y = stringResource(
+                                                R.string.partitions_scheme_capsule_a11y,
+                                                fromScheme,
+                                                targetName,
+                                            )
+                                            Surface(
+                                                shape = MaterialTheme.shapes.small,
+                                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                                modifier = Modifier
+                                                    .wrapContentWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .semantics { contentDescription = capsuleA11y }
+                                                    .clickable(
+                                                        enabled = state.actionsEnabled && !schemeBlocked,
+                                                        role = Role.Button,
+                                                        onClick = {
+                                                            onIntent(
+                                                                UiIntent.RequestInitializePartitionTable(
+                                                                    targetScheme,
+                                                                ),
+                                                            )
+                                                        },
+                                                    )
+                                                    .alpha(
+                                                        if (state.actionsEnabled && !schemeBlocked) {
+                                                            1f
+                                                        } else {
+                                                            0.38f
+                                                        },
+                                                    ),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(
+                                                        horizontal = 8.dp,
+                                                        vertical = 6.dp,
+                                                    ),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Text(
+                                                        text = fromScheme,
+                                                        style = MaterialTheme.typography.labelLarge.copy(
+                                                            fontFamily = FontFamily.Monospace,
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                    )
+                                                    Text(
+                                                        text = stringResource(R.string.partitions_scheme_arrow),
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                    Surface(
+                                                        shape = MaterialTheme.shapes.extraSmall,
+                                                        color = MaterialTheme.colorScheme.errorContainer,
+                                                    ) {
+                                                        Text(
+                                                            text = targetName,
+                                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                                fontFamily = FontFamily.Monospace,
+                                                            ),
+                                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                                            maxLines = 1,
+                                                            modifier = Modifier.padding(
+                                                                horizontal = 8.dp,
+                                                                vertical = 4.dp,
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        val initializeVisible =
+                                            !state.partitionTableRecognized &&
+                                                state.partitionTableRecognition !=
+                                                usb.partition.TableRecognition.SUPERFLOPPY &&
+                                                !state.partitionTableAmbiguous
+                                        if (initializeVisible) {
+                                            val segmentHaptic = LocalHapticFeedback.current
+                                            SingleChoiceSegmentedButtonRow(
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                listOf(PartitionScheme.Gpt, PartitionScheme.Mbr)
+                                                    .forEachIndexed { index, scheme ->
+                                                        SegmentedButton(
+                                                            selected = initializeScheme == scheme,
+                                                            onClick = {
+                                                                if (initializeScheme != scheme) {
+                                                                    initializeScheme = scheme
+                                                                    segmentHaptic.performHapticFeedback(
+                                                                        HapticFeedbackType.TextHandleMove,
+                                                                    )
+                                                                }
+                                                            },
+                                                            enabled = state.actionsEnabled,
+                                                            shape = SegmentedButtonDefaults.itemShape(
+                                                                index = index,
+                                                                count = 2,
+                                                            ),
+                                                        ) {
+                                                            Text(scheme.toTableScheme().name)
+                                                        }
+                                                    }
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    onIntent(
+                                                        UiIntent.RequestInitializePartitionTable(
+                                                            initializeScheme,
+                                                        ),
+                                                    )
+                                                },
+                                                enabled = state.actionsEnabled &&
+                                                    !state.partitionTableDamaged,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        R.string.partitions_scheme_initialize_action,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                        if (capsuleVisible || initializeVisible) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.partitions_create_capsule_erases,
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.semantics {
+                                                    liveRegion = LiveRegionMode.Polite
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                        InfoHelpButton(
-                            infoTitle = stringResource(R.string.partitions_scheme_help_title_next),
-                            infoText = stringResource(R.string.partitions_scheme_help_text_next),
-                        )
                     }
-                },
+                }
+            }
+
+            if (state.partitions.isNotEmpty() ||
+                state.freeRegions.any { it.sectorCount > 0UL }
             ) {
-                // The capsule is a one-tap destructive scheme change; say so where it is
-                // seen instead of relying on the confirmation dialog alone.
-                if (state.tableValid && !state.partitionTableAmbiguous &&
-                    state.partitionTableRecognized && currentScheme != null
-                ) {
-                    Text(
-                        text = stringResource(R.string.partitions_create_capsule_erases),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    )
-                }
-                if (!state.partitionTableRecognized &&
-                    state.partitionTableRecognition != usb.partition.TableRecognition.SUPERFLOPPY &&
-                    !state.partitionTableAmbiguous
-                ) {
-                    val segmentHaptic = LocalHapticFeedback.current
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        listOf(PartitionScheme.Gpt, PartitionScheme.Mbr).forEachIndexed { index, scheme ->
-                            SegmentedButton(
-                                selected = initializeScheme == scheme,
-                                onClick = {
-                                    if (initializeScheme != scheme) {
-                                        initializeScheme = scheme
-                                        segmentHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                },
-                                enabled = state.actionsEnabled,
-                                shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
-                            ) {
-                                Text(scheme.toTableScheme().name)
-                            }
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            onIntent(UiIntent.RequestInitializePartitionTable(initializeScheme))
-                        },
-                        enabled = state.actionsEnabled && !state.partitionTableDamaged,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.partitions_scheme_initialize_action))
-                    }
-                } else {
-                    // GPT/MBR converter lives in the section trailing row (wrap-content).
-                }
-
-                if (!state.tableValid) {
-                    Text(
-                        text = state.statusMessage?.localized()
-                            ?: stringResource(R.string.partitions_corrupt),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    )
-                }
-                if (state.partitionTableDamaged) {
-                    Text(
-                        text = stringResource(R.string.partitions_gpt_primary_damaged_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    )
-                    Text(
-                        text = stringResource(R.string.partitions_gpt_recovery_diagnostics_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                if (state.partitions.isEmpty()) {
-                    EmptyHint(
-                        if (!state.tableValid) {
-                            stringResource(R.string.partitions_create_blocked_corrupt)
-                        } else {
-                            stringResource(R.string.partitions_create_first)
-                        },
-                    )
-                }
-                if (state.partitions.isNotEmpty() || state.freeRegions.any { it.sectorCount > 0UL }) {
+                item(key = "partition-map", contentType = "map") {
                     val canCreateFree = remember(
                         state.actionsEnabled,
                         state.tableValid,
@@ -1272,10 +1381,33 @@ fun PartitionsScreen(
                             }
                         },
                     )
-                    val overlaps = remember(state.partitions) {
-                        overlappingPartitions(state.partitions)
-                    }
-                    if (overlaps.isNotEmpty()) {
+                }
+            }
+
+            selected?.let { live ->
+                item(key = "selected-partition-card", contentType = "selected") {
+                    SelectedPartitionCard(
+                        state = state,
+                        selected = live,
+                        blockedHint = blockedHint,
+                        showBlockedHint = !(
+                            live.readOnly && live.displayEfi &&
+                                !state.partitionTableAmbiguous &&
+                                !state.partitionTableDamaged &&
+                                state.tableValid
+                        ),
+                        onActions = { actionsSheetOpen = true },
+                        onOpenInFiles = {
+                            onIntent(UiIntent.SelectPartition(live.id))
+                            onIntent(UiIntent.SelectTab(ShellTab.Files))
+                        },
+                    )
+                }
+            }
+
+            if (overlaps.isNotEmpty()) {
+                item(key = "partition-overlaps", contentType = "overlaps") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = stringResource(R.string.partitions_overlap_heading),
                             style = MaterialTheme.typography.labelLarge,
@@ -1299,74 +1431,82 @@ fun PartitionsScreen(
                         }
                     }
                 }
-
-                Box {
-                    PartitionDropdown(
-                        partitions = orderedPartitions,
-                        selectedId = (selected ?: orderedPartitions.firstOrNull())?.id,
-                        writeAccessOf = state::partitionWriteAccess,
-                        usageOf = state::partitionUsageSnapshot,
-                        phaseOf = state::partitionUsagePhase,
-                        sectorSize = state.diskSectorSize,
-                        enabled = state.actionsEnabled,
-                        onSelect = { onIntent(UiIntent.SelectPartition(it)) },
-                        showLba = true,
-                    )
-                }
-                Button(
-                    onClick = {
-                        creatableRegions.firstOrNull()?.let {
-                            openCreate(it.first, it.second, it.third)
-                        }
-                    },
-                    enabled = state.actionsEnabled && state.tableValid &&
-                        state.partitionTableRecognized &&
-                        !state.partitionTableDamaged && creatableRegions.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.partitions_create_action))
-                }
-                if (state.tableValid && !state.partitionTableRecognized) {
-                    Text(
-                        text = stringResource(R.string.partitions_create_unrecognized),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                } else if (state.tableValid && state.partitionTableDamaged) {
-                    Text(
-                        text = stringResource(R.string.partitions_create_reason_damaged),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                } else if (state.tableValid && state.partitionTableRecognized &&
-                    creatableRegions.isEmpty()
-                ) {
-                    Text(
-                        text = stringResource(R.string.partitions_create_reason_no_space),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-            }
             }
 
-            selected?.let { live ->
-                item(key = "selected-partition-card", contentType = "selected") {
-                SelectedPartitionCard(
-                    state = state,
-                    selected = live,
-                    blockedHint = blockedHint,
-                    showBlockedHint = !(
-                        live.readOnly && live.displayEfi &&
-                            !state.partitionTableAmbiguous &&
-                            !state.partitionTableDamaged &&
-                            state.tableValid
-                    ),
-                    onActions = { actionsSheetOpen = true },
-                )
+            item(key = "create-partition", contentType = "create") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state.partitions.isEmpty()) {
+                        EmptyHint(
+                            if (!state.tableValid) {
+                                stringResource(R.string.partitions_create_blocked_corrupt)
+                            } else {
+                                stringResource(R.string.partitions_create_first)
+                            },
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            creatableRegions.firstOrNull()?.let {
+                                openCreate(it.first, it.second, it.third)
+                            }
+                        },
+                        enabled = state.actionsEnabled && state.tableValid &&
+                            state.partitionTableRecognized &&
+                            !state.partitionTableDamaged && creatableRegions.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.partitions_redesign_create))
+                    }
+                    val createBlockedReason = when {
+                        !state.actionsEnabled ->
+                            stringResource(R.string.partitions_create_reason_disabled)
+                        !state.tableValid ->
+                            stringResource(R.string.partitions_create_reason_table)
+                        !state.partitionTableRecognized ->
+                            stringResource(R.string.partitions_create_unrecognized)
+                        state.partitionTableDamaged ->
+                            stringResource(R.string.partitions_create_reason_damaged)
+                        creatableRegions.isEmpty() ->
+                            stringResource(R.string.partitions_create_reason_no_space)
+                        else -> null
+                    }
+                    createBlockedReason?.let { reason ->
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
+            }
+
+            if (orderedPartitions.isNotEmpty()) {
+                item(key = "partition-list-header", contentType = "partition-list-header") {
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.partitions_count_label,
+                            orderedPartitions.size,
+                            orderedPartitions.size,
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .semantics { heading() },
+                    )
+                }
+                items(
+                    items = orderedPartitions,
+                    key = { partition -> "partition-${partition.id}" },
+                    contentType = { _ -> "partition-row" },
+                ) { partition ->
+                    PartitionListRow(
+                        state = state,
+                        partition = partition,
+                        selected = partition.id == state.selectedPartitionId,
+                        onSelect = { onIntent(UiIntent.SelectPartition(partition.id)) },
+                    )
                 }
             }
 
@@ -1378,13 +1518,6 @@ fun PartitionsScreen(
                 )
             }
         }
-        PinnedPartitionOverlay(
-            selected = selected,
-            partitions = orderedPartitions,
-            listState = listState,
-            state = state,
-            onIntent = onIntent,
-        )
     }
 
     PartitionFormatSheet(
@@ -1445,54 +1578,6 @@ fun PartitionsScreen(
     }
 }
 
-
-@Composable
-private fun BoxScope.PinnedPartitionOverlay(
-    selected: PartitionTab?,
-    partitions: List<PartitionTab>,
-    listState: LazyListState,
-    state: AppUiState,
-    onIntent: (UiIntent) -> Unit,
-) {
-    // The pinned copy appears only after the Layout card has scrolled completely above
-    // the viewport; the card itself still owns the selector while visible. Keying off
-    // layoutInfo avoids the busy-hint item shifting the index.
-    val pinnedVisible by remember(selected != null) {
-        derivedStateOf {
-            if (selected == null) return@derivedStateOf false
-            val visible = listState.layoutInfo.visibleItemsInfo
-            visible.isNotEmpty() && visible.none { it.key == "layout-card" }
-        }
-    }
-    AnimatedVisibility(
-        visible = pinnedVisible,
-        enter = fadeIn(tween(140)) + expandVertically(tween(220), expandFrom = Alignment.Top) +
-            slideInVertically(tween(220)) { -it / 3 },
-        exit = fadeOut(tween(120)) +
-            shrinkVertically(tween(160), shrinkTowards = Alignment.Top) +
-            slideOutVertically(tween(160)) { -it / 3 },
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .zIndex(2f),
-    ) {
-        selected?.let { live ->
-            PartitionDropdown(
-                partitions = partitions,
-                selectedId = live.id,
-                writeAccessOf = state::partitionWriteAccess,
-                usageOf = state::partitionUsageSnapshot,
-                phaseOf = state::partitionUsagePhase,
-                sectorSize = state.diskSectorSize,
-                enabled = state.actionsEnabled,
-                onSelect = { onIntent(UiIntent.SelectPartition(it)) },
-                showLba = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1690,7 +1775,6 @@ private fun RawSourceSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SelectedPartitionCard(
     state: AppUiState,
@@ -1698,102 +1782,289 @@ private fun SelectedPartitionCard(
     blockedHint: String?,
     showBlockedHint: Boolean = true,
     onActions: () -> Unit = {},
+    onOpenInFiles: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    SectionCard(
-        title = stringResource(R.string.partitions_selected_title),
-        titleColor = MaterialTheme.colorScheme.onSurface,
-        trailing = {
-            InfoHelpButton(
-                infoTitle = stringResource(R.string.partitions_info_help_title),
-                infoText = listOf(
-                    stringResource(R.string.partitions_info_help_text),
-                    stringResource(R.string.partitions_vtoyefi_role_derived),
-                ).joinToString("\n\n"),
-            )
-        },
-        modifier = modifier,
+    var detailsExpanded by rememberSaveable(
+        selected.id,
+        selected.startLba,
+        selected.sectorCount,
+    ) { mutableStateOf(false) }
+    val filesystem = selected.filesystemLabel.ifEmpty { "—" }
+    val size = partitionSizeText(state, selected) ?: "—"
+    val usage = state.filesystemSpace(selected)?.let { space ->
+        stringResource(
+            R.string.partitions_redesign_usage,
+            DeviceIdentity.formatCapacity(space.freeBytes, state.numberLocale),
+            DeviceIdentity.formatCapacity(space.usedBytes, state.numberLocale),
+        )
+    } ?: partitionUsageLabel(state, selected).takeIf { it != "—" }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth(),
     ) {
-        FilledTonalButton(
-            onClick = onActions,
-            enabled = state.actionsEnabled,
-            modifier = Modifier.fillMaxWidth(),
+        Column(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(stringResource(R.string.partitions_actions_open))
-        }
-        if (showBlockedHint) {
-            blockedHint?.let { hint ->
+            Row(verticalAlignment = Alignment.Top) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = selected.name.ifBlank { selected.id },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        text = stringResource(R.string.partitions_redesign_pair, filesystem, size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    usage?.let { text ->
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                InfoHelpButton(
+                    infoTitle = stringResource(R.string.partitions_info_help_title),
+                    infoText = listOf(
+                        stringResource(R.string.partitions_info_help_text),
+                        stringResource(R.string.partitions_vtoyefi_role_derived),
+                    ).joinToString("\n\n"),
+                )
+            }
+            val writeAccess = state.partitionWriteAccess(selected)
+            val showReadOnly = writeAccess == PartitionWriteAccess.ReadOnly ||
+                writeAccess == PartitionWriteAccess.DriverReadOnly
+            if (selected.special || showReadOnly) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (selected.special) {
+                        Badge(
+                            text = stringResource(R.string.partitions_strip_legend_special),
+                            container = MaterialTheme.colorScheme.tertiaryContainer,
+                            content = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                    if (showReadOnly) {
+                        WriteAccessBadge(
+                            access = writeAccess,
+                            filesystemId = selected.filesystemId,
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onOpenInFiles,
+                    enabled = state.actionsEnabled,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.partitions_redesign_open_files))
+                }
+                FilledTonalButton(
+                    onClick = onActions,
+                    enabled = state.actionsEnabled,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.partitions_actions_open))
+                }
+            }
+            if (showBlockedHint) {
+                blockedHint?.let { hint ->
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                }
+            }
+            TextButton(
+                onClick = { detailsExpanded = !detailsExpanded },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 8.dp),
+            ) {
                 Text(
-                    text = hint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    stringResource(
+                        if (detailsExpanded) R.string.partitions_redesign_details_hide
+                        else R.string.partitions_redesign_details_show,
+                    ),
+                )
+                GlyphIcon(
+                    glyph = if (detailsExpanded) Glyph.ChevronUp else Glyph.ChevronDown,
+                    size = 18.dp,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+            if (detailsExpanded) {
+                Column(
+                    modifier = Modifier.padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FactRow(
+                        label = stringResource(R.string.partitions_volume_label_label),
+                        value = selected.volumeLabel?.ifBlank { "—" } ?: "—",
+                    )
+                    if (selected.filesystemId == FilesystemId.EXT) {
+                        Text(
+                            text = stringResource(R.string.partitions_volume_label_ext_format_only),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val infoStart = selected.startLba
+                    val infoSectors = selected.sectorCount
+                    if (infoStart != null && infoSectors != null && infoSectors > 0UL) {
+                        FactRow(
+                            label = stringResource(R.string.partitions_lba_label),
+                            value = stringResource(
+                                R.string.partitions_info_lba_range_value,
+                                infoStart.toLong(),
+                                (infoStart + infoSectors - 1UL).toLong(),
+                            ),
+                        )
+                    }
+                    FactRow(
+                        label = stringResource(R.string.partitions_info_type_label),
+                        value = stringResource(
+                            if (selected.displayEfi) R.string.partitions_info_type_efi
+                            else R.string.partitions_info_type_data,
+                        ),
+                    )
+                    if (selected.displayEfi && selected.readOnly) {
+                        FactRow(
+                            label = stringResource(R.string.efi_allow_writes),
+                            value = stringResource(
+                                if (state.isEfiWriteAllowed(selected)) R.string.answer_yes
+                                else R.string.answer_no,
+                            ),
+                        )
+                    }
+                    FactRow(
+                        label = stringResource(R.string.bootable_label),
+                        value = stringResource(
+                            if (selected.displayBootable) R.string.answer_yes
+                            else R.string.answer_no,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PartitionListRow(
+    state: AppUiState,
+    partition: PartitionTab,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    val shape = MaterialTheme.shapes.small
+    val container = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val content = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val secondary = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val filesystem = partition.filesystemLabel.ifEmpty { "—" }
+    val size = partitionSizeText(state, partition) ?: "—"
+    Surface(
+        shape = shape,
+        color = container,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .selectable(
+                selected = selected,
+                enabled = state.actionsEnabled,
+                role = Role.RadioButton,
+                onClick = onSelect,
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = partition.name.ifBlank { partition.id },
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = content,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.partitions_redesign_pair,
+                        filesystem,
+                        size,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (partition.special) {
+                Badge(
+                    text = stringResource(R.string.partitions_strip_legend_special),
+                    container = MaterialTheme.colorScheme.tertiaryContainer,
+                    content = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
         }
-        FactRow(
-            label = stringResource(R.string.partitions_info_name_label),
-            value = selected.name.ifBlank { "—" },
-        )
-        FactRow(
-            label = stringResource(R.string.partitions_volume_label_label),
-            value = selected.volumeLabel?.ifBlank { "—" } ?: "—",
-        )
-        if (selected.filesystemId == FilesystemId.EXT) {
-            Text(
-                text = stringResource(R.string.partitions_volume_label_ext_format_only),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        FactRow(
-            label = stringResource(R.string.partitions_filesystem_label),
-            value = selected.filesystemLabel.ifEmpty { "—" },
-        )
-        val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
-        selected.sectorCount?.let { sectors ->
-            val byteCap = Long.MAX_VALUE.toULong() / sectorBytes
-            val bytes = sectors.coerceAtMost(byteCap) * sectorBytes
-            FactRow(
-                label = stringResource(R.string.ui_partitions_info_size),
-                value = formatBinarySize(bytes.toLong(), state.numberLocale),
-            )
-        }
-        val infoStart = selected.startLba
-        val infoSectors = selected.sectorCount
-        if (infoStart != null && infoSectors != null && infoSectors > 0UL) {
-            FactRow(
-                label = stringResource(R.string.partitions_lba_label),
-                value = stringResource(
-                    R.string.partitions_info_lba_range_value,
-                    infoStart.toLong(),
-                    (infoStart + infoSectors - 1UL).toLong(),
-                ),
-            )
-        }
-        FactRow(
-            label = stringResource(R.string.partitions_info_type_label),
-            value = stringResource(
-                if (selected.displayEfi) R.string.partitions_info_type_efi
-                else R.string.partitions_info_type_data,
-            ),
-        )
-        if (selected.displayEfi && selected.readOnly) {
-            FactRow(
-                label = stringResource(R.string.efi_allow_writes),
-                value = stringResource(
-                    if (state.isEfiWriteAllowed(selected)) R.string.answer_yes
-                    else R.string.answer_no,
-                ),
-            )
-        }
-        FactRow(
-            label = stringResource(R.string.bootable_label),
-            value = stringResource(
-                if (selected.displayBootable) R.string.answer_yes else R.string.answer_no,
-            ),
-        )
     }
 }
+
+private fun partitionSizeText(state: AppUiState, partition: PartitionTab): String? =
+    partitionSizeBytes(state, partition)?.let { bytes ->
+        formatBinarySize(
+            bytes.coerceAtMost(Long.MAX_VALUE.toULong()).toLong(),
+            state.numberLocale,
+        )
+    }
 
 /**
  * Grouped actions for the selected partition. Keeps the Partitions screen from stacking
@@ -2994,11 +3265,12 @@ private fun assessRawRange(
 }
 
 /**
- * Exact LBA overview: one fixed-height, viewport-filling custom-drawn map over
- * diskSectorCount with leading/internal/trailing gaps. It never scrolls and draws no
- * per-segment text, so 128 partitions cost one Canvas; names/filesystems/sizes stay in
- * the legend, the dropdown and each segment's a11y description. Invalid geometry shows
- * a localized reason instead of a map.
+ * Partition map: one fixed-height, viewport-filling custom-drawn overview over
+ * diskSectorCount with leading/internal/trailing gaps. Nonzero segments receive a
+ * minimum visual width when the viewport allows (capped by width/count for dense
+ * layouts), and that same allocation drives Canvas fills, labels and hit targets.
+ * Only segments at least SEGMENT_LABEL_MIN_WIDTH_DP wide draw a name; full facts stay
+ * in each segment's accessibility description. Invalid geometry shows a localized reason.
  */
 private data class StripSegment(
     val partition: PartitionTab? = null,
@@ -3012,13 +3284,62 @@ private data class StripGeometry(
     val segments: List<StripSegment>,
 )
 
-private data class StripVisibility(
-    val special: Boolean,
-    val reserved: Boolean,
-    val partition: Boolean,
-    val free: Boolean,
-    val gap: Boolean,
-)
+/**
+ * Converts segment spans into visual width fractions. Small nonzero segments keep at
+ * least [minSegmentDp] (capped by available width / segment count) while larger spans
+ * still absorb the remaining proportional width. Zero or absent available width falls
+ * back to equal fractions.
+ */
+private fun allocateSegmentFractions(
+    spans: List<ULong>,
+    availableWidthDp: Float,
+    minSegmentDp: Float = MIN_SEGMENT_WIDTH_DP,
+): List<Float> {
+    val count = spans.size
+    if (count == 0) return emptyList()
+    if (!availableWidthDp.isFinite() || availableWidthDp <= 0f || minSegmentDp <= 0f) {
+        return List(count) { 1f / count }
+    }
+    val effectiveMin = minOf(minSegmentDp, availableWidthDp / count)
+    val assigned = MutableList(count) { 0f }
+    val active = (0 until count).toMutableList()
+    var remaining = availableWidthDp
+    while (active.isNotEmpty()) {
+        val activeSpan = active.sumOf { spans[it].coerceAtLeast(1UL).toDouble() }
+        val underMin = active.filter { index ->
+            val proportional = remaining *
+                (spans[index].coerceAtLeast(1UL).toDouble() / activeSpan)
+            proportional < effectiveMin.toDouble()
+        }
+        if (underMin.isEmpty()) break
+        underMin.forEach { index ->
+            assigned[index] = effectiveMin
+            remaining -= effectiveMin
+        }
+        active.removeAll(underMin.toSet())
+        if (remaining <= 0f) {
+            active.forEach { assigned[it] = 0f }
+            active.clear()
+        }
+    }
+    if (active.isNotEmpty()) {
+        val activeSpan = active.sumOf { spans[it].coerceAtLeast(1UL).toDouble() }
+        active.forEach { index ->
+            assigned[index] = (
+                remaining * (spans[index].coerceAtLeast(1UL).toDouble() / activeSpan)
+                ).toFloat()
+        }
+    } else {
+        val leftover = availableWidthDp - assigned.sum()
+        if (leftover > 0f) {
+            val add = leftover / count
+            for (index in 0 until count) assigned[index] += add
+        }
+    }
+    val total = assigned.sum()
+    if (total <= 0f) return List(count) { 1f / count }
+    return assigned.map { it / total }
+}
 
 private fun segmentStart(segment: StripSegment): ULong =
     segment.partition?.startLba ?: segment.free?.startLba ?: segment.gapStart ?: 0UL
@@ -3129,24 +3450,6 @@ private fun PartitionSelectStrip(
     val gapFill = MaterialTheme.colorScheme.surfaceContainer
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
     val stripShape = RoundedCornerShape(10.dp)
-    val visibility = remember(segments) {
-        var special = false
-        var reserved = false
-        var partition = false
-        var free = false
-        var gap = false
-        for (segment in segments) {
-            val p = segment.partition
-            if (p != null) {
-                if (p.special) special = true
-                if (p.reserved) reserved = true
-                if (!p.special && !p.reserved) partition = true
-            }
-            if (segment.free != null) free = true
-            if (segment.gapSectorCount != null) gap = true
-        }
-        StripVisibility(special, reserved, partition, free, gap)
-    }
     val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
     // Formatting is pure but not free; a selection change must not re-format every
     // partition on a 128-partition stick.
@@ -3160,26 +3463,49 @@ private fun PartitionSelectStrip(
         }
     }
     val stripHeight = 52.dp
-    Box(
+    val mapInfoTitle = stringResource(R.string.partitions_redesign_map_help_title)
+    val mapInfoText = stringResource(R.string.partitions_redesign_map_help_text)
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .height(stripHeight)
             .clip(stripShape)
             .border(1.dp, outlineVariant, stripShape),
     ) {
-        // Custom-drawn map: one Canvas instead of a composable (background + text +
-        // ripple) per partition. Proportions stay exact, labels live in the legend and
-        // the accessible description, so narrow segments never turn into clipped text.
+        val stripWidth = maxWidth
+        val fractions = remember(segments, stripWidth) {
+            allocateSegmentFractions(
+                spans = segments.map(::segmentSpan),
+                availableWidthDp = stripWidth.value,
+                minSegmentDp = MIN_SEGMENT_WIDTH_DP,
+            )
+        }
+        val startFractions = remember(fractions) {
+            var accumulated = 0f
+            fractions.map { fraction ->
+                val start = accumulated
+                accumulated += fraction
+                start
+            }
+        }
+        val widthsDp = remember(fractions, stripWidth) {
+            fractions.map { it * stripWidth.value }
+        }
+        val startsDp = remember(startFractions, stripWidth) {
+            startFractions.map { it * stripWidth.value }
+        }
+        // Custom-drawn map: one Canvas for fills/outline; only segments that receive
+        // at least SEGMENT_LABEL_MIN_WIDTH_DP draw a short text label. Allocation gives
+        // tiny nonzero partitions a minimum visible slice, and the same allocation drives
+        // both the Canvas geometry and the hit targets below.
         Canvas(Modifier.fillMaxSize()) {
             drawRect(color = gapFill, size = size)
-            val disk = diskSectorCount.toDouble().coerceAtLeast(1.0)
             val borderInset = 2.dp.toPx()
             val borderWidth = 2.dp.toPx()
             val cornerRadius = 6.dp.toPx()
             segments.forEachIndexed { index, segment ->
-                val start = size.width * (segmentStart(segment).toDouble() / disk).toFloat()
-                val end = size.width * (segmentEnd(segment).toDouble() / disk).toFloat()
-                val width = (end - start).coerceAtLeast(0f)
+                val start = size.width * startFractions[index]
+                val width = size.width * fractions[index]
                 if (width <= 0f) return@forEachIndexed
                 val partition = segment.partition
                 val free = segment.free
@@ -3218,11 +3544,10 @@ private fun PartitionSelectStrip(
                         style = Stroke(width = borderWidth),
                     )
                 }
-                // The only in-strip glyph: an actionable free span keeps a cue even
-                // though every textual label is deferred to the legend.
-                if (free != null && isSelected.not()) {
+                // An actionable free span keeps a plus cue even when too narrow for text.
+                if (free != null && !isSelected) {
                     val creatable = canCreateFree(free)
-                    if (creatable && width >= 24.dp.toPx()) {
+                    if (creatable && width >= MIN_SEGMENT_WIDTH_DP.dp.toPx()) {
                         val cx = start + width / 2f
                         val cy = size.height / 2f
                         val arm = 4.dp.toPx()
@@ -3242,8 +3567,39 @@ private fun PartitionSelectStrip(
                 }
             }
         }
-        // Invisible hit/semantics layer: exactly one target per segment, including
-        // sub-pixel ones, because the row weights follow the same sectors as the Canvas.
+        segments.forEachIndexed { index, segment ->
+            val partition = segment.partition ?: return@forEachIndexed
+            if (widthsDp[index] >= SEGMENT_LABEL_MIN_WIDTH_DP) {
+                val isSelected = partition.id == state.selectedPartitionId
+                val ink = when {
+                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                    partition.special -> MaterialTheme.colorScheme.onTertiaryContainer
+                    partition.reserved -> MaterialTheme.colorScheme.onSecondaryContainer
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                }
+                Box(
+                    modifier = Modifier
+                        .offset(x = startsDp[index].dp, y = 0.dp)
+                        .width(widthsDp[index].dp)
+                        .fillMaxHeight()
+                        .padding(horizontal = 4.dp)
+                        .clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = partition.name.ifBlank {
+                            partition.filesystemLabel.ifBlank { partition.id }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        // Invisible hit/semantics layer aligned to the allocated widths, one target per
+        // segment (including tiny special partitions), with the full a11y description.
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -3285,7 +3641,7 @@ private fun PartitionSelectStrip(
                 }
                 Box(
                     modifier = Modifier
-                        .weight(segmentSpan(segment).coerceAtLeast(1UL).toFloat())
+                        .weight(fractions[index].coerceAtLeast(0.0001f))
                         .fillMaxHeight()
                         .then(
                             when {
@@ -3308,45 +3664,32 @@ private fun PartitionSelectStrip(
             }
         }
     }
-    FlowRow(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        StripLegend(
-            color = selectedFill,
-            label = stringResource(R.string.partitions_strip_legend_selected),
-        )
-        if (visibility.special) {
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             StripLegend(
-                color = specialFill,
-                label = stringResource(R.string.partitions_strip_legend_special),
+                color = selectedFill,
+                label = stringResource(R.string.partitions_strip_legend_selected),
             )
-        }
-        if (visibility.reserved) {
-            StripLegend(
-                color = reservedFill,
-                label = stringResource(R.string.partitions_strip_legend_reserved),
-            )
-        }
-        if (visibility.partition) {
             StripLegend(
                 color = partitionFill,
                 label = stringResource(R.string.partitions_strip_legend_partition),
             )
-        }
-        if (visibility.free) {
             StripLegend(
                 color = freeFill,
                 label = stringResource(R.string.partitions_strip_free),
             )
         }
-        if (visibility.gap) {
-            StripLegend(
-                color = gapFill,
-                label = stringResource(R.string.partitions_strip_unallocated),
-            )
-        }
+        InfoHelpButton(
+            infoTitle = mapInfoTitle,
+            infoText = mapInfoText,
+        )
     }
 }
 
