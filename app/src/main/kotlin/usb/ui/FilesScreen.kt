@@ -1576,8 +1576,9 @@ internal fun PartitionDropdown(
             },
             modifier = Modifier.fillMaxWidth(),
         )
-        // A plain DropdownMenu does not query intrinsic sizes, so a keyed LazyColumn is
-        // safe here (ExposedDropdownMenu crashes on lazy content).
+        // DropdownMenu queries intrinsic widths; LazyColumn is a SubcomposeLayout and
+        // crashes on intrinsic measurement. Keep the menu non-lazy and bound its height
+        // with a regular scroll container instead.
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -1618,28 +1619,21 @@ internal fun PartitionDropdown(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
-            // Lazy, keyed list: 128 partitions are not composed until scrolled into
-            // view, and a selection change updates two rows instead of the whole menu.
-            LazyColumn(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp),
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
             ) {
                 if (visiblePartitions.isEmpty()) {
-                    item(key = "empty") {
-                        Text(
-                            text = stringResource(R.string.partitions_filter_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.partitions_filter_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
                 }
-                items(
-                    items = visiblePartitions,
-                    key = { it.id },
-                    contentType = { "partition" },
-                ) { partition ->
+                visiblePartitions.forEach { partition ->
                     val isSelected = partition.id == selectedId
                     val usageSnapshot = usageOf(partition)
                     val usagePhase = phaseOf(partition)
