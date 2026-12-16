@@ -649,9 +649,31 @@ internal fun AutounattendSection(
                 }
             }
             if (loadedTemplateHasMarkers) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = destructiveBindAck, onCheckedChange = { destructiveBindAck = it }, enabled = state.actionsEnabled)
-                    Text(stringResource(R.string.unattend_ack_destructive), style = MaterialTheme.typography.labelSmall)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .toggleable(
+                            value = destructiveBindAck,
+                            enabled = state.actionsEnabled,
+                            role = Role.Checkbox,
+                            onValueChange = { destructiveBindAck = it },
+                        )
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(
+                        checked = destructiveBindAck,
+                        onCheckedChange = null,
+                        enabled = state.actionsEnabled,
+                    )
+                    Text(
+                        text = stringResource(R.string.unattend_ack_destructive),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
             val links = state.windowsImageLinks.orEmpty()
@@ -676,8 +698,18 @@ internal fun AutounattendSection(
                 rows.take(if (showAllImages) rows.size else 3).forEach { (image, xml) ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(image, style = MaterialTheme.typography.bodySmall)
-                            Text(xml ?: stringResource(R.string.unattend_xml_not_selected), style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = image,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = xml ?: stringResource(R.string.unattend_xml_not_selected),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         val chooseXmlDescription = stringResource(R.string.unattend_choose_template)
                         IconButton(
@@ -714,7 +746,11 @@ internal fun AutounattendSection(
         if (addImagesOpen) {
             var selected by remember(state.windowsSelectedImages) { mutableStateOf(state.windowsSelectedImages.toSet()) }
             ModalBottomSheet(onDismissRequest = { addImagesOpen = false }) {
-                Text(stringResource(R.string.unattend_choose_image), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(24.dp))
+                Text(
+                    text = stringResource(R.string.unattend_choose_image),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                )
                 candidates?.scopeLimitedBy?.let { Text(stringResource(R.string.unattend_scope_limited, it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 24.dp)) }
                 if (candidates?.truncated == true) Text(stringResource(R.string.unattend_truncated), modifier = Modifier.padding(horizontal = 24.dp))
                 candidates?.error?.let { Text(stringResource(R.string.raw_stick_incomplete), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 24.dp)) }
@@ -763,12 +799,18 @@ internal fun AutounattendSection(
                     }
                 }
                 }
-                Button(onClick = {
-                    val old = state.windowsSelectedImages.toSet()
-                    (old - selected).forEach { onIntent(UiIntent.ToggleWindowsImage(it)) }
-                    (selected - old).forEach { onIntent(UiIntent.ToggleWindowsImage(it)) }
-                    addImagesOpen = false
-                }, enabled = state.actionsEnabled, modifier = Modifier.padding(24.dp)) { Text(stringResource(R.string.action_confirm)) }
+                Button(
+                    onClick = {
+                        val old = state.windowsSelectedImages.toSet()
+                        (old - selected).forEach { onIntent(UiIntent.ToggleWindowsImage(it)) }
+                        (selected - old).forEach { onIntent(UiIntent.ToggleWindowsImage(it)) }
+                        addImagesOpen = false
+                    },
+                    enabled = state.actionsEnabled,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                ) { Text(stringResource(R.string.action_confirm)) }
             }
         }
     }
@@ -1899,72 +1941,72 @@ private fun EditablePairRow(
                         }
                     }
                 }
-                Row(
+                // Stack key and value so each keeps full width on phones and at large
+                // font scales; the delete affordance stays anchored to its row.
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val keyFieldLabel = stringResource(R.string.settings_key_label)
-                    if (keyReadOnly) {
-                        Text(
-                            text = draft.key,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(0.9f)
-                                .semantics {
-                                    contentDescription = "$keyFieldLabel: ${draft.key}"
-                                },
-                        )
-                    } else {
-                        OutlinedTextField(
-                            value = draft.key,
-                            onValueChange = { onChange(draft.copy(key = it)) },
-                            placeholder = { Text(keyFieldLabel) },
-                            singleLine = true,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val keyFieldLabel = stringResource(R.string.settings_key_label)
+                        if (keyReadOnly) {
+                            Text(
+                                text = draft.key,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics {
+                                        contentDescription = "$keyFieldLabel: ${draft.key}"
+                                    },
+                            )
+                        } else {
+                            OutlinedTextField(
+                                value = draft.key,
+                                onValueChange = { onChange(draft.copy(key = it)) },
+                                label = { Text(keyFieldLabel) },
+                                singleLine = true,
+                                enabled = actionsEnabled,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { contentDescription = keyFieldLabel },
+                            )
+                        }
+                        // Explicit delete affordance — swipe alone is not enough for a11y.
+                        IconButton(
+                            onClick = onDelete,
                             enabled = actionsEnabled,
-                            textStyle = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
                             modifier = Modifier
-                                .weight(1f)
-                                .semantics { contentDescription = keyFieldLabel },
-                        )
+                                .size(48.dp)
+                                .semantics { contentDescription = deleteLabel },
+                        ) { GlyphIcon(Glyph.Trash, size = 18.dp) }
                     }
-                    Text(
-                        text = "=",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     val valueFieldLabel = stringResource(R.string.settings_value_label)
                     OutlinedTextField(
                         value = draft.value,
                         onValueChange = { onChange(draft.copy(value = it)) },
-                        placeholder = { Text(valueFieldLabel) },
+                        label = { Text(valueFieldLabel) },
                         singleLine = true,
                         enabled = actionsEnabled,
                         textStyle = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .semantics { contentDescription = valueFieldLabel },
                     )
-                    // Explicit delete affordance — swipe alone is not enough for a11y.
-                    IconButton(
-                        onClick = onDelete,
-                        enabled = actionsEnabled,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .semantics { contentDescription = deleteLabel },
-                    ) { GlyphIcon(Glyph.Trash, size = 18.dp) }
                 }
             }
         }

@@ -37,8 +37,12 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import usb.partition.RawObjectKind
 import usb.partition.RawRangeGeometry
@@ -245,42 +249,64 @@ private fun RawMapTrack(
             .height(MAP_HEIGHT_DP.dp),
     ) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val toleranceLba = ((snapTolerancePx / widthPx) * disk.toDouble())
+            .toULong()
+            .coerceAtLeast(1UL)
+        fun snappedStartFor(x: Float): ULong {
+            val fraction = (x / widthPx).coerceIn(0f, 1f)
+            val raw = (disk.toDouble() * fraction)
+                .toULong()
+                .coerceAtMost(maxStart)
+            val snap = snapPoints.minByOrNull { point ->
+                if (point >= raw) point - raw else raw - point
+            }
+            val candidate = snap?.takeIf { point ->
+                (if (point >= raw) point - raw else raw - point) <= toleranceLba
+            } ?: raw
+            return candidate.coerceAtMost(maxStart)
+        }
+        val currentFraction = if (maxStart == 0UL) {
+            0f
+        } else {
+            (startLba.coerceAtMost(maxStart).toDouble() / maxStart.toDouble()).toFloat()
+        }
         val gestureModifier = if (enabled) {
-            Modifier.pointerInput(disk, maxStart, snapPoints, widthPx) {
-                fun placeStart(x: Float) {
-                    val fraction = (x / widthPx).coerceIn(0f, 1f)
-                    val raw = (disk.toDouble() * fraction)
-                        .toULong()
-                        .coerceAtMost(maxStart)
-                    val tolerance = ((snapTolerancePx / widthPx) * disk.toDouble())
-                        .toULong()
-                        .coerceAtLeast(1UL)
-                    val snap = snapPoints.minByOrNull { point ->
-                        if (point >= raw) point - raw else raw - point
-                    }
-                    val candidate = snap?.takeIf { point ->
-                        (if (point >= raw) point - raw else raw - point) <= tolerance
-                    } ?: raw
-                    currentOnStartChange(candidate.coerceAtMost(maxStart))
-                }
+            Modifier.pointerInput(disk, maxStart, snapPoints, widthPx, toleranceLba) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    placeStart(down.position.x)
+                    currentOnStartChange(snappedStartFor(down.position.x))
                     down.consume()
                     horizontalDrag(down.id) { change ->
                         change.consume()
-                        placeStart(change.position.x)
+                        currentOnStartChange(snappedStartFor(change.position.x))
                     }
                 }
             }
         } else {
             Modifier
         }
+        val semanticsModifier = Modifier.semantics {
+            contentDescription = spoken
+            if (!enabled) disabled()
+            progressBarRangeInfo = ProgressBarRangeInfo(
+                current = currentFraction,
+                range = 0f..1f,
+                steps = 0,
+            )
+            if (enabled) {
+                setProgress { value ->
+                    currentOnStartChange(
+                        snappedStartFor(value.coerceIn(0f, 1f) * widthPx),
+                    )
+                    true
+                }
+            }
+        }
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .semantics { contentDescription = spoken }
-                .then(gestureModifier),
+                .then(gestureModifier)
+                .then(semanticsModifier),
         ) {
             val trackHeight = TRACK_HEIGHT_DP.dp.toPx()
             val trackTop = (size.height - trackHeight) / 2f

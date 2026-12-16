@@ -152,7 +152,9 @@ fun PartitionsScreen(
     ) {
         mutableStateOf(false)
     }
-    val partitionGeometryKey = state.partitions.map { it.id to (it.startLba to it.sectorCount) }
+    val partitionGeometryKey = remember(state.partitions) {
+        state.partitions.map { it.id to (it.startLba to it.sectorCount) }
+    }
     // Raw image writing is whole-device semantics; the chart and confirmation still
     // make the overwritten range explicit before anything is submitted.
     var initializeScheme by remember(state.device, state.partitionScheme, partitionGeometryKey) {
@@ -3271,6 +3273,25 @@ private fun RawWriteSection(
                         rangeReason,
                         sourceReason,
                     )
+                    val measuringReason = when {
+                        state.rawSizeMeasuring ->
+                            stringResource(R.string.raw_write_size_measuring)
+                        state.rawMeasurementWaitingForPrevious ->
+                            stringResource(R.string.raw_write_size_waiting_previous)
+                        state.rawMeasurementPending ->
+                            stringResource(R.string.raw_write_size_waiting)
+                        else -> null
+                    }
+                    if (measuringReason != null) {
+                        Text(
+                            text = measuringReason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        )
+                    }
                     if (!writeEnabled && blockedReasons.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.partitions_raw_write_blocked_heading),
@@ -3839,6 +3860,14 @@ private fun PartitionSelectStrip(
         val hasOtherPartition = visibleSegments.any {
             it.partition != null && it.partition.id != state.selectedPartitionId
         }
+        val hasSpecial = visibleSegments.any {
+            val partition = it.partition
+            partition != null && partition.id != state.selectedPartitionId && partition.special
+        }
+        val hasReserved = visibleSegments.any {
+            val partition = it.partition
+            partition != null && partition.id != state.selectedPartitionId && partition.reserved
+        }
         val hasFree = visibleSegments.any { it.free != null }
         FlowRow(
             modifier = Modifier.weight(1f),
@@ -3855,6 +3884,18 @@ private fun PartitionSelectStrip(
                 StripLegend(
                     color = partitionFill,
                     label = stringResource(R.string.partitions_strip_legend_partition),
+                )
+            }
+            if (hasSpecial) {
+                StripLegend(
+                    color = specialFill,
+                    label = stringResource(R.string.partitions_strip_legend_special),
+                )
+            }
+            if (hasReserved) {
+                StripLegend(
+                    color = reservedFill,
+                    label = stringResource(R.string.partitions_strip_legend_reserved),
                 )
             }
             if (hasFree) {

@@ -45,6 +45,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -261,7 +262,8 @@ internal fun SmartDetailsRoute(
 ) {
     var exportOpen by rememberSaveable { mutableStateOf(false) }
     val result = state.smartResult
-    val rows = result?.attributeRows().orEmpty()
+    val rows = remember(result) { result?.attributeRows().orEmpty() }
+    val healthSummary = remember(result) { result?.healthSummary() }
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -321,7 +323,16 @@ internal fun SmartDetailsRoute(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(rows, key = { it.id + it.name }) { row ->
+                    healthSummary?.let { summary ->
+                        item(key = "smart-health-summary", contentType = "summary") {
+                            SmartHealthSummaryCard(summary)
+                        }
+                    }
+                    items(
+                        rows,
+                        key = { it.id + it.name },
+                        contentType = { "smart-attribute" },
+                    ) { row ->
                         Surface(
                             shape = MaterialTheme.shapes.small,
                             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -374,6 +385,95 @@ internal fun SmartDetailsRoute(
                 exportOpen = false
                 onExport(format)
             },
+        )
+    }
+}
+
+@Composable
+private fun SmartHealthSummaryCard(summary: SmartHealthSummary) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.smart_health_title),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+            summary.temperatureCelsius?.let { celsius ->
+                SmartHealthRow(
+                    label = stringResource(R.string.smart_health_temperature),
+                    value = stringResource(
+                        R.string.smart_health_temperature_value,
+                        celsius,
+                    ),
+                )
+            }
+            summary.powerOnHours?.let { hours ->
+                SmartHealthRow(
+                    label = stringResource(R.string.smart_health_hours),
+                    value = stringResource(R.string.smart_health_hours_value, hours),
+                )
+            }
+            summary.remainingLifePercent?.let { percent ->
+                SmartHealthRow(
+                    label = stringResource(R.string.smart_health_life),
+                    value = stringResource(R.string.smart_health_life_value, percent),
+                )
+            }
+            if (summary.criticalCount > 0) {
+                SmartHealthRow(
+                    label = stringResource(R.string.smart_health_critical),
+                    value = summary.criticalCount.toString(),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (summary.warningCount > 0) {
+                SmartHealthRow(
+                    label = stringResource(R.string.smart_health_warnings),
+                    value = summary.warningCount.toString(),
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+            if (summary.criticalCount == 0 && summary.warningCount == 0) {
+                Text(
+                    text = stringResource(R.string.smart_health_normal),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartHealthRow(
+    label: String,
+    value: String,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = color,
         )
     }
 }

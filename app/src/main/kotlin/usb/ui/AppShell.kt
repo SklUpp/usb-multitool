@@ -700,10 +700,24 @@ fun AppShell(
             // nothing, so the tab shell underneath stays composed and stateful.
             // Route editors own text fields; the shell Scaffold consumes window insets,
             // so the keyboard would otherwise cover them.
+            val overlayActiveOperation = currentRoute.overlaysShell() &&
+                state.operation?.let {
+                    it.state == OperationState.Running || it.state == OperationState.Queued
+                } == true
             NavDisplay(
                 backStack = navigation.routes,
                 onBack = popRoute,
-                modifier = Modifier.imePadding(),
+                modifier = Modifier
+                    .imePadding()
+                    .then(
+                        if (overlayActiveOperation) {
+                            // Reserve the active-bar height so route content can scroll
+                            // clear of it instead of being covered at the bottom edge.
+                            Modifier.padding(bottom = 72.dp)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 entryProvider = entryProvider {
                     entry<AppRoute.MainTabs> { }
                     entry<AppRoute.Settings> {
@@ -1436,6 +1450,8 @@ private fun StatusDialog(
                 Text(
                     text = facts?.name ?: stringResource(R.string.status_dialog_title),
                     style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
                 facts?.state?.let {
@@ -1449,37 +1465,45 @@ private fun StatusDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                facts?.let { current ->
-                    if (running) {
-                        current.progress?.takeIf { it.isNotBlank() }?.let {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    facts?.let { current ->
+                        if (running) {
+                            current.progress?.takeIf { it.isNotBlank() }?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        current.readback?.takeIf { it.isNotBlank() }?.let {
                             Text(
                                 text = it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = current.readbackTone.contentColor(),
+                            )
+                        }
+                        current.result?.takeIf { it.isNotBlank() }?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = current.resultTone.contentColor(),
                             )
                         }
                     }
-                    current.readback?.takeIf { it.isNotBlank() }?.let {
+                    if (!statusAlreadyShown && statusLine != null) {
                         Text(
-                            text = it,
+                            text = statusLine,
                             style = MaterialTheme.typography.bodySmall,
-                            color = current.readbackTone.contentColor(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    current.result?.takeIf { it.isNotBlank() }?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = current.resultTone.contentColor(),
-                        )
-                    }
-                }
-                if (!statusAlreadyShown && statusLine != null) {
-                    Text(
-                        text = statusLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
                 TextButton(
                     onClick = {
@@ -1787,8 +1811,9 @@ private fun LogScreen(
     val exportLabel = stringResource(R.string.log_export_trace)
     val clearSnackbar = stringResource(R.string.log_clear_snackbar)
     val copySnackbar = stringResource(R.string.msg_log_copied)
+    Box(modifier = modifier.fillMaxSize()) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp)
             .semantics {
@@ -1911,9 +1936,12 @@ private fun LogScreen(
                 }
             }
         }
+    }
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.padding(bottom = 12.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp),
         )
     }
 
@@ -2033,9 +2061,11 @@ internal fun SectionCard(
     /** Header disclosure; primary sections stay open, dense/secondary ones can start closed. */
     collapsible: Boolean = true,
     initiallyExpanded: Boolean = true,
+    /** Stable save key for expansion; defaults to [title] for backwards compatibility. */
+    saveKey: Any? = title,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var expanded by rememberSaveable(title, initiallyExpanded) {
+    var expanded by rememberSaveable(saveKey, initiallyExpanded) {
         mutableStateOf(initiallyExpanded)
     }
     val expandLabel = stringResource(

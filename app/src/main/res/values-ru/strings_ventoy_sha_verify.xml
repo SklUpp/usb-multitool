@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ventoy_sha_verify_action">Проверить SHA-256</string>
+    <string name="ventoy_sha_verify_title">Проверка SHA-256 образа</string>
+    <string name="ventoy_sha_verify_body">Вставьте ожидаемый SHA-256 из 64 hex-символов или содержимое файла .sha256 для этого ISO.</string>
+    <string name="ventoy_sha_verify_label">Ожидаемый SHA-256</string>
+    <string name="ventoy_sha_verify_placeholder">64 hex-символа или содержимое .sha256</string>
+    <string name="ventoy_sha_verify_pending">Введите ожидаемый дайджест или содержимое файла .sha256.</string>
+    <string name="ventoy_sha_verify_invalid">В тексте не найден однозначный SHA-256 для этого ISO. Укажите 64 hex-символа или подходящую строку из .sha256.</string>
+    <string name="ventoy_sha_verify_match">Дайджест совпадает с ISO.</string>
+    <string name="ventoy_sha_verify_mismatch">Дайджест не совпадает.</string>
+    <string name="ventoy_sha_verify_expected_value">Ожидалось</string>
+    <string name="ventoy_sha_verify_actual_value">Фактически</string>
+    <string name="ventoy_sha_verify_clear">Очистить</string>
+</resources>

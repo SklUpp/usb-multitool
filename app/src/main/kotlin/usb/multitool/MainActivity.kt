@@ -60,6 +60,7 @@ import usb.ui.PickerVerdict
 import usb.ui.UploadTarget
 import usb.ui.matches
 import usb.ui.safePickPath
+import usb.ui.partitionUsageSnapshot
 import usb.ui.stageVerdict
 
 class MainActivity : ComponentActivity() {
@@ -247,6 +248,50 @@ class MainActivity : ComponentActivity() {
                 add(ReportFact("SMART telemetry", "not run"))
             }
             add(ReportFact("Partition scheme", live.partitionScheme?.name ?: "unknown"))
+            val sectorSize = live.diskSectorSize.coerceAtLeast(1).toULong()
+            live.partitions.filterNot { it.wholeDisk }.forEach { partition ->
+                val sizeBytes = partition.sectorCount?.let { sectors -> sectors * sectorSize }
+                val usage = live.partitionUsageSnapshot(partition)?.usage
+                val usageFact = when (usage) {
+                    is usb.fs.FilesystemUsage.Known ->
+                        "usedBytes=${usage.space.usedBytes}, totalBytes=${usage.space.totalBytes}"
+                    is usb.fs.FilesystemUsage.Unavailable ->
+                        "unavailable (${usage.reason.name})"
+                    null -> "not measured"
+                }
+                val flags = buildList {
+                    if (partition.readOnly) add("read-only")
+                    if (partition.isEfiType) add("efi-type")
+                    if (partition.bootable) add("bootable")
+                }.joinToString("|")
+                add(
+                    ReportFact(
+                        name = if (partition.name.isBlank()) {
+                            "Partition ${partition.id}"
+                        } else {
+                            "Partition ${partition.id} (${partition.name})"
+                        },
+                        value = buildString {
+                            append("fs=").append(partition.filesystemId?.name ?: "none")
+                            append(", startLba=").append(partition.startLba ?: "?")
+                            append(", sectors=").append(partition.sectorCount ?: "?")
+                            sizeBytes?.let { append(", sizeBytes=").append(it) }
+                            if (flags.isNotEmpty()) append(", flags=").append(flags)
+                            append(", usage=").append(usageFact)
+                        },
+                    ),
+                )
+            }
+            live.freeRegions.forEach { region ->
+                val sizeBytes = region.sectorCount * sectorSize
+                add(
+                    ReportFact(
+                        name = "Free region @${region.startLba}",
+                        value = "startLba=${region.startLba}, sectors=${region.sectorCount}, " +
+                            "sizeBytes=$sizeBytes",
+                    ),
+                )
+            }
             add(ReportFact("Ventoy store", live.ventoyStoreState.toString()))
             live.installedVentoyRelease?.let { add(ReportFact("Ventoy installed", it)) }
             live.upstreamVentoyRelease?.let { add(ReportFact("Ventoy upstream", it)) }

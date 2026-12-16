@@ -1004,8 +1004,9 @@ private fun FolderCard(
     val filterQuery = fileFilter.trim()
     // A folder pick offers only directories; a file pick keeps files and folders so the
     // user can still navigate deeper before choosing.
-    val modeRows =
+    val modeRows = remember(rows, pickMode?.target) {
         if (pickMode?.target == FilesPickTarget.Folder) rows.filter { it.isDirectory } else rows
+    }
     val visibleRows = remember(modeRows, filterQuery) {
         if (filterQuery.isEmpty()) {
             modeRows
@@ -1013,7 +1014,7 @@ private fun FolderCard(
             modeRows.filter { it.name.contains(filterQuery, ignoreCase = true) }
         }
     }
-    val rowsState = state.filesScreen.filesListingState.name
+    val rowsState = state.filesScreen.filesListingState
     val rowsFailure = state.filesScreen.filesFailure
     val locked = state.deviceBusy
     val rowEnabled = canAct && !locked
@@ -1198,10 +1199,10 @@ private fun FolderCard(
                             busyIsWait = false,
                         )
                     }
-                    rowsState == FilesListingState.Loading.name -> item(key = "loading", contentType = "loading") {
+                    rowsState == FilesListingState.Loading -> item(key = "loading", contentType = "loading") {
                         FilesListingSpinner()
                     }
-                    rowsState == FilesListingState.Failed.name -> item(key = "error", contentType = "status") {
+                    rowsState == FilesListingState.Failed -> item(key = "error", contentType = "status") {
                         FilesListingFailure(
                             message = rowsFailure?.let { OperationPresentation.failureText(it) }
                                 ?: stringResource(R.string.import_folder_read_failed),
@@ -1209,7 +1210,7 @@ private fun FolderCard(
                             onRetry = onRefresh,
                         )
                     }
-                    rowsState == FilesListingState.Stale.name -> item(key = "not-loaded", contentType = "status") {
+                    rowsState == FilesListingState.Stale -> item(key = "not-loaded", contentType = "status") {
                         EmptyHint(
                             stringResource(R.string.import_folder_not_loaded),
                             modifier = Modifier.padding(16.dp),

@@ -1,5 +1,7 @@
 package usb.ui
 
+import usb.device.SmartAttributeCatalog
+import usb.device.SmartHealthStatus
 import usb.service.OperationToken
 import usb.operation.DiskOperationPhase
 
@@ -425,6 +427,37 @@ data class VentoyPersistenceDraft(
     val createPersistenceConf: Boolean,
     val autosel: Int = 1,
 )
+
+/** Compact advisory SMART metrics derived from decoded attributes. */
+data class SmartHealthSummary(
+    val temperatureCelsius: Int? = null,
+    val powerOnHours: Long? = null,
+    val remainingLifePercent: Int? = null,
+    val warningCount: Int = 0,
+    val criticalCount: Int = 0,
+)
+
+/**
+ * Compact advisory summary over decoded attributes. Every value comes from an existing
+ * attribute; missing metrics stay null and are never invented.
+ */
+fun SmartOutcome.healthSummary(): SmartHealthSummary? {
+    if (attributes.isEmpty()) return null
+    val details = attributes.map { SmartAttributeCatalog.detail(it) }
+    val temperature = details.firstOrNull { it.id == 0xC2 || it.id == 0xBE }
+        ?.decodedValue
+        ?.toInt()
+    val powerOnHours = details.firstOrNull { it.id == 0x09 }?.decodedValue
+    val remainingLife = details.firstOrNull { it.id == 0xE7 || it.id == 0xE9 }
+        ?.current
+    return SmartHealthSummary(
+        temperatureCelsius = temperature,
+        powerOnHours = powerOnHours,
+        remainingLifePercent = remainingLife,
+        warningCount = details.count { it.healthStatus == SmartHealthStatus.Warning },
+        criticalCount = details.count { it.healthStatus == SmartHealthStatus.Critical },
+    )
+}
 
 /**
  * UI-facing SMART probe numbers/strings. Never invents temperature/wear/health.

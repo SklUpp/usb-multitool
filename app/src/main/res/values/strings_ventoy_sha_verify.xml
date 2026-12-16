@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ventoy_sha_verify_action">Verify SHA-256</string>
+    <string name="ventoy_sha_verify_title">Verify ISO SHA-256</string>
+    <string name="ventoy_sha_verify_body">Paste the expected 64-character hex digest or the contents of a .sha256 file for this ISO.</string>
+    <string name="ventoy_sha_verify_label">Expected SHA-256</string>
+    <string name="ventoy_sha_verify_placeholder">64 hex characters or .sha256 contents</string>
+    <string name="ventoy_sha_verify_pending">Enter the expected digest or .sha256 contents.</string>
+    <string name="ventoy_sha_verify_invalid">No unambiguous SHA-256 for this ISO was found. Enter a 64-character hex digest or a matching .sha256 line.</string>
+    <string name="ventoy_sha_verify_match">Digest matches this ISO.</string>
+    <string name="ventoy_sha_verify_mismatch">Digest does not match.</string>
+    <string name="ventoy_sha_verify_expected_value">Expected</string>
+    <string name="ventoy_sha_verify_actual_value">Actual</string>
+    <string name="ventoy_sha_verify_clear">Clear</string>
+</resources>

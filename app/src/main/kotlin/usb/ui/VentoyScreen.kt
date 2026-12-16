@@ -84,6 +84,8 @@ import androidx.compose.ui.unit.dp
 import usb.multitool.R
 import usb.formatBinarySize
 import usb.fs.FilesystemUsage
+import usb.image.Sha256CompareResult
+import usb.image.Sha256Matcher
 import kotlinx.coroutines.flow.StateFlow
 
 private enum class DownloadPrompt {
@@ -1260,6 +1262,12 @@ private fun VentoyPersistenceCard(
     val size = sizeText.toIntOrNull()
     val digest = state.ventoyIsoSha256[isoPath]
     val hashing = state.ventoyIsoHashingPath == isoPath
+    var verifyShaOpen by rememberSaveable(deviceIdentity, attachGeneration, isoPath) {
+        mutableStateOf(false)
+    }
+    var expectedSha by rememberSaveable(deviceIdentity, attachGeneration, isoPath) {
+        mutableStateOf("")
+    }
     val labelValid = persistenceLabelFits(label)
     val datAbsolute = datPath.startsWith("/") && ".." !in datPath
     val sizeValid = size != null && size in 1 until 4096
@@ -1535,6 +1543,20 @@ private fun VentoyPersistenceCard(
                                 ),
                                 modifier = Modifier.padding(start = 8.dp),
                             )
+                        }
+                        if (digest != null) {
+                            TextButton(
+                                onClick = { verifyShaOpen = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                GlyphIcon(glyph = Glyph.Check, size = 18.dp)
+                                Text(
+                                    text = stringResource(R.string.ventoy_sha_verify_action),
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1901,6 +1923,123 @@ private fun VentoyPersistenceCard(
             },
         )
     }
+    if (verifyShaOpen && digest != null) {
+        ShaVerifyDialog(
+            fileName = isoPath.substringAfterLast('/').substringAfterLast(':'),
+            actual = digest,
+            expected = expectedSha,
+            onExpectedChange = { expectedSha = it },
+            onDismiss = { verifyShaOpen = false },
+        )
+    }
+}
+
+/** Compares the measured ISO digest with pasted hex or a `.sha256` file's contents. */
+@Composable
+private fun ShaVerifyDialog(
+    fileName: String,
+    actual: String,
+    expected: String,
+    onExpectedChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val result = remember(expected, actual, fileName) {
+        Sha256Matcher.compare(expected, actual, fileName)
+    }
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ventoy_sha_verify_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.ventoy_sha_verify_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = expected,
+                    onValueChange = onExpectedChange,
+                    label = { Text(stringResource(R.string.ventoy_sha_verify_label)) },
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.ventoy_sha_verify_placeholder),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    minLines = 2,
+                    maxLines = 5,
+                    isError = result is Sha256CompareResult.InvalidInput,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                when (result) {
+                    Sha256CompareResult.Pending -> Text(
+                        text = stringResource(R.string.ventoy_sha_verify_pending),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Sha256CompareResult.InvalidInput -> Text(
+                        text = stringResource(R.string.ventoy_sha_verify_invalid),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    is Sha256CompareResult.Match -> Text(
+                        text = stringResource(R.string.ventoy_sha_verify_match),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    is Sha256CompareResult.Mismatch -> {
+                        Text(
+                            text = stringResource(R.string.ventoy_sha_verify_mismatch),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        Text(
+                            text = stringResource(R.string.ventoy_sha_verify_expected_value) +
+                                "\n" + result.expected,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = stringResource(R.string.ventoy_sha_verify_actual_value) +
+                                "\n" + result.actual,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+        dismissButton = if (expected.isNotEmpty()) {
+            {
+                TextButton(onClick = { onExpectedChange("") }) {
+                    Text(stringResource(R.string.ventoy_sha_verify_clear))
+                }
+            }
+        } else {
+            null
+        },
+    )
 }
 
 @Composable

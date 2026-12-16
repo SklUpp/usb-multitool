@@ -241,21 +241,23 @@ fun DiagnosticsScreen(
     val usbPresent = state.device != null &&
         (state.presence == DevicePresence.Ready || state.presence == DevicePresence.Busy)
     // Mirrors the keys emitted by the LazyColumn below so hiding offline cards
-    // cannot shift the danger block onto another item.
-    val renderedItemKeys = buildList {
-        add("export")
-        if (usbPresent) {
-            add("checks")
-            add("exfat")
-            add("f3")
-            add("backup-restore")
-            add("gpt-repair")
-        } else {
-            add("presence-hint")
-        }
-        if (usbPresent) add("danger")
+    // cannot shift the danger block onto another item. Cached because the item
+    // list only changes when USB presence flips.
+    val dangerItemIndex = remember(usbPresent) {
+        buildList {
+            add("export")
+            if (usbPresent) {
+                add("checks")
+                add("exfat")
+                add("f3")
+                add("backup-restore")
+                add("gpt-repair")
+            } else {
+                add("presence-hint")
+            }
+            if (usbPresent) add("danger")
+        }.indexOf("danger")
     }
-    val dangerItemIndex = renderedItemKeys.indexOf("danger")
     val dangerActionLabel = stringResource(
         if (dangerExpanded) R.string.diagnostics_collapse else R.string.diagnostics_expand,
     )
@@ -384,8 +386,12 @@ fun DiagnosticsScreen(
             }
 
             item(key = "exfat", contentType = "card") {
-            val exfatPartitions = state.partitions
-                .filter { it.filesystemId == usb.fs.FilesystemId.EXFAT }
+            val exfatPartitions = remember(state.partitions) {
+                state.partitions.filter { it.filesystemId == usb.fs.FilesystemId.EXFAT }
+            }
+            val exfatPartitionIds = remember(exfatPartitions) {
+                exfatPartitions.map { it.id }
+            }
             var exfatPartitionId by rememberSaveable(state.device?.attachGeneration) {
                 mutableStateOf<String?>(null)
             }
@@ -396,7 +402,7 @@ fun DiagnosticsScreen(
             // globally selected exFAT volume, then let the card pick in place.
             val rememberedSelectionValid =
                 exfatPartitionId == null || exfatPartitions.any { it.id == exfatPartitionId }
-            LaunchedEffect(exfatPartitions.map { it.id }, exfatPartitionId) {
+            LaunchedEffect(exfatPartitionIds, exfatPartitionId) {
                 if (!rememberedSelectionValid) {
                     // A removed/recreated partition invalidates the remembered id; reset
                     // to the live default and say so instead of silently switching.
