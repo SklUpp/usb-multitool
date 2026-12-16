@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -27,10 +28,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -67,6 +70,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.selected
@@ -81,6 +85,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import usb.fs.FilesystemId
@@ -121,20 +126,23 @@ private fun VolumeSyncUnconfirmedCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = MaterialTheme.shapes.small,
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.tertiaryContainer,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 text = message.localized(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
-            Button(onClick = onReconnect) {
+            Button(
+                onClick = onReconnect,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.files_reconnect_usb))
             }
         }
@@ -304,15 +312,30 @@ fun FilesScreen(
             }
         }
         Column(
-            modifier = modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            EmptyHint(stringResource(R.string.files_no_partitions_hint))
-            Button(
-                onClick = { onIntent(UiIntent.SelectTab(ShellTab.Partitions)) },
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(stringResource(R.string.files_no_partitions_cta))
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    EmptyHint(stringResource(R.string.files_no_partitions_hint))
+                    Button(
+                        onClick = { onIntent(UiIntent.SelectTab(ShellTab.Partitions)) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.files_no_partitions_cta))
+                    }
+                }
             }
         }
         return
@@ -342,16 +365,24 @@ fun FilesScreen(
                 // Refusals (WaitForOperation, pick guards) and import errors otherwise only
                 // reach the shell strip, which the pick chrome hides, so surface them here.
                 state.statusMessage?.let { message ->
-                    Text(
-                        text = message.localized(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
+                    ) {
+                        Text(
+                            text = message.localized(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                 }
             }
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -488,7 +519,9 @@ fun FilesScreen(
                 Text(
                     text = stringResource(R.string.files_upload_choose_title),
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .semantics { heading() },
                 )
                 sheetActionRow(
                     label = stringResource(R.string.files_copy_from_phone),
@@ -769,11 +802,14 @@ private fun FilesPickActionBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = hint,
                     style = MaterialTheme.typography.bodySmall,
@@ -789,7 +825,11 @@ private fun FilesPickActionBar(
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (selectedName != null) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -816,6 +856,7 @@ private fun FilesPickActionBar(
                         onIntent(UiIntent.ConfirmFilesPickFile(name))
                     },
                     enabled = confirmEnabled && selectedName != null,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(fileConfirmLabel)
                 }
@@ -823,6 +864,7 @@ private fun FilesPickActionBar(
                 Button(
                     onClick = { onIntent(UiIntent.ConfirmFilesPickFolder) },
                     enabled = confirmEnabled,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.import_folder_use))
                 }
@@ -991,6 +1033,16 @@ private fun FolderCard(
     )
     val selectedRowColors = normalRowColors.copy(
         containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        headlineColor = if (rowEnabled) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.38f)
+        },
+        supportingTextColor = if (rowEnabled) {
+            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+        } else {
+            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.38f)
+        },
     )
     val selectedEntries = remember(state.filesScreen.files, selection) {
         state.selectedFileEntries()
@@ -1023,7 +1075,12 @@ private fun FolderCard(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = if (bottomOverlay) 96.dp else 12.dp),
+                contentPadding = PaddingValues(
+                    start = 8.dp,
+                    end = 8.dp,
+                    top = 4.dp,
+                    bottom = if (bottomOverlay) 96.dp else 12.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 userScrollEnabled = true
             ) {
@@ -1054,7 +1111,7 @@ private fun FolderCard(
                         hasSelectableFiles = rows.any { !it.isDirectory } &&
                             selectedEntries.isEmpty(),
                         onStartSelection = { selectionMode = true },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(vertical = 6.dp),
                     )
                 }
                 if (pickMode != null) {
@@ -1075,32 +1132,53 @@ private fun FolderCard(
                     }
                     if (state.isoImportSafInFlight != null) {
                         item(key = "pick-inspecting", contentType = "status") {
-                            Row(
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = stringResource(R.string.import_inspecting),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(
-                                    onClick = onCancelSafImport,
-                                    enabled = true,
+                                Row(
+                                    modifier = Modifier.padding(
+                                        start = 16.dp,
+                                        end = 4.dp,
+                                        top = 2.dp,
+                                        bottom = 2.dp,
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(stringResource(R.string.action_cancel))
+                                    Text(
+                                        text = stringResource(R.string.import_inspecting),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
+                                        onClick = onCancelSafImport,
+                                        enabled = true,
+                                    ) {
+                                        Text(stringResource(R.string.action_cancel))
+                                    }
                                 }
                             }
                         }
                     }
                     state.isoImportError?.let { problem ->
                         item(key = "pick-import-error", contentType = "status") {
-                            Text(
-                                text = stringResource(unreadableText(problem)),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = stringResource(unreadableText(problem)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier
+                                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            }
                         }
                     }
                 }
@@ -1141,13 +1219,13 @@ private fun FolderCard(
                     // subfolders falls through to its own empty hint below.
                     visibleRows.isEmpty() && rows.isNotEmpty() && filterQuery.isNotEmpty() ->
                         item(key = "filter-empty", contentType = "empty") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        FilesEmptyState(
+                            glyph = Glyph.Search,
+                            text = stringResource(R.string.files_filter_empty),
                         ) {
-                            EmptyHint(stringResource(R.string.files_filter_empty))
                             TextButton(onClick = { fileFilter = "" }) {
+                                GlyphIcon(Glyph.Close, size = 18.dp)
+                                Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.files_search_clear))
                             }
                         }
@@ -1161,14 +1239,14 @@ private fun FolderCard(
                             } else {
                                 R.string.files_empty_folder
                             }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        FilesEmptyState(
+                            glyph = Glyph.Folder,
+                            text = stringResource(emptyText),
                         ) {
-                            EmptyHint(stringResource(emptyText))
                             if (pickMode == null && canWrite && !locked) {
                                 TextButton(onClick = onNewFolder) {
+                                    GlyphIcon(Glyph.FolderPlus, size = 18.dp)
+                                    Spacer(Modifier.width(8.dp))
                                     Text(stringResource(R.string.files_create_folder))
                                 }
                             }
@@ -1250,21 +1328,72 @@ private fun FilesListingFailure(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            TextButton(
+                onClick = onRetry,
+                enabled = canRetry,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+            ) {
+                GlyphIcon(Glyph.Refresh, size = 18.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.settings_retry))
+            }
+        }
+    }
+}
+
+/** Centered empty-listing state with a tonal icon plate and an optional recovery action. */
+@Composable
+private fun FilesEmptyState(
+    glyph: Glyph,
+    text: String,
+    modifier: Modifier = Modifier,
+    action: @Composable () -> Unit = {},
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        TextButton(onClick = onRetry, enabled = canRetry) {
-            Text(stringResource(R.string.settings_retry))
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            GlyphIcon(
+                glyph = glyph,
+                size = 24.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(12.dp),
+            )
         }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        action()
     }
 }
 
@@ -1345,6 +1474,9 @@ private fun FolderSubblock(
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
+                    leadingIcon = {
+                        GlyphIcon(Glyph.Search, size = 20.dp)
+                    },
                     trailingIcon = {
                         IconButton(
                             onClick = {
@@ -1361,7 +1493,7 @@ private fun FolderSubblock(
                                     clearSearchDescription
                                 }
                             },
-                        ) { GlyphIcon(Glyph.Close, size = 18.dp) }
+                        ) { GlyphIcon(Glyph.Close, size = 20.dp) }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
@@ -1373,6 +1505,7 @@ private fun FolderSubblock(
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .weight(1f)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                         // M3 outlined fields are 56 dp tall; a fixed 48 dp clipped the label.
                         .heightIn(min = 48.dp)
                         .focusRequester(focusRequester),
@@ -1508,14 +1641,20 @@ private fun FolderBreadcrumbs(
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
             modifier = Modifier.heightIn(min = 48.dp),
         ) {
-            Text(rootLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = rootLabel,
+                fontWeight = if (parts.isEmpty()) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         var current = ""
-        parts.forEach { part ->
+        parts.forEachIndexed { index, part ->
             current = if (current.isEmpty()) "/$part" else "$current/$part"
             // Capture a fresh val per segment; lambdas over the mutable `current` would all
             // open the deepest path after the loop finishes.
             val target = current
+            val isCurrent = index == parts.lastIndex
             Text(
                 text = "/",
                 style = MaterialTheme.typography.labelSmall,
@@ -1527,7 +1666,12 @@ private fun FolderBreadcrumbs(
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(part, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = part,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -1590,6 +1734,7 @@ internal fun PartitionDropdown(
         ?: partitions.firstOrNull()
     val placeholder = stringResource(R.string.files_select_partition)
     val label = stringResource(R.string.files_partition_radio_group)
+    val clearFilterDescription = stringResource(R.string.partitions_filter_clear)
     // One volume cannot be switched; a disabled dropdown would hide the access badge
     // behind a dead 56 dp control. Show the same facts as a compact read-only row.
     if (partitions.isEmpty()) return
@@ -1663,7 +1808,7 @@ internal fun PartitionDropdown(
             .onSizeChanged { anchorWidthPx = it.width },
     ) {
         Surface(
-            shape = MaterialTheme.shapes.small,
+            shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -1736,6 +1881,7 @@ internal fun PartitionDropdown(
                 expanded = false
                 query = ""
             },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier
                 .width(with(LocalDensity.current) { anchorWidthPx.toDp() })
                 .heightIn(max = 440.dp),
@@ -1746,19 +1892,28 @@ internal fun PartitionDropdown(
                     onValueChange = { query = it },
                     singleLine = true,
                     label = { Text(stringResource(R.string.partitions_filter_hint)) },
+                    leadingIcon = {
+                        GlyphIcon(Glyph.Search, size = 20.dp)
+                    },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     trailingIcon = if (query.isNotEmpty()) {
                         {
-                            IconButton(onClick = { query = "" }) {
-                                GlyphIcon(glyph = Glyph.Close, size = 18.dp)
+                            IconButton(
+                                onClick = { query = "" },
+                                modifier = Modifier.semantics {
+                                    contentDescription = clearFilterDescription
+                                },
+                            ) {
+                                GlyphIcon(glyph = Glyph.Close, size = 20.dp)
                             }
                         }
                     } else {
                         null
                     },
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                 )
             }
             Column(
@@ -2088,13 +2243,16 @@ private fun FileRow(
     }
     val contentColor = when {
         !actionsEnabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        isSelected -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
     val supportingColor = when {
         !actionsEnabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+        isSelected -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val sizeLabel = rememberFileSize(entry.sizeBytes, numberLocale)
+    val folderTypeLabel = stringResource(R.string.files_preview_type_folder)
     val bodySmall = MaterialTheme.typography.bodySmall
     val sizeTextStyle = remember(bodySmall) {
         bodySmall.copy(
@@ -2126,19 +2284,19 @@ private fun FileRow(
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        supportingContent = if (!entry.isDirectory) {
-            {
-                Text(
-                    text = sizeLabel,
-                    style = sizeTextStyle,
-                    color = supportingColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    softWrap = false,
-                )
-            }
-        } else {
-            null
+        supportingContent = {
+            Text(
+                text = if (entry.isDirectory) folderTypeLabel else sizeLabel,
+                style = if (entry.isDirectory) {
+                    MaterialTheme.typography.bodySmall
+                } else {
+                    sizeTextStyle
+                },
+                color = supportingColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+            )
         },
         leadingContent = {
             Row(
@@ -2170,7 +2328,7 @@ private fun FileRow(
                         .size(48.dp)
                         .semantics { contentDescription = moreActionsDescription },
                 ) {
-                    GlyphIcon(Glyph.More, size = 24.dp)
+                    GlyphIcon(Glyph.More, size = 24.dp, tint = contentColor)
                 }
             }
         } else {
@@ -2363,9 +2521,14 @@ private fun FilePreviewSheet(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .heightIn(max = 560.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 4.dp,
+                bottom = 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "preview-name") {
                 Text(
@@ -2373,6 +2536,7 @@ private fun FilePreviewSheet(
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
                 )
             }
             item(key = "preview-actions") {
@@ -2385,6 +2549,8 @@ private fun FilePreviewSheet(
                             copyToClipboard(preview.name, previewPath)
                         },
                     ) {
+                        GlyphIcon(Glyph.Copy, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.files_preview_copy_path))
                     }
                     if (copyableText != null) {
@@ -2393,36 +2559,47 @@ private fun FilePreviewSheet(
                                 copyToClipboard(preview.name, copyableText)
                             },
                         ) {
+                            GlyphIcon(Glyph.Copy, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.files_preview_copy_text))
                         }
                     }
                 }
             }
-            item(key = "preview-type") {
-                InfoRow(
-                    label = stringResource(R.string.files_preview_type),
-                    value = stringResource(
-                        if (preview.isDirectory) {
-                            R.string.files_preview_type_folder
-                        } else {
-                            R.string.files_preview_type_file
-                        },
-                    ),
-                )
-            }
-            item(key = "preview-path") {
-                InfoRow(
-                    label = stringResource(R.string.files_preview_path),
-                    value = previewPath,
-                    monospaceValue = true,
-                )
-            }
-            item(key = "preview-size") {
-                InfoRow(
-                    label = stringResource(R.string.files_preview_size),
-                    value = DeviceIdentity.formatCapacity(preview.sizeBytes, numberLocale),
-                    monospaceValue = true,
-                )
+            item(key = "preview-meta") {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        InfoRow(
+                            label = stringResource(R.string.files_preview_type),
+                            value = stringResource(
+                                if (preview.isDirectory) {
+                                    R.string.files_preview_type_folder
+                                } else {
+                                    R.string.files_preview_type_file
+                                },
+                            ),
+                        )
+                        InfoRow(
+                            label = stringResource(R.string.files_preview_path),
+                            value = previewPath,
+                            monospaceValue = true,
+                        )
+                        InfoRow(
+                            label = stringResource(R.string.files_preview_size),
+                            value = DeviceIdentity.formatCapacity(preview.sizeBytes, numberLocale),
+                            monospaceValue = true,
+                        )
+                    }
+                }
             }
             if (previewLines == null) {
                 item(key = "preview-no-bytes") {
@@ -2439,6 +2616,8 @@ private fun FilePreviewSheet(
                             if (isText) R.string.files_preview_text else R.string.files_preview_hex,
                         ),
                         style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { heading() },
                     )
                 }
                 itemsIndexed(
@@ -2489,14 +2668,21 @@ private fun FilesSelectionBar(
             .fillMaxWidth()
             .padding(bottom = 8.dp),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = if (count == 0) {
                     stringResource(R.string.files_redesign_select_hint)
                 } else {
                     stringResource(R.string.files_selection_count, count)
                 },
-                style = MaterialTheme.typography.labelMedium,
+                style = if (count == 0) {
+                    MaterialTheme.typography.labelMedium
+                } else {
+                    MaterialTheme.typography.titleSmall
+                },
             )
             // Five actions overflow one row at 320 dp or a large font scale; wrap them
             // instead of clipping the destructive Delete action off screen.
@@ -2513,7 +2699,13 @@ private fun FilesSelectionBar(
                 TextButton(onClick = onDownload, enabled = canDownload) {
                     Text(stringResource(R.string.files_download_selected))
                 }
-                TextButton(onClick = onDelete, enabled = canDelete) {
+                TextButton(
+                    onClick = onDelete,
+                    enabled = canDelete,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
                     Text(stringResource(R.string.files_delete_selected))
                 }
                 TextButton(onClick = onDone) {
@@ -2550,11 +2742,19 @@ private fun FileActionSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
         ) {
             ListItem(
                 headlineContent = {
-                    Text(entry.name, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = entry.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
                 },
                 supportingContent = {
                     Text(
@@ -2629,7 +2829,9 @@ private fun sheetActionRow(
             headlineContent = { Text(label, color = contentColor) },
             leadingContent = { GlyphIcon(glyph, size = 22.dp, tint = contentColor) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            modifier = Modifier.semantics { if (!enabled) disabled() },
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .semantics { if (!enabled) disabled() },
         )
     }
 }

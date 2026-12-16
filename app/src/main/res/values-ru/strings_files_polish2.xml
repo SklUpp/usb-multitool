@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Очищает поле фильтра в меню выбора раздела. -->
+    <string name="partitions_filter_clear">Очистить фильтр</string>
+</resources>
