@@ -50,12 +50,6 @@ import androidx.compose.ui.unit.dp
 import usb.multitool.R
 
 /**
- * LazyColumn index of the destructive-wipe block while a USB device is present:
- * report, checks, exFAT, F3, backup & restore, GPT repair, danger.
- */
-private const val DANGER_ITEM_INDEX = 6
-
-/**
  * SAF document/tree URIs become one canonical display path: percent-decoded document id,
  * forward slashes, no `.`/`..` or duplicate separators. The raw URI is not shown to the user.
  */
@@ -164,6 +158,22 @@ fun DiagnosticsScreen(
     var restoreFromGpt by rememberSaveable { mutableStateOf(false) }
     val usbPresent = state.device != null &&
         (state.presence == DevicePresence.Ready || state.presence == DevicePresence.Busy)
+    // Mirrors the keys emitted by the LazyColumn below so hiding offline cards
+    // cannot shift the danger block onto another item.
+    val renderedItemKeys = buildList {
+        add("export")
+        if (usbPresent) {
+            add("checks")
+            add("exfat")
+            add("f3")
+            add("backup-restore")
+            add("gpt-repair")
+        } else {
+            add("presence-hint")
+        }
+        if (usbPresent) add("danger")
+    }
+    val dangerItemIndex = renderedItemKeys.indexOf("danger")
     val dangerActionLabel = stringResource(
         if (dangerExpanded) R.string.diagnostics_collapse else R.string.diagnostics_expand,
     )
@@ -173,8 +183,8 @@ fun DiagnosticsScreen(
     // Scroll state is hoisted so expanding the danger block can scroll its action into view.
     val listState = rememberLazyListState()
     LaunchedEffect(dangerExpanded) {
-        if (dangerExpanded && usbPresent) {
-            listState.animateScrollToItem(DANGER_ITEM_INDEX)
+        if (dangerExpanded && dangerItemIndex >= 0) {
+            listState.animateScrollToItem(dangerItemIndex)
         }
     }
 
@@ -516,30 +526,30 @@ fun DiagnosticsScreen(
             }
         }
 
-        item(key = "backup-restore", contentType = "card") {
-            BackupRestoreCard(
-                state = state,
-                restoreMode = restoreMode,
-                restoreFromGpt = restoreFromGpt,
-                onRestoreModeChange = { restoreMode = it },
-                onRestoreFromGptChange = { restoreFromGpt = it },
-                backupFolderGrantValid = backupFolderGrantValid,
-                onIntent = onIntent,
-                onPickBackupFolder = onPickBackupFolder,
-                onStartRescueBackup = onStartRescueBackup,
-                onCreateGptCopy = onCreateGptCopy,
-                onPickRescueFile = onPickRescueFile,
-                onPickRescueMap = onPickRescueMap,
-                onPickRescueFolder = onPickRescueFolder,
-                onPickGptFile = onPickGptFile,
-            )
-        }
+        if (usbPresent) {
+            item(key = "backup-restore", contentType = "card") {
+                BackupRestoreCard(
+                    state = state,
+                    restoreMode = restoreMode,
+                    restoreFromGpt = restoreFromGpt,
+                    onRestoreModeChange = { restoreMode = it },
+                    onRestoreFromGptChange = { restoreFromGpt = it },
+                    backupFolderGrantValid = backupFolderGrantValid,
+                    onIntent = onIntent,
+                    onPickBackupFolder = onPickBackupFolder,
+                    onStartRescueBackup = onStartRescueBackup,
+                    onCreateGptCopy = onCreateGptCopy,
+                    onPickRescueFile = onPickRescueFile,
+                    onPickRescueMap = onPickRescueMap,
+                    onPickRescueFolder = onPickRescueFolder,
+                    onPickGptFile = onPickGptFile,
+                )
+            }
 
-        item(key = "gpt-repair", contentType = "card") {
-            GptRepairCard(state = state, onIntent = onIntent)
-        }
-
-        if (!usbPresent) {
+            item(key = "gpt-repair", contentType = "card") {
+                GptRepairCard(state = state, onIntent = onIntent)
+            }
+        } else {
             item(key = "presence-hint", contentType = "hint") {
                 PresenceHint(state.presence)
             }
@@ -1305,9 +1315,7 @@ private fun InspectionText(lines: List<String>) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         shape = MaterialTheme.shapes.small,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.fillMaxWidth(),
     ) {
         LazyColumn(
             modifier = Modifier
