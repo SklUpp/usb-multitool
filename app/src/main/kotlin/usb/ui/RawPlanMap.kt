@@ -3,7 +3,9 @@ package usb.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -45,9 +48,8 @@ import kotlin.math.abs
 
 /**
  * Full-width map of the medium: object classes, the chosen start and the derived range.
- * Tapping the track moves the start; there is no pan, zoom or drag handle, so the map can
- * never hide content outside the viewport or lag behind a moving thumb. The numeric start
- * field remains exact and this map only proposes a start already clamped to [disk].
+ * Tapping or dragging the track moves the start; the numeric field remains exact and this
+ * map only proposes a start already clamped to [disk].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -65,11 +67,10 @@ internal fun RawPlanMap(
     val currentOnChange by rememberUpdatedState(onStartChange)
     val overlaps = count?.let { geometry.overlaps(startLba, it) }.orEmpty()
     val rangeColor = MaterialTheme.colorScheme.primary
-    val partitionColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-    val bootColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.70f)
-    val tableColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerLowest
-    val freeColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val partitionColor = MaterialTheme.colorScheme.secondaryContainer
+    val serviceColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val freeColor = MaterialTheme.colorScheme.surfaceContainer
 
     val partitionLabels = remember(geometry) {
         geometry.objects
@@ -79,8 +80,9 @@ internal fun RawPlanMap(
     }
     val segments = remember(geometry, disk) { rawMapSegments(geometry.objects, disk) }
     val hasPartition = geometry.objects.any { it.kind == RawObjectKind.Partition }
-    val hasBoot = geometry.objects.any { it.kind == RawObjectKind.BootArea }
-    val hasTable = geometry.objects.any { it.kind == RawObjectKind.TableArea }
+    val hasService = geometry.objects.any {
+        it.kind == RawObjectKind.BootArea || it.kind == RawObjectKind.TableArea
+    }
     val hasFree = segments.any { it.rawObjects.isEmpty() }
     val derivedEnd = count?.let { startLba + it - 1UL }
     val spoken = if (derivedEnd != null) {
@@ -103,8 +105,7 @@ internal fun RawPlanMap(
             spoken = spoken,
             onStartChange = currentOnChange,
             partitionColor = partitionColor,
-            bootColor = bootColor,
-            tableColor = tableColor,
+            serviceColor = serviceColor,
             trackColor = trackColor,
             freeColor = freeColor,
             rangeColor = rangeColor,
@@ -122,11 +123,8 @@ internal fun RawPlanMap(
             if (hasPartition) {
                 LegendItem(partitionColor, stringResource(R.string.raw_map_legend_partition))
             }
-            if (hasBoot) {
-                LegendItem(bootColor, stringResource(R.string.raw_map_legend_boot))
-            }
-            if (hasTable) {
-                LegendItem(tableColor, stringResource(R.string.raw_map_legend_table))
+            if (hasService) {
+                LegendItem(serviceColor, stringResource(R.string.raw_map_legend_service))
             }
             if (hasFree) {
                 LegendItem(freeColor, stringResource(R.string.partitions_strip_free))
@@ -209,14 +207,14 @@ private fun RawMapTrack(
     spoken: String,
     onStartChange: (ULong) -> Unit,
     partitionColor: Color,
-    bootColor: Color,
-    tableColor: Color,
+    serviceColor: Color,
     trackColor: Color,
     freeColor: Color,
     rangeColor: Color,
 ) {
     if (disk == 0UL || segments.isEmpty()) return
     val density = LocalDensity.current
+    val thumbFill = MaterialTheme.colorScheme.surface
     val maxStart = if (sectorCount == null || sectorCount >= disk) 0UL else disk - sectorCount
     val snapPoints = remember(segments, maxStart) {
         segments.map { it.startLba }.filter { it <= maxStart }
@@ -236,8 +234,8 @@ private fun RawMapTrack(
                 .fillMaxSize()
                 .semantics { contentDescription = spoken }
                 .pointerInput(disk, maxStart, snapPoints, widthPx, 0) {
-                    detectTapGestures { offset ->
-                        val fraction = (offset.x / widthPx).coerceIn(0f, 1f)
+                    fun placeStart(x: Float) {
+                        val fraction = (x / widthPx).coerceIn(0f, 1f)
                         val raw = (disk.toDouble() * fraction)
                             .toULong()
                             .coerceAtMost(maxStart)
@@ -252,6 +250,15 @@ private fun RawMapTrack(
                         } ?: raw
                         onStartChange(candidate.coerceAtMost(maxStart))
                     }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        placeStart(down.position.x)
+                        down.consume()
+                        horizontalDrag(down.id) { change ->
+                            change.consume()
+                            placeStart(change.position.x)
+                        }
+                    }
                 },
         ) {
             var x = 0f
@@ -260,8 +267,10 @@ private fun RawMapTrack(
                     size.width * (segment.sectorCount.toDouble() / disk.toDouble()).toFloat()
                 val color = when {
                     segment.rawObjects.isEmpty() -> freeColor
-                    segment.rawObjects.any { it.kind == RawObjectKind.TableArea } -> tableColor
-                    segment.rawObjects.any { it.kind == RawObjectKind.BootArea } -> bootColor
+                    segment.rawObjects.any {
+                        it.kind == RawObjectKind.TableArea ||
+                            it.kind == RawObjectKind.BootArea
+                    } -> serviceColor
                     else -> partitionColor
                 }
                 drawRect(
@@ -278,23 +287,39 @@ private fun RawMapTrack(
                     size = Size(size.width - x, size.height),
                 )
             }
-            val startX = size.width * (startLba.toDouble() / disk.toDouble()).toFloat()
+            val startX = (size.width * (startLba.toDouble() / disk.toDouble()).toFloat())
+                .coerceIn(0f, size.width)
             if (sectorCount != null) {
-                val endX = size.width *
-                    ((startLba + sectorCount).toDouble() / disk.toDouble()).toFloat()
+                val endX = (size.width *
+                    ((startLba + sectorCount).toDouble() / disk.toDouble()).toFloat())
+                    .coerceIn(0f, size.width)
                 drawRect(
-                    color = rangeColor.copy(alpha = 0.28f),
-                    topLeft = Offset(startX.coerceIn(0f, size.width), 0f),
-                    size = Size(
-                        (endX - startX).coerceIn(0f, size.width),
-                        size.height,
-                    ),
+                    color = rangeColor.copy(alpha = 0.42f),
+                    topLeft = Offset(startX, 0f),
+                    size = Size((endX - startX).coerceAtLeast(0f), size.height),
                 )
             }
+            // Clear slider-style start handle on top of the range overlay.
             drawRect(
                 color = rangeColor,
-                topLeft = Offset((startX - 1.dp.toPx() / 2f).coerceIn(0f, size.width - 1f), 0f),
-                size = Size(2.dp.toPx(), size.height),
+                topLeft = Offset((startX - 1.5.dp.toPx()).coerceIn(0f, size.width), 0f),
+                size = Size(3.dp.toPx(), size.height),
+            )
+            val thumbRadius = 8.dp.toPx()
+            val thumbCenter = Offset(
+                startX.coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius)),
+                size.height / 2f,
+            )
+            drawCircle(
+                color = thumbFill,
+                radius = thumbRadius,
+                center = thumbCenter,
+            )
+            drawCircle(
+                color = rangeColor,
+                radius = thumbRadius,
+                center = thumbCenter,
+                style = Stroke(width = 2.5.dp.toPx()),
             )
         }
     }

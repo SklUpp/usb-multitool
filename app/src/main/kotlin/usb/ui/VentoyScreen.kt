@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalFocusManager
@@ -85,12 +87,17 @@ private enum class DownloadPrompt {
     AlreadyLatest,
 }
 
+/** Ventoy sub-section, hoisted so returning from a Files picker or another tab keeps it. */
+internal enum class VentoySection { Install, Windows, Advanced }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VentoyScreen(
     state: AppUiState,
     onIntent: (UiIntent) -> Unit,
     modifier: Modifier = Modifier,
+    section: VentoySection = VentoySection.Install,
+    onSectionChange: (VentoySection) -> Unit = {},
     /** High-frequency operation ticker, so download bytes do not rebuild the shell. */
     progressFlow: StateFlow<OperationProgress?>? = null,
     onPickWindowsFile: (WindowsImportKind, String?) -> Unit = { _, _ -> },
@@ -213,27 +220,26 @@ fun VentoyScreen(
 
 
     val stateHolder = rememberSaveableStateHolder()
-    // 0 = Install, 1 = Windows, 2 = Advanced; remembered across tab/shell switches.
-    var ventoyTab by rememberSaveable { mutableStateOf(0) }
-
+    // Section lives in the shell so a Files pick round-trip (XML, ISO, config) returns
+    // to the exact subsection the user left, not to Install.
     // Only the active sub-tab is mounted; the catalog loaders above stay alive for all
     // of them, and each sub-tab keeps its own saveable scroll/draft state while hidden.
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             val tabLabels = listOf(
-                R.string.redesign_ventoy_tab_install,
-                R.string.redesign_ventoy_tab_windows,
-                R.string.redesign_ventoy_tab_extra,
+                VentoySection.Install to R.string.redesign_ventoy_tab_install,
+                VentoySection.Windows to R.string.redesign_ventoy_tab_windows,
+                VentoySection.Advanced to R.string.redesign_ventoy_tab_extra,
             )
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
             ) {
-                tabLabels.forEachIndexed { index, labelRes ->
+                tabLabels.forEachIndexed { index, (tab, labelRes) ->
                     SegmentedButton(
-                        selected = ventoyTab == index,
-                        onClick = { ventoyTab = index },
+                        selected = section == tab,
+                        onClick = { onSectionChange(tab) },
                         shape = SegmentedButtonDefaults.itemShape(
                             index = index,
                             count = tabLabels.size,
@@ -254,8 +260,8 @@ fun VentoyScreen(
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                when (ventoyTab) {
-                    0 -> stateHolder.SaveableStateProvider("ventoy_install") {
+                when (section) {
+                    VentoySection.Install -> stateHolder.SaveableStateProvider("ventoy_install") {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -315,7 +321,7 @@ fun VentoyScreen(
                             }
                         }
                     }
-                    1 -> stateHolder.SaveableStateProvider("ventoy_windows") {
+                    VentoySection.Windows -> stateHolder.SaveableStateProvider("ventoy_windows") {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -332,7 +338,7 @@ fun VentoyScreen(
                             )
                         }
                     }
-                    else -> stateHolder.SaveableStateProvider("ventoy_advanced") {
+                    VentoySection.Advanced -> stateHolder.SaveableStateProvider("ventoy_advanced") {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -349,22 +355,24 @@ fun VentoyScreen(
                                 onPickVentoySettingsFile = onPickVentoySettingsFile,
                             )
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            SectionCard(
+                                title = stringResource(R.string.redesign_ventoy_tools_title),
+                                collapsible = false,
                             ) {
-                                FilledTonalButton(
-                                    onClick = onOpenPlugins,
+                                VentoyToolRow(
+                                    glyph = Glyph.File,
+                                    title = stringResource(R.string.ventoy_plugins_open),
+                                    description = stringResource(R.string.redesign_ventoy_plugins_hint),
                                     enabled = state.actionsEnabled,
-                                    modifier = Modifier.weight(1f),
-                                ) { Text(stringResource(R.string.ventoy_plugins_open)) }
-                                FilledTonalButton(
-                                    onClick = onOpenMokGuide,
+                                    onClick = onOpenPlugins,
+                                )
+                                VentoyToolRow(
+                                    glyph = Glyph.Shield,
+                                    title = stringResource(R.string.ventoy_mok_open),
+                                    description = stringResource(R.string.redesign_ventoy_mok_hint),
                                     enabled = true,
-                                    modifier = Modifier.weight(1f),
-                                ) { Text(stringResource(R.string.ventoy_mok_open)) }
+                                    onClick = onOpenMokGuide,
+                                )
                             }
                         }
                     }
@@ -383,6 +391,65 @@ fun VentoyScreen(
                 ejected = state.ejected,
                 onRescan = { onIntent(UiIntent.RequestEjectRescan) },
                 onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
+            )
+        }
+    }
+}
+
+/** Compact clickable row used by the Ventoy Settings tools card. */
+@Composable
+private fun VentoyToolRow(
+    glyph: Glyph,
+    title: String,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = MaterialTheme.shapes.small
+    val contentAlpha = if (enabled) 1f else 0.38f
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GlyphIcon(
+                glyph = glyph,
+                size = 22.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            GlyphIcon(
+                glyph = Glyph.ChevronLeft,
+                size = 18.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+                modifier = Modifier.rotate(180f),
             )
         }
     }
@@ -1657,7 +1724,7 @@ private fun VentoyPersistenceCard(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = formatBinarySize(candidate.sizeBytes),
+                                        text = formatBinarySize(candidate.sizeBytes, state.numberLocale),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

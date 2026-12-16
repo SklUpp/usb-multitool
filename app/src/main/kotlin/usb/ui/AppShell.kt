@@ -246,6 +246,11 @@ fun AppShell(
         val navigation = rememberSaveable(saver = ShellNavigationMemorySaver) {
             ShellNavigationMemory()
         }
+        var ventoySectionName by rememberSaveable { mutableStateOf(VentoySection.Install.name) }
+        val ventoySection = remember(ventoySectionName) {
+            VentoySection.entries.firstOrNull { it.name == ventoySectionName }
+                ?: VentoySection.Install
+        }
         val currentRoute = navigation.currentRoute
         val journalOpen = currentRoute == AppRoute.Logs
         val settingsOpen = currentRoute == AppRoute.Settings
@@ -590,6 +595,8 @@ fun AppShell(
                             onOpenVentoyMokGuide = {
                                 navigation.push(AppRoute.VentoyMokGuide)
                             },
+                            ventoySection = ventoySection,
+                            onVentoySectionChange = { ventoySectionName = it.name },
                             onExportDiagnostics = onExportDiagnostics,
                             versionName = installedVersion,
                             journalOpen = journalOpen,
@@ -805,9 +812,12 @@ fun AppShell(
                 state = state,
                 fallbackOperation = state.operation,
                 progressFlow = progressFlow,
-                journalFlow = journalFlow,
                 onIntent = onIntent,
                 onDismiss = { statusDialogOpen = false },
+                onOpenJournal = {
+                    statusDialogOpen = false
+                    if (navigation.currentRoute != AppRoute.Logs) openLog()
+                },
             )
         }
 
@@ -1391,9 +1401,8 @@ private fun RunningExitAlertDialog(
 }
 
 /**
- * Centred status details. Title and one compact operation line stay fixed; only the
- * current operation's tail of the shell journal scrolls, so a long journal never pushes
- * Close out of reach. Cancel keeps its confirmation; Close only dismisses.
+ * Minimal status details for the active operation: title, state, current progress and at
+ * most the integrity/failure fact. The journal is a separate screen, never duplicated here.
  */
 @Composable
 private fun StatusDialog(
@@ -1401,36 +1410,19 @@ private fun StatusDialog(
     fallbackOperation: OperationProgress?,
     /** High-frequency ticker value; status must not wait for a root-state rebuild. */
     progressFlow: StateFlow<OperationProgress?>?,
-    /** The single shell journal; the dialog filters it by the current operation token. */
-    journalFlow: StateFlow<List<JournalEntry>>?,
     onIntent: (UiIntent) -> Unit,
     onDismiss: () -> Unit,
+    onOpenJournal: () -> Unit,
 ) {
     val op = rememberLiveOperation(fallbackOperation, progressFlow)
-    val entries = journalFlow?.collectAsState()?.value ?: emptyList()
-    val operationLines = remember(entries, op?.token) {
-        operationJournalLines(entries, op?.token)
-    }
+    val facts = rememberOperationStatusFacts(op, state.diskSectorSize, state.numberLocale)
     val cancelable = OperationPresentation.isCancelable(op)
     var cancelTarget by remember(op?.token) { mutableStateOf<OperationProgress?>(null) }
     val closeLabel = stringResource(R.string.shell_status_close)
-    val failureText = op?.failure
-        ?.takeIf { it != OperationFailure.Cancelled }
-        ?.let { OperationPresentation.failureText(it) }
-    val opLine = op?.let {
-        listOfNotNull(
-            OperationPresentation.label(it.title),
-            OperationPresentation.stateLabel(it.state, it.phase),
-        ).joinToString(" — ")
-    }
+    val journalLabel = stringResource(R.string.status_dialog_open_journal)
     val statusLine = state.statusMessage?.localized()
-    val readback = op?.let {
-        rawReadbackSummary(it, state.diskSectorSize, LocalContext.current.resources)
-    }
-    val detailLine = failureText
-        ?: readback
-        ?: op?.resultMessage
-        ?: statusLine
+    val statusAlreadyShown = statusLine != null && facts?.result == statusLine
+    val running = op?.state == OperationState.Running || op?.state == OperationState.Queued
     // Closing a finished operation retires it; a running one only hides the dialog so
     // the active bar and cancel action stay reachable.
     val closeAndRetire: () -> Unit = {
@@ -1442,73 +1434,60 @@ private fun StatusDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = stringResource(R.string.status_dialog_title),
-                    style = MaterialTheme.typography.titleMedium,
+                    text = facts?.name ?: stringResource(R.string.status_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading() },
                 )
-                opLine?.let {
+                facts?.state?.let {
                     Text(
                         text = it,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                detailLine?.let {
+                facts?.let { current ->
+                    if (running) {
+                        current.progress?.takeIf { it.isNotBlank() }?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    current.readback?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = current.readbackTone.contentColor(),
+                        )
+                    }
+                    current.result?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = current.resultTone.contentColor(),
+                        )
+                    }
+                }
+                if (!statusAlreadyShown && statusLine != null) {
                     Text(
-                        text = it,
+                        text = statusLine,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (failureText != null) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (operationLines.isNotEmpty()) {
-                    val journalState = rememberLazyListState()
-                    LaunchedEffect(operationLines.size) {
-                        // Reading back through history must survive new lines; only follow
-                        // the tail when the user is already there (or on first layout).
-                        val lastIndex = operationLines.lastIndex
-                        val lastVisible = journalState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-                        if (lastVisible == null || lastVisible >= lastIndex - 2) {
-                            journalState.animateScrollToItem(lastIndex)
-                        }
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        shape = MaterialTheme.shapes.small,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        LazyColumn(
-                            state = journalState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 320.dp)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            items(
-                                count = operationLines.size,
-                                // Ring buffer: index is unique and stable for one snapshot.
-                                key = { index -> index },
-                                contentType = { "log-line" },
-                            ) { index ->
-                                val line = operationLines[index]
-                                JournalLine(row = remember(line) { journalRow(line) })
-                            }
-                        }
-                    }
-                }
+                TextButton(
+                    onClick = {
+                        closeAndRetire()
+                        onOpenJournal()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(journalLabel) }
             }
         },
         confirmButton = {

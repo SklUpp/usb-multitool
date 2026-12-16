@@ -105,7 +105,7 @@ import usb.multitool.R
 private const val MAGNET_THRESHOLD_MIB = 0.8f
 
 /** Minimum visual width of a nonzero map segment, capped by width/segment count. */
-private const val MIN_SEGMENT_WIDTH_DP = 16f
+private const val MIN_SEGMENT_WIDTH_DP = 24f
 
 /** Segments at least this wide draw their own short name inside the map. */
 private const val SEGMENT_LABEL_MIN_WIDTH_DP = 48f
@@ -1385,27 +1385,6 @@ fun PartitionsScreen(
                 }
             }
 
-            selected?.let { live ->
-                item(key = "selected-partition-card", contentType = "selected") {
-                    SelectedPartitionCard(
-                        state = state,
-                        selected = live,
-                        blockedHint = blockedHint,
-                        showBlockedHint = !(
-                            live.readOnly && live.displayEfi &&
-                                !state.partitionTableAmbiguous &&
-                                !state.partitionTableDamaged &&
-                                state.tableValid
-                        ),
-                        onActions = { actionsSheetOpen = true },
-                        onOpenInFiles = {
-                            onIntent(UiIntent.SelectPartition(live.id))
-                            onIntent(UiIntent.SelectTab(ShellTab.Files))
-                        },
-                    )
-                }
-            }
-
             if (overlaps.isNotEmpty()) {
                 item(key = "partition-overlaps", contentType = "overlaps") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1502,12 +1481,32 @@ fun PartitionsScreen(
                     key = { partition -> "partition-${partition.id}" },
                     contentType = { _ -> "partition-row" },
                 ) { partition ->
-                    PartitionListRow(
-                        state = state,
-                        partition = partition,
-                        selected = partition.id == state.selectedPartitionId,
-                        onSelect = { onIntent(UiIntent.SelectPartition(partition.id)) },
-                    )
+                    val isSelected = partition.id == state.selectedPartitionId
+                    if (isSelected) {
+                        SelectedPartitionCard(
+                            state = state,
+                            selected = partition,
+                            blockedHint = blockedHint,
+                            showBlockedHint = !(
+                                partition.readOnly && partition.displayEfi &&
+                                    !state.partitionTableAmbiguous &&
+                                    !state.partitionTableDamaged &&
+                                    state.tableValid
+                            ),
+                            onActions = { actionsSheetOpen = true },
+                            onOpenInFiles = {
+                                onIntent(UiIntent.SelectPartition(partition.id))
+                                onIntent(UiIntent.SelectTab(ShellTab.Files))
+                            },
+                        )
+                    } else {
+                        PartitionListRow(
+                            state = state,
+                            partition = partition,
+                            selected = false,
+                            onSelect = { onIntent(UiIntent.SelectPartition(partition.id)) },
+                        )
+                    }
                 }
             }
 
@@ -1802,10 +1801,13 @@ private fun SelectedPartitionCard(
             DeviceIdentity.formatCapacity(space.usedBytes, state.numberLocale),
         )
     } ?: partitionUsageLabel(state, selected).takeIf { it != "—" }
+    val cardShape = MaterialTheme.shapes.medium
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.fillMaxWidth(),
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.primary, cardShape),
     ) {
         Column(
             modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
@@ -1990,20 +1992,12 @@ private fun PartitionListRow(
 ) {
     val shape = MaterialTheme.shapes.small
     val container = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer
+        MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }
-    val content = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val secondary = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val content = MaterialTheme.colorScheme.onSurface
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val filesystem = partition.filesystemLabel.ifEmpty { "—" }
     val size = partitionSizeText(state, partition) ?: "—"
     Surface(
@@ -2012,6 +2006,13 @@ private fun PartitionListRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.primary, shape)
+                } else {
+                    Modifier
+                },
+            )
             .selectable(
                 selected = selected,
                 enabled = state.actionsEnabled,
@@ -2756,6 +2757,7 @@ private fun RawWriteSection(
                     state.imageUri,
                     state.stagedRawImagePath,
                 ) { mutableStateOf(false) }
+                val rawAdvancedSection: @Composable () -> Unit = {
                 TextButton(
                     onClick = { rawAdvancedOpen = !rawAdvancedOpen },
                     modifier = Modifier.fillMaxWidth(),
@@ -2956,6 +2958,7 @@ private fun RawWriteSection(
                         }
                     }
                 }
+                }
                 if (geometry == null) {
                     EmptyHint(
                         stringResource(R.string.raw_write_geometry_unavailable),
@@ -2997,17 +3000,6 @@ private fun RawWriteSection(
                             null
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            state.device?.let { device ->
-                                device.displayName(state.numberLocale)
-                            }?.let { name ->
-                                Text(
-                                    text = name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                             Text(
                                 text = if (sizeText != null) {
                                     stringResource(
@@ -3028,23 +3020,27 @@ private fun RawWriteSection(
                                 style = monoFacts,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            rangeAssessment?.message?.let { warning ->
-                                Text(
-                                    text = warning,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (rangeAssessment.ok) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    } else {
-                                        MaterialTheme.colorScheme.error
-                                    },
-                                    modifier = if (rangeAssessment.ok) {
-                                        Modifier
-                                    } else {
-                                        Modifier.semantics {
-                                            liveRegion = LiveRegionMode.Polite
-                                        }
-                                    },
-                                )
+                            rangeAssessment?.let { assessment ->
+                                assessment.message
+                                    ?.takeIf { !assessment.ok || range.startLba == 0UL }
+                                    ?.let { warning ->
+                                    Text(
+                                        text = warning,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (assessment.ok) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        },
+                                        modifier = if (assessment.ok) {
+                                            Modifier
+                                        } else {
+                                            Modifier.semantics {
+                                                liveRegion = LiveRegionMode.Polite
+                                            }
+                                        },
+                                    )
+                                }
                             }
                             val attachment = state.device?.let {
                                 RangeProbeAttachment(
@@ -3147,6 +3143,8 @@ private fun RawWriteSection(
                             }
                         }
                     }
+
+                    rawAdvancedSection()
 
                     // The draft start is aligned before planning, so this is a guard for
                     // any future plan source; an unaligned ready range must not reach the
@@ -3509,8 +3507,12 @@ private fun PartitionSelectStrip(
         )
         return
     }
-    if (segments.isEmpty()) return
-    if (diskSectorCount == 0UL || segments.all { segmentSpan(it) == 0UL }) return
+    // Leading/trailing unallocated metadata gaps must not render as empty side bars
+    // or steal minimum width from real partitions. Only partitions and actionable free
+    // regions are drawn; widths normalize over those visible segments.
+    val visibleSegments = segments.filter { it.partition != null || it.free != null }
+    if (visibleSegments.isEmpty()) return
+    if (diskSectorCount == 0UL || visibleSegments.all { segmentSpan(it) == 0UL }) return
 
     val selectedFill = MaterialTheme.colorScheme.primary
     val selectedBorder = MaterialTheme.colorScheme.onSurface
@@ -3519,15 +3521,14 @@ private fun PartitionSelectStrip(
     val reservedFill = MaterialTheme.colorScheme.secondaryContainer
     val freeFill = MaterialTheme.colorScheme.surfaceContainerHighest
     val freeInk = MaterialTheme.colorScheme.onSurfaceVariant
-    val gapFill = MaterialTheme.colorScheme.surfaceContainer
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
     val stripShape = RoundedCornerShape(10.dp)
     val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
     // Formatting is pure but not free; a selection change must not re-format every
     // partition on a 128-partition stick.
-    val sizeLabels = remember(segments, sectorBytes, state.numberLocale) {
+    val sizeLabels = remember(visibleSegments, sectorBytes, state.numberLocale) {
         val maxSectors = Long.MAX_VALUE.toULong() / sectorBytes
-        segments.map { segment ->
+        visibleSegments.map { segment ->
             formatBinarySize(
                 (segmentSpan(segment).coerceAtMost(maxSectors) * sectorBytes).toLong(),
                 state.numberLocale,
@@ -3545,9 +3546,9 @@ private fun PartitionSelectStrip(
             .border(1.dp, outlineVariant, stripShape),
     ) {
         val stripWidth = maxWidth
-        val fractions = remember(segments, stripWidth) {
+        val fractions = remember(visibleSegments, stripWidth) {
             allocateSegmentFractions(
-                spans = segments.map(::segmentSpan),
+                spans = visibleSegments.map(::segmentSpan),
                 availableWidthDp = stripWidth.value,
                 minSegmentDp = MIN_SEGMENT_WIDTH_DP,
             )
@@ -3571,11 +3572,10 @@ private fun PartitionSelectStrip(
         // tiny nonzero partitions a minimum visible slice, and the same allocation drives
         // both the Canvas geometry and the hit targets below.
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(color = gapFill, size = size)
             val borderInset = 2.dp.toPx()
             val borderWidth = 2.dp.toPx()
             val cornerRadius = 6.dp.toPx()
-            segments.forEachIndexed { index, segment ->
+            visibleSegments.forEachIndexed { index, segment ->
                 val start = size.width * startFractions[index]
                 val width = size.width * fractions[index]
                 if (width <= 0f) return@forEachIndexed
@@ -3593,8 +3593,7 @@ private fun PartitionSelectStrip(
                     } else {
                         partitionFill.copy(alpha = 0.68f)
                     }
-                    free != null -> freeFill
-                    else -> gapFill
+                    else -> freeFill
                 }
                 drawRect(
                     color = fill,
@@ -3639,7 +3638,7 @@ private fun PartitionSelectStrip(
                 }
             }
         }
-        segments.forEachIndexed { index, segment ->
+        visibleSegments.forEachIndexed { index, segment ->
             val partition = segment.partition ?: return@forEachIndexed
             if (widthsDp[index] >= SEGMENT_LABEL_MIN_WIDTH_DP) {
                 val isSelected = partition.id == state.selectedPartitionId
@@ -3677,7 +3676,7 @@ private fun PartitionSelectStrip(
                 .fillMaxSize()
                 .selectableGroup(),
         ) {
-            segments.forEachIndexed { index, segment ->
+            visibleSegments.forEachIndexed { index, segment ->
                 val partition = segment.partition
                 val free = segment.free
                 val isSelected = partition != null && partition.id == state.selectedPartitionId
@@ -3740,23 +3739,34 @@ private fun PartitionSelectStrip(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val hasSelected = visibleSegments.any { it.partition?.id == state.selectedPartitionId }
+        val hasOtherPartition = visibleSegments.any {
+            it.partition != null && it.partition.id != state.selectedPartitionId
+        }
+        val hasFree = visibleSegments.any { it.free != null }
         FlowRow(
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            StripLegend(
-                color = selectedFill,
-                label = stringResource(R.string.partitions_strip_legend_selected),
-            )
-            StripLegend(
-                color = partitionFill,
-                label = stringResource(R.string.partitions_strip_legend_partition),
-            )
-            StripLegend(
-                color = freeFill,
-                label = stringResource(R.string.partitions_strip_free),
-            )
+            if (hasSelected) {
+                StripLegend(
+                    color = selectedFill,
+                    label = stringResource(R.string.partitions_strip_legend_selected),
+                )
+            }
+            if (hasOtherPartition) {
+                StripLegend(
+                    color = partitionFill,
+                    label = stringResource(R.string.partitions_strip_legend_partition),
+                )
+            }
+            if (hasFree) {
+                StripLegend(
+                    color = freeFill,
+                    label = stringResource(R.string.partitions_strip_free),
+                )
+            }
         }
         InfoHelpButton(
             infoTitle = mapInfoTitle,

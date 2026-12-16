@@ -23,10 +23,10 @@
     <string name="vd_diag_create_rescue_hint">Сохранить текущие секторы и карту накопителя.</string>
     <string name="vd_diag_create_gpt_hint">Сохранить основную и резервную таблицы GPT.</string>
     <string name="vd_diag_restore_files_hint">Файлы читаются с накопителя или телефона.</string>
-    <string name="vd_diag_pick_rescue_file">Образ или карта…</string>
-    <string name="vd_diag_pick_rescue_folder">Папка…</string>
+    <string name="vd_diag_pick_rescue_file">Выбрать образ или карту…</string>
+    <string name="vd_diag_pick_rescue_folder">Выбрать папку…</string>
     <string name="vd_diag_pick_map_button">Выбрать карту…</string>
-    <string name="vd_diag_pick_gpt_file_button">Файл GPT…</string>
+    <string name="vd_diag_pick_gpt_file_button">Выбрать файл GPT…</string>
     <string name="vd_diag_clear_button">Очистить</string>
 
     <!-- Экспорт отчёта диагностики: формат и серийный номер накопителя. -->

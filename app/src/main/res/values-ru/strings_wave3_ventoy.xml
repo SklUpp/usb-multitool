@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="confirm_ventoy_install_erases">Установка сотрет все данные на накопителе.</string>
+    <string name="confirm_ventoy_install_erases">Установка сотрёт все данные на накопителе.</string>
     <string name="confirm_ventoy_update_preserves">ISO сохраняются. Загрузчик перезаписывается: при обрыве диск не запустится до повтора.</string>
     <string name="settings_import_apply">Записать этот файл на флешку</string>
     <string name="settings_import_copy_to_default">Скопировать в /ventoy/ventoy.json</string>

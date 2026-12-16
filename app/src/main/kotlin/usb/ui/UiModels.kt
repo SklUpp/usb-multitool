@@ -95,8 +95,9 @@ data class DeviceIdentity(
             )
 
         fun formatCapacity(bytes: ULong, locale: Locale = Locale.US): String {
-            if (bytes < 1024uL) return "$bytes B"
-            val unit = capacityUnit(bytes)
+            val ru = locale.language == "ru"
+            if (bytes < 1024uL) return "$bytes " + if (ru) "Б" else "B"
+            val unit = capacityUnit(bytes, ru)
             return String.format(
                 locale,
                 unit.pattern,
@@ -106,13 +107,19 @@ data class DeviceIdentity(
 
         private class CapacityUnit(val pattern: String, val divisor: Double, val suffix: String)
 
-        private fun capacityUnit(bytes: ULong): CapacityUnit =
+        private fun capacityUnit(bytes: ULong, ru: Boolean): CapacityUnit =
             when {
-                bytes < 1024uL * 1024uL -> CapacityUnit("%.1f", 1024.0, "KiB")
-                bytes < 1024uL * 1024uL * 1024uL -> CapacityUnit("%.1f", 1024.0 * 1024.0, "MiB")
+                bytes < 1024uL * 1024uL ->
+                    CapacityUnit("%.1f", 1024.0, if (ru) "КиБ" else "KiB")
+                bytes < 1024uL * 1024uL * 1024uL ->
+                    CapacityUnit("%.1f", 1024.0 * 1024.0, if (ru) "МиБ" else "MiB")
                 bytes < 1024uL * 1024uL * 1024uL * 1024uL ->
-                    CapacityUnit("%.2f", 1024.0 * 1024.0 * 1024.0, "GiB")
-                else -> CapacityUnit("%.2f", 1024.0 * 1024.0 * 1024.0 * 1024.0, "TiB")
+                    CapacityUnit("%.2f", 1024.0 * 1024.0 * 1024.0, if (ru) "ГиБ" else "GiB")
+                else -> CapacityUnit(
+                    "%.2f",
+                    1024.0 * 1024.0 * 1024.0 * 1024.0,
+                    if (ru) "ТиБ" else "TiB",
+                )
             }
     }
 }

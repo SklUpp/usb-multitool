@@ -8,7 +8,7 @@
     <!-- Подзаголовок разметки: точные MiB · LBA start–end · счётчик (спец.). -->
     <string name="partitions_layout_subtitle">%1$s · LBA %2$s–%3$s · %4$s</string>
     <!-- Точная ёмкость в целых MiB для подзаголовка. -->
-    <string name="partitions_layout_mib">%1$s MiB</string>
+    <string name="partitions_layout_mib">%1$s МиБ</string>
     <!-- Фрагмент числа спец. разделов в подзаголовке. -->
     <plurals name="partitions_layout_special_count">
         <item quantity="one">%1$d спец.</item>
@@ -23,5 +23,5 @@
     <string name="op_phase_write">Запись</string>
     <string name="op_phase_sync">Синхронизация</string>
     <string name="op_phase_verify">Проверка</string>
-    <string name="partitions_raw_binding">LBA %1$s–%2$s · секторов: %3$s · %4$s–%5$s MiB</string>
+    <string name="partitions_raw_binding">LBA %1$s–%2$s · секторов: %3$s · %4$s–%5$s МиБ</string>
 </resources>

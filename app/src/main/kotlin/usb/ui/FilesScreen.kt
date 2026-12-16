@@ -1296,7 +1296,9 @@ private fun FolderSubblock(
     val searchDescription = stringResource(R.string.files_filter_hint)
     val sortDescription = stringResource(R.string.files_sort_label)
     val selectDescription = stringResource(R.string.files_redesign_select_toolbar)
+    val folderMoreDescription = stringResource(R.string.files_folder_more)
     var sortOpen by remember { mutableStateOf(false) }
+    var folderMoreOpen by remember { mutableStateOf(false) }
     val sortOptions = listOf(
         FilesSortOrder.NameAsc to stringResource(R.string.files_sort_name_asc),
         FilesSortOrder.NameDesc to stringResource(R.string.files_sort_name_desc),
@@ -1435,26 +1437,47 @@ private fun FolderSubblock(
                         }
                     }
                 }
-                FolderActionButton(
-                    glyph = Glyph.Refresh,
-                    description = refreshDescription,
-                    enabled = canAct,
-                    onClick = onRefresh,
-                )
-                if (hasSelectableFiles) {
+                Box {
                     FolderActionButton(
-                        glyph = Glyph.Check,
-                        description = selectDescription,
+                        glyph = Glyph.More,
+                        description = folderMoreDescription,
                         enabled = canAct,
-                        onClick = onStartSelection,
+                        onClick = { folderMoreOpen = true },
                     )
+                    DropdownMenu(
+                        expanded = folderMoreOpen,
+                        onDismissRequest = { folderMoreOpen = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(refreshDescription) },
+                            leadingIcon = { GlyphIcon(Glyph.Refresh, size = 20.dp) },
+                            onClick = {
+                                folderMoreOpen = false
+                                onRefresh()
+                            },
+                        )
+                        if (hasSelectableFiles) {
+                            DropdownMenuItem(
+                                text = { Text(selectDescription) },
+                                leadingIcon = { GlyphIcon(Glyph.Check, size = 20.dp) },
+                                onClick = {
+                                    folderMoreOpen = false
+                                    onStartSelection()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(newFolderDescription) },
+                            leadingIcon = { GlyphIcon(Glyph.FolderPlus, size = 20.dp) },
+                            enabled = canWrite,
+                            onClick = {
+                                folderMoreOpen = false
+                                onNewFolder()
+                            },
+                        )
+                    }
                 }
-                FolderActionButton(
-                    glyph = Glyph.FolderPlus,
-                    description = newFolderDescription,
-                    enabled = canWrite,
-                    onClick = onNewFolder,
-                )
             }
         }
     }

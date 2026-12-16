@@ -68,7 +68,7 @@ internal fun StatusTone.contentColor(): Color =
  * ([operationProgressFacts]), readback verdict, result. Missing values stay null and are
  * omitted by the renderer instead of printing an empty or placeholder line.
  */
-private data class OperationStatusFacts(
+internal data class OperationStatusFacts(
     val name: String,
     val state: String,
     val progress: String?,
@@ -142,7 +142,7 @@ internal fun UiMessage.isErrorStatus(): Boolean = when (this) {
 }
 
 @Composable
-private fun rememberOperationStatusFacts(
+internal fun rememberOperationStatusFacts(
     operation: OperationProgress?,
     diskSectorSize: Int,
     numberLocale: Locale = Locale.US,

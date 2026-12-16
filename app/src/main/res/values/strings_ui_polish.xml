@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="theme_system">System default</string>
-    <string name="smart_read_start">Start SMART read</string>
-    <string name="msg_copied">Copied</string>
+    <string name="files_folder_more">Folder actions</string>
     <string name="files_preview_copy_path">Copy path</string>
     <string name="files_preview_copy_text">Copy text</string>
-    <string name="ventoy_mok_copy_path">Copy certificate path</string>
+    <string name="msg_copied">Copied</string>
+    <string name="smart_read_start">Start SMART read</string>
+    <string name="theme_system">System default</string>
+    <string name="ventoy_mok_copy_path">Copy path</string>
 </resources>

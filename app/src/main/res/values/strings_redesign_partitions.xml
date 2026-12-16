@@ -12,5 +12,5 @@
     <string name="partitions_redesign_usage">Free %1$s · used %2$s</string>
     <!-- Help for map colours and minimum segment width. -->
     <string name="partitions_redesign_map_help_title">Map colours</string>
-    <string name="partitions_redesign_map_help_text">Special and reserved partitions use their own tones; unallocated LBA gaps are muted. Narrow segments keep a minimum visual width so small partitions stay tappable.</string>
+    <string name="partitions_redesign_map_help_text">The selected partition is highlighted; other partitions use distinct tones. Free regions are marked with «+» — tap one to create a partition. Narrow partitions stay visible and tappable, with details available in the list below.</string>
 </resources>

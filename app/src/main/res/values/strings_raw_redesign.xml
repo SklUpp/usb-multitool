@@ -12,4 +12,5 @@
     <string name="partitions_raw_redesign_range_no_size">LBA %1$s–%2$s · %3$s sectors</string>
     <string name="partitions_raw_redesign_action">Write image</string>
     <string name="partitions_raw_redesign_help">About raw write</string>
+    <string name="raw_map_legend_service">Metadata</string>
 </resources>

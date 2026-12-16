@@ -3,7 +3,10 @@
     <!-- Ventoy sub-tabs, persistence wizard, and global settings editor redesign. -->
     <string name="redesign_ventoy_tab_install">Install</string>
     <string name="redesign_ventoy_tab_windows">Windows</string>
-    <string name="redesign_ventoy_tab_extra">Advanced</string>
+    <string name="redesign_ventoy_tab_extra">Settings</string>
+    <string name="redesign_ventoy_tools_title">Tools</string>
+    <string name="redesign_ventoy_plugins_hint">Theme, boot menu aliases and file injection</string>
+    <string name="redesign_ventoy_mok_hint">How to enroll a Secure Boot key</string>
     <string name="redesign_ventoy_persistence_title">Persistence data (.dat)</string>
     <string name="redesign_ventoy_persistence_step">Step %1$d of 3 · %2$s</string>
     <string name="redesign_ventoy_persistence_step_iso">Choose ISO</string>
@@ -19,6 +22,6 @@
     <string name="redesign_ventoy_editor_changes">Changed: %1$d</string>
     <string name="redesign_ventoy_official_empty">No official keys set.</string>
     <string name="redesign_ventoy_custom_empty">No custom keys set.</string>
-    <string name="redesign_ventoy_editor_open">Settings editor</string>
+    <string name="redesign_ventoy_editor_open">Open settings editor</string>
     <string name="redesign_ventoy_settings_missing">No ventoy.json yet; defaults apply.</string>
 </resources>

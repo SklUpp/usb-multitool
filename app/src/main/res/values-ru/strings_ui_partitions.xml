@@ -11,9 +11,9 @@
     <string name="partitions_create_abs_range">Абсолютный LBA %1$s–%2$s.</string>
     <string name="partitions_create_preset_size">%1$s · %2$s</string>
     <string name="partitions_create_preset_gib">%1$d ГиБ</string>
-    <string name="partitions_create_reason_no_space">Нет свободного места от 1 МиБ. Сначала уменьшите или удалите раздел.</string>
+    <string name="partitions_create_reason_no_space">Нет свободного места размером от 1 МиБ. Сначала уменьшите или удалите раздел.</string>
     <string name="partitions_create_reason_table">Таблица разделов не читается; создание раздела заблокировано.</string>
-    <string name="partitions_create_reason_damaged">Сначала восстановите поврежденную таблицу разделов.</string>
+    <string name="partitions_create_reason_damaged">Сначала восстановите повреждённую таблицу разделов.</string>
     <string name="partitions_create_capsule_erases">Смена схемы стирает таблицу разделов и все разделы на диске.</string>
 
     <!-- Полоса разметки: произносимая файловая система, если раздел её не имеет. -->
@@ -27,7 +27,7 @@
     <string name="partitions_raw_write_blocked_heading">Запись недоступна:</string>
     <string name="partitions_raw_write_reason_busy">Дождитесь завершения текущей операции.</string>
     <string name="partitions_raw_write_reason_start">Укажите корректный начальный LBA.</string>
-    <string name="partitions_raw_write_reason_source">Размер образа еще неизвестен; повторите измерение.</string>
+    <string name="partitions_raw_write_reason_source">Размер образа ещё неизвестен; повторите измерение.</string>
     <string name="partitions_raw_write_reason_unaligned">Диапазон начинается не с выровненного LBA.</string>
     <string name="partitions_raw_field_lba_invalid">Укажите целое число логических блоков.</string>
     <string name="partitions_raw_field_mib_invalid">Укажите значение в МиБ, например 512 или 512,5.</string>
@@ -37,8 +37,8 @@
 
     <!-- Действия с выбранным разделом: причины для каждой строки и устаревшая цель. -->
     <string name="partitions_actions_reason_busy">Дождитесь завершения текущей операции.</string>
-    <string name="partitions_actions_reason_table">Не удается прочитать таблицу разделов.</string>
-    <string name="partitions_actions_reason_damaged">Сначала восстановите поврежденную таблицу разделов.</string>
+    <string name="partitions_actions_reason_table">Не удаётся прочитать таблицу разделов.</string>
+    <string name="partitions_actions_reason_damaged">Сначала восстановите повреждённую таблицу разделов.</string>
     <string name="partitions_actions_reason_ambiguous">Разметка неоднозначна; устраните это в разделе «Диагностика».</string>
     <string name="partitions_actions_reason_read_only">Этот раздел доступен только для чтения.</string>
     <string name="partitions_actions_reason_geometry">Геометрия раздела неизвестна.</string>
