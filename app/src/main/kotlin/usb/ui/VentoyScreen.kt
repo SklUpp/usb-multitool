@@ -1087,6 +1087,23 @@ private fun VentoyPersistenceCard(
     var datDialog by remember { mutableStateOf(false) }
     var datDraft by remember { mutableStateOf("") }
 
+    // Candidates and file picks can arrive after the first composition (stick scan or
+    // picker return). Fill the default once they exist, but never overwrite a path the
+    // user already selected, and keep the manual .dat path rule from the ISO dialog.
+    LaunchedEffect(deviceIdentity, attachGeneration, pickedImage, imageCandidates) {
+        if (isoPath.isNotBlank()) return@LaunchedEffect
+        val previousDerived = persistenceDatPath(isoPath)
+        val candidatePath = pickedImage?.takeIf(::isPersistenceImage)
+            ?: imageCandidates.firstOrNull()?.path
+            ?: return@LaunchedEffect
+        isoPath = candidatePath
+        if (isoDraft.isBlank()) isoDraft = candidatePath
+        if (datAuto || datPath.isBlank() || datPath == previousDerived) {
+            datPath = persistenceDatPath(candidatePath)
+            datAuto = true
+        }
+    }
+
     val size = sizeText.toIntOrNull()
     val digest = state.ventoyIsoSha256[isoPath]
     val hashing = state.ventoyIsoHashingPath == isoPath

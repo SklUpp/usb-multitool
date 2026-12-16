@@ -3,6 +3,7 @@ package usb.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -505,6 +506,19 @@ internal fun VentoyPluginsRoute(
     var removeAutoMemdisk by rememberSaveable(draftKey) { mutableStateOf(false) }
     var removeInjection by rememberSaveable(draftKey) { mutableStateOf(false) }
     var removeConfirmOpen by remember { mutableStateOf(false) }
+    var discardConfirm by remember(draftKey) { mutableStateOf(false) }
+    // Saved draft baseline: starts from state.ventoyPlugins, then tracks each file read
+    // and successful Save so Back only prompts when the visible draft really changed.
+    var savedBaseline by remember(draftKey) {
+        mutableStateOf(
+            state.ventoyPlugins.copy(
+                removeTheme = false,
+                removeMenuAlias = false,
+                removeAutoMemdisk = false,
+                removeInjection = false,
+            ),
+        )
+    }
     // The host always edits the default /ventoy/ventoy.json; a custom global settings
     // source must not look as if these fields belong to it.
     val editsDefaultFile = state.ventoySettingsSource == VentoySettingsSource.Default
@@ -567,6 +581,14 @@ internal fun VentoyPluginsRoute(
             if (injectionImage.isBlank()) injectionImage = injection.imagePath
             if (injectionArchive.isBlank()) injectionArchive = injection.archivePath
         }
+        savedBaseline = VentoyPluginSettings(
+            themeFile = loaded.themeFile.orEmpty().trim(),
+            menuAliasImage = loaded.menuAlias.firstOrNull()?.imagePath.orEmpty().trim(),
+            menuAliasLabel = loaded.menuAlias.firstOrNull()?.alias.orEmpty().trim(),
+            autoMemdiskImage = loaded.autoMemdisk.firstOrNull().orEmpty().trim(),
+            injectionImage = loaded.injection.firstOrNull()?.imagePath.orEmpty().trim(),
+            injectionArchive = loaded.injection.firstOrNull()?.archivePath.orEmpty().trim(),
+        )
     }
     val draft = VentoyPluginSettings(
         themeFile = themeFile.trim(),
@@ -584,6 +606,20 @@ internal fun VentoyPluginsRoute(
         menuAliasImage.isBlank() != menuAliasLabel.isBlank()
     val injectionHalfFilled = !removeInjection &&
         injectionImage.isBlank() != injectionArchive.isBlank()
+    val draftDirty = draft != savedBaseline
+    fun requestBack() {
+        if (draftDirty) discardConfirm = true else onBack()
+    }
+    fun submitSave() {
+        val submitted = draft
+        // The reducer makes this draft the saved baseline; mirror it locally so Back
+        // stays quiet until the post-save re-read refreshes the file baseline.
+        savedBaseline = submitted
+        onIntent(UiIntent.SaveVentoyPlugins(submitted))
+    }
+    BackHandler(enabled = draftDirty && !discardConfirm) {
+        discardConfirm = true
+    }
     val focusManager = LocalFocusManager.current
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -592,7 +628,7 @@ internal fun VentoyPluginsRoute(
         Column(Modifier.fillMaxSize()) {
             RouteTopAppBar(
                 title = stringResource(R.string.ventoy_plugins_title),
-                onBack = onBack,
+                onBack = ::requestBack,
             )
             Column(
                 modifier = Modifier
@@ -802,7 +838,7 @@ internal fun VentoyPluginsRoute(
                 FilledTonalButton(
                     onClick = {
                         if (removesAnySection) removeConfirmOpen = true
-                        else onIntent(UiIntent.SaveVentoyPlugins(draft))
+                        else submitSave()
                     },
                     enabled = state.actionsEnabled && editsDefaultFile && sectionsLoaded &&
                         !draft.isEmpty && !menuAliasHalfFilled && !injectionHalfFilled,
@@ -835,7 +871,7 @@ internal fun VentoyPluginsRoute(
                 TextButton(
                     onClick = {
                         removeConfirmOpen = false
-                        onIntent(UiIntent.SaveVentoyPlugins(draft))
+                        submitSave()
                     },
                 ) { Text(stringResource(R.string.vd_plugins_remove_confirm_action)) }
             },
@@ -843,6 +879,28 @@ internal fun VentoyPluginsRoute(
                 TextButton(onClick = { removeConfirmOpen = false }) {
                     Text(stringResource(R.string.vd_plugins_remove_cancel))
                 }
+            },
+        )
+    }
+    if (discardConfirm) {
+        AppAlertDialog(
+            onDismissRequest = { discardConfirm = false },
+            title = { Text(stringResource(R.string.editor_discard_title)) },
+            text = { Text(stringResource(R.string.editor_discard_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        discardConfirm = false
+                        onBack()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.editor_discard_confirm)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { discardConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.editor_discard_stay)) }
             },
         )
     }
