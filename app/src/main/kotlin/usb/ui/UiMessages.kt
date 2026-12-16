@@ -636,16 +636,17 @@ internal fun helpBlocks(text: String): List<AnnotatedString> =
 @Composable
 fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationLine> {
     val actionLabel =
-        if (confirmation.action == DestructiveAction.FORMAT_PARTITION &&
-            confirmation.formatId != null
-        ) {
-            stringResource(
-                R.string.confirm_action_format_as,
-                confirmation.targetPartitionName ?: confirmation.action.label(),
-                FormatCatalog.label(confirmation.formatId),
-            )
-        } else {
-            confirmation.action.label()
+        when {
+            confirmation.action == DestructiveAction.INITIALIZE_PARTITION_TABLE ->
+                stringResource(R.string.confirm_action_initialize_table)
+            confirmation.action == DestructiveAction.FORMAT_PARTITION &&
+                confirmation.formatId != null ->
+                stringResource(
+                    R.string.confirm_action_format_as,
+                    confirmation.targetPartitionName ?: confirmation.action.label(),
+                    FormatCatalog.label(confirmation.formatId),
+                )
+            else -> confirmation.action.label()
         }
     val serial = confirmation.identity.serialNumber?.trim()?.takeIf { it.isNotEmpty() }
     val lines = mutableListOf(
@@ -789,13 +790,22 @@ fun confirmationLines(confirmation: DestructiveConfirmation): List<ConfirmationL
         }
         if (confirmation.initialPartitions.isNotEmpty()) {
             if (confirmation.initialPartitionNames.size == confirmation.initialPartitions.size) {
-                confirmation.initialPartitionNames.forEach { name ->
-                    lines += stringResource(R.string.confirm_erase_partition, name)
+                if (confirmation.initialPartitionNames.size == 1) {
+                    lines += stringResource(
+                        R.string.confirm_erase_partition,
+                        confirmation.initialPartitionNames.first(),
+                    )
+                } else {
+                    val items = confirmation.initialPartitionNames.joinToString("\n") { name ->
+                        stringResource(R.string.confirm_erase_partition_item, name)
+                    }
+                    lines += stringResource(R.string.confirm_erase_partitions_list, items)
                 }
             } else {
                 lines += stringResource(R.string.confirm_initialize_partitions, confirmation.initialPartitions.size)
             }
         }
+        lines += stringResource(R.string.confirm_initialize_outcome)
     }
     if (confirmation.action == DestructiveAction.RAW_WRITE) {
         val start = confirmation.rawStartLba

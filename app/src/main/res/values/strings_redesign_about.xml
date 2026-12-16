@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_license">License: GPL-3.0-or-later</string>
+    <string name="about_open_license">License text</string>
+    <string name="about_source">Source code</string>
+    <string name="about_third_party">Third-party components: Ventoy, ntfs-3g, lwext4, exfatprogs, SectorForge.</string>
+    <string name="about_privacy">All data stays on your device. Network access is used only to download Ventoy and the optional key catalog.</string>
+</resources>

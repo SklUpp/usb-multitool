@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -81,10 +82,36 @@ internal fun SettingsScreen(
                 title = stringResource(R.string.settings_about_title),
                 initiallyExpanded = false,
             ) {
+                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                 Text(
                     text = versionName?.let { stringResource(R.string.app_version_label, it) }
                         ?: stringResource(R.string.app_version_unknown),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.about_license),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { uriHandler.openUri("https://www.gnu.org/licenses/gpl-3.0.html") },
+                    ) { Text(stringResource(R.string.about_open_license)) }
+                    androidx.compose.material3.TextButton(
+                        onClick = { uriHandler.openUri("https://github.com/SklUpp/usb-multitool") },
+                    ) { Text(stringResource(R.string.about_source)) }
+                }
+                Text(
+                    text = stringResource(R.string.about_third_party),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.about_privacy),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

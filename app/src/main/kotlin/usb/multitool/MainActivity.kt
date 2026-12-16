@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.core.view.WindowInsetsControllerCompat
 import android.provider.OpenableColumns
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -1083,6 +1084,18 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val state by viewModel.uiState.collectAsState()
+            val operationActive = state.operation?.state == OperationState.Running ||
+                state.operation?.state == OperationState.Queued
+            androidx.compose.runtime.DisposableEffect(operationActive) {
+                if (operationActive) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                onDispose {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
             LaunchedEffect(state.operation?.token, state.operation?.state) {
                 onOperationStateChanged(state.operation?.state)
             }

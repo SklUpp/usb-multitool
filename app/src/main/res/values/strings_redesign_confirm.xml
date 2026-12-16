@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="confirm_action_initialize_table">initialization of the partition table</string>
+    <string name="confirm_erase_partitions_list">Partitions to erase:\n%1$s</string>
+    <string name="confirm_erase_partition_item">• %1$s</string>
+    <string name="confirm_initialize_outcome">After initialization: free space with no partitions or filesystems.</string>
+    <string name="op_result_ventoy_settings_applied">Applied Ventoy settings: %1$d</string>
+    <string name="op_result_ventoy_no_changes">No Ventoy setting changed</string>
+    <string name="op_result_global_controls_saved">Global settings saved</string>
+    <string name="op_result_ventoy_plugins_saved">ventoy.json plugin fields saved</string>
+    <string name="op_result_linked_images">Linked images: %1$d</string>
+    <string name="op_result_imported_bytes">Imported %1$d bytes</string>
+    <string name="op_result_wrote_path">Written: %1$s</string>
+    <string name="op_result_no_ventoy_data_partition">No Ventoy data partition on this disk</string>
+</resources>
