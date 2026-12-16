@@ -8,7 +8,7 @@
     <string name="app_version_unknown">Версия неизвестна</string>
     <string name="app_version_no_browser">Нет приложения, которое может открыть страницу проекта.</string>
 
-    <string name="log_title_count">Журнал, %1$d</string>
+    <string name="log_title_count">Журнал (%1$d)</string>
     <string name="log_screen_title">Журнал</string>
     <string name="log_back">Назад к вкладкам</string>
     <string name="log_empty">Записей пока нет</string>
@@ -76,7 +76,7 @@
     <string name="partitions_disk_usage">Используется %1$s из %2$s (%3$.1f%%)</string>
     <string name="partitions_disk_sectors">Используется %1$d из %2$d секторов</string>
     <string name="partitions_strip_item_a11y">Раздел %1$d: %2$s, %3$s</string>
-    <string name="partitions_strip_scale_note">Масштаб по LBA диска. Мин ширина блока: 12 dp; при нехватке места полоса прокручивается.</string>
+    <string name="partitions_strip_scale_note">Разделы показаны пропорционально LBA. Узкие разделы выбирайте в списке ниже.</string>
     <string name="partitions_efi_label">EFI</string>
     <string name="partitions_info_help_title">Информация о разделе</string>
     <string name="partitions_info_help_text">Имя — в таблице GPT (до 36 симв.). Метка — внутри ФС. RO/RW — статус доступа контроллера/драйвера.</string>
@@ -289,10 +289,10 @@
     <string name="partitions_raw_write_title">Посекторная запись файла</string>
     <string name="raw_write_geometry_unavailable">Геометрия диска недоступна: валидация диапазона невозможна, запись заблокирована.</string>
     <string name="raw_write_start_label">Начальный LBA</string>
-    <string name="raw_write_start_mib_label">Начало, MiB</string>
+    <string name="raw_write_start_mib_label">Начало, МиБ</string>
     <string name="raw_write_start_aligned">Начало будет выровнено до LBA %1$d</string>
     <string name="raw_write_problem_empty">Диапазон пуст</string>
-    <string name="raw_write_problem_beyond_disk">Образ превышает емкость диска.</string>
+    <string name="raw_write_problem_beyond_disk">Образ превышает ёмкость диска.</string>
     <string name="raw_write_problem_too_large">Образ слишком велик для этого диска.</string>
     <string name="raw_write_problem_source_larger">Источник больше диапазона</string>
     <string name="raw_write_problem_source_unknown">Размер образа неизвестен.</string>
@@ -301,7 +301,7 @@
     <string name="raw_write_size_measuring">Проверка декодированного размера образа…</string>
     <string name="raw_write_size_measure_failed">Не удалось измерить размер распакованного образа.</string>
     <string name="raw_write_cancel_measure">Отменить проверку размера</string>
-    <string name="raw_write_size_waiting">Опрос емкости накопителя…</string>
+    <string name="raw_write_size_waiting">Опрос ёмкости накопителя…</string>
     <string name="raw_write_size_waiting_previous">Ожидание завершения чтения предыдущего файла…</string>
     <string name="raw_write_error_busy">Идет замер образа.</string>
     <string name="raw_write_error_close_capacity">Таймаут закрытия потоков.</string>
@@ -329,7 +329,7 @@
     <string name="partitions_raw_info_title">Посекторная запись</string>
     <string name="raw_map_metadata_hybrid">Обнаружен гибридный MBR: список пересечений с разделами может быть неполным.</string>
     <string name="raw_map_metadata_backup_unknown">Смещение резервной GPT неизвестно: список пересечений может быть неполным.</string>
-    <string name="raw_map_snap_hint">Размер диапазона зафиксирован объемом образа. Перемещается базовый LBA с магнитной привязкой к границам разделов (сетка 1 МиБ). Сектор можно ввести вручную в поле LBA.</string>
+    <string name="raw_map_snap_hint">Размер диапазона зафиксирован объёмом образа. Перемещается базовый LBA с магнитной привязкой к границам разделов (сетка 1 МиБ). Сектор можно ввести вручную в поле LBA.</string>
     <string name="partitions_raw_write_subtitle">Пишет на сам носитель, не в файловую систему.</string>
     <string name="raw_write_not_partition_note">Посекторная запись не создаёт раздел и файловую систему. Записанные байты не видны как файлы; читать их можно только проверкой диапазона или восстановлением.</string>
     <string name="partitions_delete_staged">Удалить подготовленный файл</string>
@@ -417,7 +417,7 @@
     <string name="diagnostics_pick_restore_file">Выбрать образ или карту</string>
     <string name="diagnostics_map_named">Карта: %1$s</string>
     <string name="diagnostics_pick_map">Выбрать карту…</string>
-    <string name="diagnostics_gpt_restore_info_text">Восстановление GPT перезаписывает критические секторы разметки: LBA 1–33 (основная таблица) и LBA в конце диска (резервная копия) из сохраненного файла дампа. Используйте дампы только от накопителей с абсолютно идентичной геометрией и размером сектора.</string>
+    <string name="diagnostics_gpt_restore_info_text">Восстановление GPT перезаписывает критические секторы разметки: LBA 1–33 (основная таблица) и LBA в конце диска (резервная копия) из сохранённого файла дампа. Используйте дампы только от накопителей с абсолютно идентичной геометрией и размером сектора.</string>
     <string name="diagnostics_inspection_unavailable">Данные недоступны — файл будет проверен ещё раз при восстановлении.</string>
     <string name="diagnostics_inspection_failed">Выбранный файл отклонён: %1$s</string>
     <string name="diagnostics_file_size">Размер исходного файла: %1$s</string>
@@ -481,7 +481,7 @@
     <string name="msg_smart_read_starting">Чтение SMART…</string>
     <string name="msg_smart_result">SMART %1$s · модель %2$s · атрибуты %3$d · переназначенные %4$s · сумма %5$s.</string>
 
-    <string name="msg_invalid_folder_name">Введите корректное имя папки</string>
+    <string name="msg_invalid_folder_name">Имя не должно быть пустым, начинаться или заканчиваться пробелом, содержать / или \\ и быть «.» или «..»</string>
     <string name="msg_select_entry_to_delete">Выберите элемент для удаления</string>
     <string name="msg_select_file_to_download">Выберите файл для сохранения</string>
     <string name="msg_select_partition_first">Сначала выберите раздел</string>
@@ -581,7 +581,7 @@
     <string name="confirm_title">Подтверждение действия</string>
     <string name="notification_channel_operations">Операции с диском</string>
     <string name="notification_operation_text">Выполняется операция с диском</string>
-    <string name="msg_invalid_entry_name">Введите корректное имя файла или папки.</string>
+    <string name="msg_invalid_entry_name">Имя не должно быть пустым, начинаться или заканчиваться пробелом, содержать / или \\ и быть «.» или «..».</string>
     <string name="msg_rename_same_name">Новое имя совпадает с текущим.</string>
     <string name="msg_renamed_path">Переименовано %1$s в %2$s</string>
     <string name="msg_table_damaged">Таблица разделов повреждена; сначала восстановите её.</string>
@@ -627,7 +627,7 @@
     <string name="msg_target_changed">Целевой раздел изменился.</string>
     <string name="partitions_gpt_primary_damaged_title">Основная GPT повреждена</string>
     <string name="partitions_gpt_primary_damaged_body">Основная GPT повреждена. Изменение разделов заблокировано.</string>
-    <string name="partitions_gpt_restore_allowed">Восстановление GPT из сохраненного дампа доступно на вкладке. Диагностика.</string>
+    <string name="partitions_gpt_restore_allowed">Восстановление GPT из сохранённого дампа доступно на вкладке «Диагностика».</string>
     <string name="partitions_gpt_repair_blocked">Основная GPT повреждена. Используйте дамп из файла.</string>
     <string name="diagnostics_gpt_restore_allowed">Готово: запись проверенной пары основной и резервной GPT из файла дампа.</string>
     <string name="msg_gpt_primary_damaged">Основная GPT повреждена. Восстановите её.</string>

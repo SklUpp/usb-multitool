@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="theme_system">Как в системе</string>
+    <string name="smart_read_start">Запустить чтение SMART</string>
+    <string name="msg_copied">Скопировано</string>
+    <string name="files_preview_copy_path">Скопировать путь</string>
+    <string name="files_preview_copy_text">Скопировать текст</string>
+    <string name="ventoy_mok_copy_path">Скопировать путь к сертификату</string>
+</resources>

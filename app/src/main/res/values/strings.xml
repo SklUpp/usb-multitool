@@ -8,7 +8,7 @@
     <string name="app_version_unknown">Version unknown</string>
     <string name="app_version_no_browser">No app can open the project page.</string>
 
-    <string name="log_title_count">Log, %1$d</string>
+    <string name="log_title_count">Log (%1$d)</string>
     <string name="log_screen_title">Log</string>
     <string name="log_back">Back to tabs</string>
     <string name="log_empty">No entries yet</string>
@@ -76,7 +76,7 @@
     <string name="partitions_disk_usage">In use %1$s of %2$s (%3$.1f%%)</string>
     <string name="partitions_disk_sectors">In use %1$d of %2$d sectors</string>
     <string name="partitions_strip_item_a11y">Partition %1$d: %2$s, %3$s</string>
-    <string name="partitions_strip_scale_note">Scaled by disk LBA Minimum block width: 12 dp; the strip scrolls when needed.</string>
+    <string name="partitions_strip_scale_note">Partitions are shown proportionally to disk LBA. Narrow partitions can be selected from the list below.</string>
     <string name="partitions_efi_label">EFI</string>
     <string name="partitions_info_help_title">Partition information</string>
     <string name="partitions_info_help_text">Name is in GPT (up to 36 chars). Label is in FS. RO/RW shows hardware/driver access.</string>
@@ -480,7 +480,7 @@
     <string name="msg_smart_read_starting">Reading SMART…</string>
     <string name="msg_smart_result">SMART %1$s · model %2$s · attrs %3$d · realloc %4$s · checksum %5$s.</string>
 
-    <string name="msg_invalid_folder_name">Enter a valid folder name</string>
+    <string name="msg_invalid_folder_name">Enter a non-empty name without leading or trailing spaces, / or \\, and not . or ..</string>
     <string name="msg_select_entry_to_delete">Select an item to delete</string>
     <string name="msg_select_file_to_download">Select a file to download</string>
     <string name="msg_select_partition_first">Select a partition first</string>
@@ -580,7 +580,7 @@
     <string name="confirm_title">Confirm action</string>
     <string name="notification_channel_operations">Disk operations</string>
     <string name="notification_operation_text">Disk operation in progress</string>
-    <string name="msg_invalid_entry_name">Enter a valid file or folder name.</string>
+    <string name="msg_invalid_entry_name">Enter a non-empty name without leading or trailing spaces, / or \\, and not . or ..</string>
     <string name="msg_rename_same_name">The new name is the same as the current name.</string>
     <string name="msg_renamed_path">Renamed %1$s to %2$s</string>
     <string name="msg_table_damaged">The partition table is damaged; repair it first.</string>

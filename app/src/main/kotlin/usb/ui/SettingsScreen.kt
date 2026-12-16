@@ -177,7 +177,7 @@ private fun languageName(language: AppLanguage): String = when (language) {
 
 @Composable
 private fun themeModeLabel(mode: AppThemeMode): String = when (mode) {
-    AppThemeMode.System -> stringResource(R.string.language_system)
+    AppThemeMode.System -> stringResource(R.string.theme_system)
     AppThemeMode.Light -> stringResource(R.string.theme_light)
     AppThemeMode.Dark -> stringResource(R.string.theme_dark)
     // Product name, not prose: AMOLED is written the same in every supported locale.

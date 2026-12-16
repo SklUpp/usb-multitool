@@ -200,6 +200,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun exportStamp(): String =
+        java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+            .format(java.util.Date())
+
     private fun exportDiagnostics(format: DiagnosticsExportFormat) {
         val live = viewModel.state
         val facts = buildList {
@@ -249,7 +253,7 @@ class MainActivity : ComponentActivity() {
             SafLaunchRequest.CreateDocument(
                 kind = SafPickKind.DiagnosticsExport,
                 mime = SafCreateMime.Binary,
-                suggestedName = "usb-multitool-smart-report.${format.extension}",
+                suggestedName = "usb-multitool-diagnostics-${exportStamp()}.${format.extension}",
             ) { outcome ->
                 when (outcome) {
                     is SafOutcome.Picked -> onDiagnosticsExportPicked(outcome.uri, text)
@@ -1200,7 +1204,7 @@ class MainActivity : ComponentActivity() {
                         SafLaunchRequest.CreateDocument(
                             kind = SafPickKind.TraceExport,
                             mime = SafCreateMime.Text,
-                            suggestedName = "usb-multitool-trace.log",
+                            suggestedName = "usb-multitool-trace-${exportStamp()}.log",
                             onOutcome = ::handleSafOutcome,
                         ),
                     )
