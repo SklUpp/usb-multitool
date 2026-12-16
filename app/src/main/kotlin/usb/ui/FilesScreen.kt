@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
@@ -33,7 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
@@ -42,15 +40,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,7 +62,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -152,10 +145,11 @@ private fun VolumeSyncUnconfirmedCard(
  * Files tab over real volume of selected partition.
  *
  * Compact partition choice row carries measured filesystem space; folder block owns path,
- * Refresh/CreateFolder and one shared lazy area for every file/folder. Selection
- * Download/Rename/Delete/Clear live in the selection row and the per-row bottom sheet.
- * Operation errors and progress stay in shell's shared status panel. Write badge shows
- * only measured states: EFI policy or driver mount facts; unknown renders no badge.
+ * Search/Sort/Refresh/NewFolder/Select and one shared lazy area for every file/folder.
+ * Multi-select mode exposes row checkboxes and the compact action bar; the per-row sheet
+ * keeps file actions and preview. Operation errors/progress stay in the shell status host.
+ * Write badge shows only measured states: EFI policy or driver mount facts; unknown renders
+ * no badge.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -336,7 +330,7 @@ fun FilesScreen(
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (pickMode != null) {
                 FilesPickHeader(
@@ -938,10 +932,32 @@ private fun FolderCard(
         state.device?.identity,
         state.device?.attachGeneration,
     ) { mutableStateOf(false) }
+    // Local multi-select mode: the reducer has no start-selection intent, so checkboxes
+    // and row taps are enabled here while ticks stay in the shared FilesSelection.
+    var selectionMode by remember(
+        state.selectedPartitionId,
+        state.filesScreen.currentPath,
+        state.device?.identity,
+        state.device?.attachGeneration,
+        pickMode != null,
+    ) { mutableStateOf(false) }
+    val selection = state.filesScreen.selection
+    val hasSelection = selection.directory == state.filesScreen.currentPath &&
+        selection.names.isNotEmpty()
     // The filter is view-local, so Back must consume it here before AppShell navigates
-    // up or lets the activity finish. One press clears the query, the next closes search.
-    BackHandler(enabled = !journalOpen && (searchOpen || fileFilter.isNotEmpty())) {
-        if (fileFilter.isNotEmpty()) fileFilter = "" else searchOpen = false
+    // up or lets the activity finish. Selection mode is consumed before search/filter.
+    BackHandler(
+        enabled = !journalOpen && pickMode == null &&
+            (selectionMode || hasSelection || searchOpen || fileFilter.isNotEmpty()),
+    ) {
+        when {
+            selectionMode || hasSelection -> {
+                if (hasSelection) onClearSelection()
+                selectionMode = false
+            }
+            fileFilter.isNotEmpty() -> fileFilter = ""
+            searchOpen -> searchOpen = false
+        }
     }
     val filterQuery = fileFilter.trim()
     // A folder pick offers only directories; a file pick keeps files and folders so the
@@ -976,18 +992,22 @@ private fun FolderCard(
     val selectedRowColors = normalRowColors.copy(
         containerColor = MaterialTheme.colorScheme.secondaryContainer,
     )
-    val selection = state.filesScreen.selection
     val selectedEntries = remember(state.filesScreen.files, selection) {
         state.selectedFileEntries()
     }
+    val exitSelectionMode = {
+        if (hasSelection) onClearSelection()
+        selectionMode = false
+    }
     Column(modifier = modifier.fillMaxSize()) {
-        if (pickMode == null && selectedEntries.isNotEmpty()) {
+        if (pickMode == null && (selectionMode || selectedEntries.isNotEmpty())) {
             FilesSelectionBar(
                 count = selectedEntries.size,
-                canDownload = canAct,
-                canDelete = canWrite && !locked,
+                canDownload = canAct && selectedEntries.isNotEmpty(),
+                canDelete = canWrite && !locked && selectedEntries.isNotEmpty(),
                 onSelectAll = onSelectAllFiles,
                 onClear = onClearSelection,
+                onDone = exitSelectionMode,
                 onDownload = { onDownloadSelection(selectedEntries) },
                 onDelete = { onDeleteSelection(selectedEntries) },
             )
@@ -1019,6 +1039,7 @@ private fun FolderCard(
                         searchOpen = searchOpen,
                         filter = fileFilter,
                         onFilterChange = { fileFilter = it },
+                        onClearFilter = { fileFilter = "" },
                         onSearchToggle = {
                             if (searchOpen) {
                                 fileFilter = ""
@@ -1029,7 +1050,11 @@ private fun FolderCard(
                         },
                         sortOrder = state.filesScreen.filesSortOrder,
                         onSort = onSort,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        selectionMode = selectionMode,
+                        hasSelectableFiles = rows.any { !it.isDirectory } &&
+                            selectedEntries.isEmpty(),
+                        onStartSelection = { selectionMode = true },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     )
                 }
                 if (pickMode != null) {
@@ -1116,10 +1141,16 @@ private fun FolderCard(
                     // subfolders falls through to its own empty hint below.
                     visibleRows.isEmpty() && rows.isNotEmpty() && filterQuery.isNotEmpty() ->
                         item(key = "filter-empty", contentType = "empty") {
-                        EmptyHint(
-                            stringResource(R.string.files_filter_empty),
-                            modifier = Modifier.padding(16.dp),
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            EmptyHint(stringResource(R.string.files_filter_empty))
+                            TextButton(onClick = { fileFilter = "" }) {
+                                Text(stringResource(R.string.files_search_clear))
+                            }
+                        }
                     }
                     visibleRows.isEmpty() -> item(key = "empty", contentType = "empty") {
                         val emptyText =
@@ -1130,10 +1161,18 @@ private fun FolderCard(
                             } else {
                                 R.string.files_empty_folder
                             }
-                        EmptyHint(
-                            stringResource(emptyText),
-                            modifier = Modifier.padding(16.dp),
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            EmptyHint(stringResource(emptyText))
+                            if (pickMode == null && canWrite && !locked) {
+                                TextButton(onClick = onNewFolder) {
+                                    Text(stringResource(R.string.files_create_folder))
+                                }
+                            }
+                        }
                     }
                     else -> {
                         items(
@@ -1152,8 +1191,11 @@ private fun FolderCard(
                                 actionsEnabled = rowEnabled,
                                 showActions = pickMode == null,
                                 isSelected = rowSelected,
+                                selectionMode = selectionMode && pickMode == null,
                                 checkboxVisible =
-                                    pickMode?.target == FilesPickTarget.File,
+                                    pickMode?.target == FilesPickTarget.File ||
+                                        selectionMode ||
+                                        rowSelected,
                                 allowLongPress =
                                     pickMode?.target != FilesPickTarget.Folder,
                                 onNavigate = { onNavigate(entry) },
@@ -1170,7 +1212,10 @@ private fun FolderCard(
                                 } else {
                                     normalRowColors
                                 },
-                                onToggleSelection = { onToggleFileSelection(entry.name) },
+                                onToggleSelection = {
+                                    if (pickMode == null) selectionMode = true
+                                    onToggleFileSelection(entry.name)
+                                },
                             )
                         }
                     }
@@ -1223,8 +1268,8 @@ private fun FilesListingFailure(
     }
 }
 
-/** Path row with an expanding search slot plus the fixed Refresh/CreateFolder icons. Selection
- * Download/Rename/Delete/Clear live in the selection row above and the per-row bottom sheet. */
+/** Path row with an expanding search slot plus the fixed search/sort/refresh/select/create
+ * icons; selection actions live in the compact bar above and the per-row bottom sheet. */
 @Composable
 private fun FolderSubblock(
     path: String,
@@ -1237,15 +1282,20 @@ private fun FolderSubblock(
     searchOpen: Boolean,
     filter: String,
     onFilterChange: (String) -> Unit,
+    onClearFilter: () -> Unit,
     onSearchToggle: () -> Unit,
     sortOrder: FilesSortOrder,
     onSort: (FilesSortOrder) -> Unit,
+    selectionMode: Boolean,
+    hasSelectableFiles: Boolean,
+    onStartSelection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val refreshDescription = stringResource(R.string.unattend_refresh)
     val newFolderDescription = stringResource(R.string.files_create_folder)
     val searchDescription = stringResource(R.string.files_filter_hint)
     val sortDescription = stringResource(R.string.files_sort_label)
+    val selectDescription = stringResource(R.string.files_redesign_select_toolbar)
     var sortOpen by remember { mutableStateOf(false) }
     val sortOptions = listOf(
         FilesSortOrder.NameAsc to stringResource(R.string.files_sort_name_asc),
@@ -1271,7 +1321,7 @@ private fun FolderSubblock(
     }
 
     Surface(
-        shape = MaterialTheme.shapes.small,
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -1299,7 +1349,7 @@ private fun FolderSubblock(
                                 if (filter.isEmpty()) {
                                     onSearchToggle()
                                 } else {
-                                    onFilterChange("")
+                                    onClearFilter()
                                 }
                             },
                             modifier = Modifier.semantics {
@@ -1318,7 +1368,7 @@ private fun FolderSubblock(
                             focusManager.clearFocus()
                         },
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .weight(1f)
                         // M3 outlined fields are 56 dp tall; a fixed 48 dp clipped the label.
@@ -1332,7 +1382,7 @@ private fun FolderSubblock(
                 ) {
                     FolderBreadcrumbs(
                         path = path,
-                        enabled = canAct,
+                        enabled = canAct && !selectionMode,
                         onOpen = onOpenPath,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1340,7 +1390,7 @@ private fun FolderSubblock(
                     )
                 }
             }
-            if (!searchOpen) {
+            if (!searchOpen && !selectionMode) {
                 FolderActionButton(
                     glyph = Glyph.Search,
                     description = searchDescription,
@@ -1391,6 +1441,14 @@ private fun FolderSubblock(
                     enabled = canAct,
                     onClick = onRefresh,
                 )
+                if (hasSelectableFiles) {
+                    FolderActionButton(
+                        glyph = Glyph.Check,
+                        description = selectDescription,
+                        enabled = canAct,
+                        onClick = onStartSelection,
+                    )
+                }
                 FolderActionButton(
                     glyph = Glyph.FolderPlus,
                     description = newFolderDescription,
@@ -1516,12 +1574,8 @@ internal fun PartitionDropdown(
         PartitionSummaryRow(
             partition = selected,
             access = selected?.let(writeAccessOf) ?: PartitionWriteAccess.Unknown,
-            usage = selected?.let { partition ->
-                filesystemUsageText(
-                    snapshot = usageOf(partition),
-                    phase = phaseOf(partition),
-                    totalBytes = partitionSizeBytes(partition, sectorSize),
-                )
+            usage = selected?.let {
+                partitionUsageSummaryText(it, usageOf, phaseOf, sectorSize)
             },
             modifier = modifier,
         )
@@ -1551,43 +1605,108 @@ internal fun PartitionDropdown(
         }
     }
     var anchorWidthPx by remember { mutableIntStateOf(0) }
+    val triggerUsageText = selected?.let {
+        partitionUsageSummaryText(it, usageOf, phaseOf, sectorSize)
+    }
+    val access = selected?.let(writeAccessOf) ?: PartitionWriteAccess.Unknown
+    val textColor = if (rowEnabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+    val supportingColor = if (rowEnabled) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    }
+    val triggerDescription = buildString {
+        append(label)
+        selected?.let { partition ->
+            append(", ")
+            append(partitionDisplayName(partition))
+            if (partition.filesystemLabel.isNotEmpty()) {
+                append(", ")
+                append(partition.filesystemLabel)
+            }
+        }
+        triggerUsageText?.let {
+            append(", ")
+            append(it)
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { anchorWidthPx = it.width },
     ) {
-        TextField(
-            value = selected?.let(::partitionDisplayName).orEmpty(),
-            onValueChange = {},
-            readOnly = true,
-            enabled = rowEnabled,
-            label = { Text(label) },
-            placeholder = { Text(placeholder) },
-            trailingIcon = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    selected?.let { partition ->
-                        WriteAccessBadge(writeAccessOf(partition), partition.filesystemId)
-                    }
-                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-                }
-            },
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(),
-        )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(enabled = rowEnabled, role = Role.Button) {
+                        expanded = !expanded
+                        if (!expanded) query = ""
+                    }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = triggerDescription
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = selected?.let(::partitionDisplayName) ?: placeholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        selected?.takeIf { it.filesystemLabel.isNotEmpty() }?.let {
+                            Badge(text = it.filesystemLabel)
+                        }
+                    }
+                    triggerUsageText?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = supportingColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                selected?.let { partition ->
+                    WriteAccessBadge(access, partition.filesystemId)
+                }
+                GlyphIcon(
+                    glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
+                    size = 20.dp,
+                    tint = supportingColor,
+                )
+            }
+        }
         // DropdownMenu queries intrinsic widths; LazyColumn is a SubcomposeLayout and
         // crashes on intrinsic measurement. Keep the menu non-lazy and bound its height
         // with a regular scroll container instead.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clickable(enabled = rowEnabled) {
-                    expanded = !expanded
-                    if (!expanded) query = ""
-                }
-                .semantics { contentDescription = label },
-        )
         DropdownMenu(
             expanded = expanded && rowEnabled,
             onDismissRequest = {
@@ -1679,6 +1798,30 @@ internal fun PartitionDropdown(
 }
 
 /**
+ * Compact supporting text for the partition trigger/summary: measured free space or an
+ * in-flight phase only; unknown geometry renders no synthetic placeholder line.
+ */
+@Composable
+private fun partitionUsageSummaryText(
+    partition: PartitionTab,
+    usageOf: (PartitionTab) -> FilesystemUsageSnapshot?,
+    phaseOf: (PartitionTab) -> FilesystemUsagePhase?,
+    sectorSize: Int?,
+): String? {
+    val snapshot = usageOf(partition)
+    val phase = phaseOf(partition)
+    return when {
+        snapshot != null -> filesystemUsageText(
+            snapshot = snapshot,
+            phase = phase,
+            totalBytes = partitionSizeBytes(partition, sectorSize),
+        )
+        phase != null -> filesystemUsagePhaseText(phase)
+        else -> null
+    }
+}
+
+/**
  * Read-only replacement for a single-volume dropdown: the partition cannot change, so the
  * row states its real facts once and keeps the write/image badge visible.
  */
@@ -1695,8 +1838,8 @@ private fun PartitionSummaryRow(
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1705,7 +1848,7 @@ private fun PartitionSummaryRow(
             ) {
                 Text(
                     text = partition?.let(::partitionDisplayName).orEmpty(),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1864,6 +2007,29 @@ internal fun WriteAccessBadge(
 private fun rememberFileSize(bytes: ULong, locale: Locale): String =
     remember(bytes, locale) { DeviceIdentity.formatCapacity(bytes, locale) }
 
+private val FILE_ICON_ISO_EXTENSIONS = setOf("iso", "img", "dmg", "vhd", "vhdx")
+private val FILE_ICON_ARCHIVE_EXTENSIONS = setOf(
+    "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz", "tbz2", "txz", "zst", "lz4", "cab", "arj",
+)
+private val FILE_ICON_TEXT_EXTENSIONS = setOf(
+    "txt", "md", "markdown", "log", "json", "xml", "csv", "tsv", "ini", "cfg", "conf",
+    "yaml", "yml", "toml", "rtf", "doc", "docx", "odt", "pdf", "sh", "bat", "cmd", "ps1",
+)
+
+/** Extension/type leading icon using only the packaged glyph vocabulary. */
+private fun fileTypeGlyph(entry: FileEntry): Glyph {
+    if (entry.isDirectory) return Glyph.Folder
+    val dot = entry.name.lastIndexOf('.')
+    if (dot <= 0 || dot == entry.name.lastIndex) return Glyph.File
+    val extension = entry.name.substring(dot + 1).lowercase(Locale.ROOT)
+    return when {
+        extension in FILE_ICON_ISO_EXTENSIONS -> Glyph.Iso
+        extension in FILE_ICON_ARCHIVE_EXTENSIONS -> Glyph.Package
+        extension in FILE_ICON_TEXT_EXTENSIONS -> Glyph.Log
+        else -> Glyph.File
+    }
+}
+
 @Composable
 private fun FileRow(
     entry: FileEntry,
@@ -1872,6 +2038,8 @@ private fun FileRow(
     onAction: () -> Unit = {},
     showActions: Boolean = true,
     isSelected: Boolean = false,
+    /** Browser multi-select mode: file row taps toggle the tick instead of the sheet. */
+    selectionMode: Boolean = false,
     /** Pick-file draws the visible tick; the whole row still owns the toggle. */
     checkboxVisible: Boolean = false,
     /** Folder picks never mark a row, so the long-press affordance is disabled. */
@@ -1882,6 +2050,8 @@ private fun FileRow(
     val numberLocale = LocalAppNumberLocale.current
     val moreActionsDescription = stringResource(R.string.files_more_actions)
     val clickLabel = when {
+        selectionMode && !entry.isDirectory ->
+            stringResource(if (isSelected) R.string.files_deselect else R.string.files_select_file)
         entry.isDirectory -> stringResource(R.string.files_open_folder)
         showActions -> stringResource(R.string.files_more_actions)
         isSelected -> stringResource(R.string.files_deselect)
@@ -1948,7 +2118,10 @@ private fun FileRow(
             null
         },
         leadingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 if (checkboxVisible && !entry.isDirectory) {
                     // The row is the click target; the box is visual and adds no second
                     // focus stop or unlabeled TalkBack toggle.
@@ -1958,13 +2131,10 @@ private fun FileRow(
                         enabled = actionsEnabled,
                     )
                 }
-                Icon(
-                    painter = painterResource(
-                        if (entry.isDirectory) R.drawable.ic_file_folder else R.drawable.ic_file,
-                    ),
-                    contentDescription = null,
+                GlyphIcon(
+                    glyph = fileTypeGlyph(entry),
+                    size = 24.dp,
                     tint = contentColor,
-                    modifier = Modifier.size(24.dp),
                 )
             }
         },
@@ -1987,14 +2157,21 @@ private fun FileRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
-            .semantics { selected = isSelected }
+            .semantics {
+                selected = isSelected
+                if (!actionsEnabled) disabled()
+            }
             .combinedClickable(
                 enabled = actionsEnabled,
                 onClickLabel = clickLabel,
                 onLongClickLabel = longClickLabel.takeIf { allowLongPress },
                 role = Role.Button,
                 onClick = {
-                    if (entry.isDirectory) onNavigate() else onAction()
+                    when {
+                        selectionMode && !entry.isDirectory -> onToggleSelection()
+                        entry.isDirectory -> onNavigate()
+                        else -> onAction()
+                    }
                 },
                 // Browser folders keep their action sheet; a folder pick has no row
                 // value, so only file rows toggle there.
@@ -2164,8 +2341,8 @@ private fun FilePreviewSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item(key = "preview-name") {
                 Text(
@@ -2267,7 +2444,7 @@ private fun FilePreviewSheet(
     }
 }
 
-/** Contextual compact bar shown while at least one regular file is ticked. */
+/** Contextual compact bar shown in multi-select mode or while files are ticked. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilesSelectionBar(
@@ -2276,6 +2453,7 @@ private fun FilesSelectionBar(
     canDelete: Boolean,
     onSelectAll: () -> Unit,
     onClear: () -> Unit,
+    onDone: () -> Unit,
     onDownload: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -2290,10 +2468,14 @@ private fun FilesSelectionBar(
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Text(
-                text = stringResource(R.string.files_selection_count, count),
+                text = if (count == 0) {
+                    stringResource(R.string.files_redesign_select_hint)
+                } else {
+                    stringResource(R.string.files_selection_count, count)
+                },
                 style = MaterialTheme.typography.labelMedium,
             )
-            // Four actions overflow one row at 320 dp or a large font scale; wrap them
+            // Five actions overflow one row at 320 dp or a large font scale; wrap them
             // instead of clipping the destructive Delete action off screen.
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -2302,7 +2484,7 @@ private fun FilesSelectionBar(
                 TextButton(onClick = onSelectAll) {
                     Text(stringResource(R.string.files_select_all))
                 }
-                TextButton(onClick = onClear) {
+                TextButton(onClick = onClear, enabled = count > 0) {
                     Text(stringResource(R.string.files_clear_selection))
                 }
                 TextButton(onClick = onDownload, enabled = canDownload) {
@@ -2310,6 +2492,9 @@ private fun FilesSelectionBar(
                 }
                 TextButton(onClick = onDelete, enabled = canDelete) {
                     Text(stringResource(R.string.files_delete_selected))
+                }
+                TextButton(onClick = onDone) {
+                    Text(stringResource(R.string.files_redesign_done))
                 }
             }
         }

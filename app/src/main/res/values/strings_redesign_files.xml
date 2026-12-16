@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Empty selection state and toolbar hint for the explicit multi-select mode. -->
+    <string name="files_redesign_select_hint">Tap files to select</string>
+    <string name="files_redesign_select_toolbar">Select files; long-press a file also starts selection</string>
+    <string name="files_redesign_done">Done</string>
+</resources>
