@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -102,6 +103,9 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
                 }
             },
         )
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
         PerfSlider(
             title = stringResource(R.string.diagnostics_perf_jni_title),
             hint = stringResource(R.string.diagnostics_perf_jni_help_body),
@@ -121,6 +125,9 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
             },
+        )
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
         )
         PerfSlider(
             title = stringResource(R.string.diagnostics_perf_rescue_title),
@@ -171,15 +178,14 @@ private fun PerfSlider(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            InfoHelpButton(infoTitle = title, infoText = hint)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -202,6 +208,7 @@ private fun PerfSlider(
                     },
                 )
             }
+            InfoHelpButton(infoTitle = title, infoText = hint)
         }
         Slider(
             value = value.toFloat(),

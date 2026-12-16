@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_ventoy_polish2_sha256_compute">Compute SHA-256</string>
+    <string name="settings_ventoy_polish2_sha256_recompute">Recompute SHA-256</string>
+    <string name="settings_ventoy_polish2_sha256_copy">Copy SHA-256 digest</string>
+</resources>

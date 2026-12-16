@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,18 +16,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -46,17 +45,16 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import usb.multitool.R
@@ -278,9 +276,24 @@ internal fun SmartDetailsRoute(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(
+                        12.dp,
+                        Alignment.CenterVertically,
+                    ),
                 ) {
-                    EmptyHint(stringResource(R.string.smart_export_empty))
+                    AppIcon(
+                        glyph = AppGlyph.Table,
+                        contentDescription = null,
+                        modifier = Modifier.size(40.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.smart_export_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                     FilledTonalButton(
                         onClick = { onIntent(UiIntent.StartSmartRead) },
                         enabled = state.actionsEnabled,
@@ -293,43 +306,51 @@ internal fun SmartDetailsRoute(
                             text = smartDisabledActionReason(state),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp,
+                        bottom = 24.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(rows, key = { it.id + it.name }) { row ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceContainer,
-                                    MaterialTheme.shapes.small,
-                                )
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = smartRowLabel(row),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = row.value,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                ),
-                            )
-                            row.status?.let {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 Text(
-                                    text = smartStatusLabel(it),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = smartRowLabel(row),
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                Text(
+                                    text = row.value,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                )
+                                row.status?.let {
+                                    Text(
+                                        text = smartStatusLabel(it),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -388,17 +409,36 @@ internal fun DiagnosticsExportDialog(
                     selected = format,
                     onSelect = { format = it },
                 )
-                Text(
-                    text = stringResource(
-                        if (format == DiagnosticsExportFormat.Txt) {
-                            R.string.vd_diag_export_serial_warning
-                        } else {
-                            R.string.vd_diag_export_warning_plain
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AppIcon(
+                            glyph = AppGlyph.Warning,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            text = stringResource(
+                                if (format == DiagnosticsExportFormat.Txt) {
+                                    R.string.vd_diag_export_serial_warning
+                                } else {
+                                    R.string.vd_diag_export_warning_plain
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -437,47 +477,15 @@ private const val VentoyMokCertPath = "VTOYEFI/ENROLL_THIS_KEY_IN_MOKMANAGER.cer
 @Composable
 private fun MokStepCard(text: String) {
     Surface(
-        shape = MaterialTheme.shapes.small,
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         )
-    }
-}
-
-/** Card-aligned switch row; same switch role and 48 dp target as [SwitchRow]. */
-@Composable
-private fun PluginToggleRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.small)
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            )
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -488,6 +496,7 @@ internal fun VentoyMokGuideRoute(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val copyPathLabel = stringResource(R.string.ventoy_mok_copy_path)
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -515,7 +524,7 @@ internal fun VentoyMokGuideRoute(
                         MokStepCard(stringResource(R.string.ventoy_mok_step_2))
                         MokStepCard(stringResource(R.string.ventoy_mok_step_3))
                         Surface(
-                            shape = MaterialTheme.shapes.small,
+                            shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -523,23 +532,33 @@ internal fun VentoyMokGuideRoute(
                                 text = stringResource(R.string.ventoy_mok_note),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             )
                         }
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
+                    }
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_routes_mok_path_label),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            Text(
+                                text = stringResource(R.string.settings_routes_mok_path_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            SelectionContainer {
                                 Text(
                                     text = VentoyMokCertPath,
                                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -548,20 +567,33 @@ internal fun VentoyMokGuideRoute(
                                 )
                             }
                         }
+                        IconButton(
+                            onClick = {
+                                context.getSystemService(ClipboardManager::class.java)
+                                    ?.setPrimaryClip(
+                                        ClipData.newPlainText(
+                                            "mok-cert-path",
+                                            VentoyMokCertPath,
+                                        ),
+                                    )
+                                Toast.makeText(
+                                    context,
+                                    R.string.msg_copied,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .semantics { contentDescription = copyPathLabel },
+                        ) {
+                            GlyphIcon(
+                                glyph = Glyph.Copy,
+                                size = 20.dp,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
-                FilledTonalButton(
-                    onClick = {
-                        context.getSystemService(ClipboardManager::class.java)
-                            ?.setPrimaryClip(
-                                ClipData.newPlainText("mok-cert-path", VentoyMokCertPath),
-                            )
-                        Toast.makeText(context, R.string.msg_copied, Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.ventoy_mok_copy_path)) }
             }
         }
     }
@@ -707,6 +739,7 @@ internal fun VentoyPluginsRoute(
         discardConfirm = true
     }
     val focusManager = LocalFocusManager.current
+    val reloadLabel = stringResource(R.string.vd_plugins_reload)
     val removesAnySection =
         removeTheme || removeMenuAlias || removeAutoMemdisk || removeInjection
     val blockedByHalfField = menuAliasHalfFilled || injectionHalfFilled
@@ -759,64 +792,85 @@ internal fun VentoyPluginsRoute(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        when {
-                            state.ventoyPluginSectionsError != null -> Text(
-                                text = stringResource(
-                                    R.string.vd_plugins_read_failed,
-                                    state.ventoyPluginSectionsError,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                            state.ventoyPluginSectionsLoading -> Text(
-                                text = stringResource(R.string.vd_plugins_read_loading),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            sections != null -> {
-                                Text(
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            when {
+                                state.ventoyPluginSectionsError != null -> Text(
                                     text = stringResource(
-                                        R.string.vd_plugins_existing,
-                                        sections.themeFile ?: "—",
-                                        sections.menuAlias.size,
-                                        sections.autoMemdisk.size,
-                                        sections.injection.size,
+                                        R.string.vd_plugins_read_failed,
+                                        state.ventoyPluginSectionsError,
                                     ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                state.ventoyPluginSectionsLoading -> Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.vd_plugins_read_loading),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                sections != null -> {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.vd_plugins_existing,
+                                            sections.themeFile ?: "—",
+                                            sections.menuAlias.size,
+                                            sections.autoMemdisk.size,
+                                            sections.injection.size,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.vd_plugins_prefill_note),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                // Busy keeps the summary above and re-reads after the operation
+                                // bumps the epoch; only a stick that cannot be read says so.
+                                isUsbDetached(state.presence) ||
+                                    pluginDevice == null ||
+                                    state.presence == DevicePresence.PermissionRequired -> Text(
+                                    text = stringResource(R.string.vd_plugins_not_ready),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Text(
-                                    text = stringResource(R.string.vd_plugins_prefill_note),
+                                else -> Text(
+                                    text = stringResource(R.string.vd_plugins_read_loading),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            // Busy keeps the summary above and re-reads after the operation
-                            // bumps the epoch; only a stick that cannot be read says so.
-                            isUsbDetached(state.presence) ||
-                                pluginDevice == null ||
-                                state.presence == DevicePresence.PermissionRequired -> Text(
-                                text = stringResource(R.string.vd_plugins_not_ready),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            else -> Text(
-                                text = stringResource(R.string.vd_plugins_read_loading),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
-                        TextButton(
+                        IconButton(
                             onClick = { onIntent(UiIntent.LoadVentoyPluginSections) },
                             enabled = !state.ventoyPluginSectionsLoading,
                             modifier = Modifier
-                                .align(Alignment.End)
-                                .heightIn(min = 48.dp),
-                        ) { Text(stringResource(R.string.vd_plugins_reload)) }
+                                .size(48.dp)
+                                .semantics { contentDescription = reloadLabel },
+                        ) {
+                            GlyphIcon(glyph = Glyph.Refresh, size = 20.dp)
+                        }
                     }
                 }
                 Md3SectionCard(
@@ -838,7 +892,7 @@ internal fun VentoyPluginsRoute(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (removeTheme || sections?.hasTheme == true) {
-                        PluginToggleRow(
+                        SwitchRow(
                             label = stringResource(R.string.vd_plugins_remove_theme),
                             checked = removeTheme,
                             onCheckedChange = { removeTheme = it },
@@ -887,7 +941,7 @@ internal fun VentoyPluginsRoute(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (removeMenuAlias || sections?.menuAlias.orEmpty().isNotEmpty()) {
-                        PluginToggleRow(
+                        SwitchRow(
                             label = stringResource(
                                 R.string.vd_plugins_remove_menu_alias,
                                 sections?.menuAlias.orEmpty().size,
@@ -923,7 +977,7 @@ internal fun VentoyPluginsRoute(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (removeAutoMemdisk || sections?.autoMemdisk.orEmpty().isNotEmpty()) {
-                        PluginToggleRow(
+                        SwitchRow(
                             label = stringResource(
                                 R.string.vd_plugins_remove_auto_memdisk,
                                 sections?.autoMemdisk.orEmpty().size,
@@ -979,7 +1033,7 @@ internal fun VentoyPluginsRoute(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (removeInjection || sections?.injection.orEmpty().isNotEmpty()) {
-                        PluginToggleRow(
+                        SwitchRow(
                             label = stringResource(
                                 R.string.vd_plugins_remove_injection,
                                 sections?.injection.orEmpty().size,
@@ -990,6 +1044,9 @@ internal fun VentoyPluginsRoute(
                     }
                 }
             }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
             // Save stays visible above the keyboard; a disabled button always names why.
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1061,10 +1118,14 @@ internal fun VentoyPluginsRoute(
                         removeConfirmOpen = false
                         submitSave()
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.vd_plugins_remove_confirm_action)) }
             },
             dismissButton = {
-                TextButton(onClick = { removeConfirmOpen = false }) {
+                TextButton(
+                    onClick = { removeConfirmOpen = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.vd_plugins_remove_cancel))
                 }
             },

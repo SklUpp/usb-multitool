@@ -1,5 +1,8 @@
 package usb.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -24,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -63,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -405,7 +410,7 @@ private fun VentoyToolRow(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.small
+    val shape = MaterialTheme.shapes.medium
     val contentAlpha = if (enabled) 1f else 0.38f
     Surface(
         shape = shape,
@@ -415,6 +420,7 @@ private fun VentoyToolRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clip(shape)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -497,6 +503,7 @@ private fun VentoyVersionRow(
     val upstreamText = state.upstreamVentoyRelease ?: naText
     val checkLabel = stringResource(R.string.ventoy_check_version)
     val upstreamBusyLabel = stringResource(R.string.ui_ventoy_upstream_checking)
+    val retryLabel = stringResource(R.string.settings_retry)
     val versionStyle = MaterialTheme.typography.bodyMedium.copy(
         fontFamily = FontFamily.Monospace,
         fontFeatureSettings = "tnum",
@@ -613,12 +620,14 @@ private fun VentoyVersionRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextButton(
+                IconButton(
                     onClick = { onIntent(UiIntent.RecheckVentoyInstalledRelease) },
                     enabled = state.actionsEnabled,
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics { contentDescription = retryLabel },
                 ) {
-                    Text(stringResource(R.string.settings_retry))
+                    GlyphIcon(glyph = Glyph.Refresh, size = 20.dp)
                 }
             }
         }
@@ -1199,7 +1208,10 @@ private fun VentoyPersistenceCard(
         ?: ""
     val deviceIdentity = state.device?.identity
     val attachGeneration = state.device?.attachGeneration
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val retryLabel = stringResource(R.string.settings_retry)
+    val copyShaLabel = stringResource(R.string.settings_ventoy_polish2_sha256_copy)
     var isoPath by rememberSaveable(deviceIdentity, attachGeneration) {
         mutableStateOf(initialIso)
     }
@@ -1223,10 +1235,6 @@ private fun VentoyPersistenceCard(
     }
     var datAuto by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(true) }
     var step by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(1) }
-    // One automatic SHA-256 request per chosen ISO; manual retry stays on the row.
-    var autoHashedIso by rememberSaveable(deviceIdentity, attachGeneration) {
-        mutableStateOf("")
-    }
     var isoDialog by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(false) }
     var isoDraft by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf("") }
     var datDialog by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(false) }
@@ -1257,22 +1265,6 @@ private fun VentoyPersistenceCard(
     val sizeValid = size != null && size in 1 until 4096
     val isoValid = isoPath.isNotBlank() && isPersistenceImage(isoPath)
     val isoCandidates = imageCandidates
-
-    LaunchedEffect(
-        deviceIdentity,
-        attachGeneration,
-        isoPath,
-        digest,
-        hashing,
-        state.actionsEnabled,
-        state.presence,
-    ) {
-        if (isoPath.isBlank() || !isPersistenceImage(isoPath)) return@LaunchedEffect
-        if (digest != null || hashing || !state.actionsEnabled) return@LaunchedEffect
-        if (autoHashedIso == isoPath) return@LaunchedEffect
-        autoHashedIso = isoPath
-        onIntent(UiIntent.ComputeVentoyIsoSha256(isoPath))
-    }
 
     val dataPart = state.ventoyDataPartition()
     val freeBytes = (dataPart?.let { state.partitionUsageSnapshot(it) }?.usage as? FilesystemUsage.Known)
@@ -1382,11 +1374,15 @@ private fun VentoyPersistenceCard(
                             modifier = Modifier.weight(1f),
                         )
                         if (state.windowsIsoCandidatesError != null) {
-                            TextButton(
+                            IconButton(
                                 onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
                                 enabled = state.actionsEnabled,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text(stringResource(R.string.settings_retry)) }
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .semantics { contentDescription = retryLabel },
+                            ) {
+                                GlyphIcon(glyph = Glyph.Refresh, size = 20.dp)
+                            }
                         }
                     }
                     if (state.windowsIsoCandidatesError != null) {
@@ -1397,54 +1393,149 @@ private fun VentoyPersistenceCard(
                         )
                     }
                 } else if (isoCandidates.isEmpty()) {
-                    Text(
-                        text = stringResource(
-                            if (state.windowsIsoCandidatesError != null) {
-                                R.string.raw_stick_incomplete
-                            } else {
-                                R.string.ventoy_persistence_iso_empty
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.windowsIsoCandidatesError != null) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                    TextButton(
-                        onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
-                        enabled = state.actionsEnabled,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text(stringResource(R.string.settings_retry)) }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = if (hashing) {
-                            stringResource(R.string.ventoy_iso_sha256_busy)
-                        } else if (digest != null) {
-                            stringResource(R.string.ventoy_iso_sha256_value, digest)
-                        } else {
-                            stringResource(R.string.ventoy_iso_sha256_missing)
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = { onIntent(UiIntent.ComputeVentoyIsoSha256(isoPath)) },
-                        enabled = state.actionsEnabled && isoPath.isNotBlank() && !hashing,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(stringResource(R.string.ventoy_iso_sha256))
+                        Text(
+                            text = stringResource(
+                                if (state.windowsIsoCandidatesError != null) {
+                                    R.string.raw_stick_incomplete
+                                } else {
+                                    R.string.ventoy_persistence_iso_empty
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.windowsIsoCandidatesError != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
+                            enabled = state.actionsEnabled,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .semantics { contentDescription = retryLabel },
+                        ) {
+                            GlyphIcon(glyph = Glyph.Refresh, size = 20.dp)
+                        }
+                    }
+                }
+                // Manual-only digest: selecting an ISO never reads the whole image on its own.
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ventoy_iso_sha256),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (digest != null) {
+                                IconButton(
+                                    onClick = {
+                                        context.getSystemService(ClipboardManager::class.java)
+                                            ?.setPrimaryClip(
+                                                ClipData.newPlainText(
+                                                    "ventoy-iso-sha256",
+                                                    digest,
+                                                ),
+                                            )
+                                        Toast.makeText(
+                                            context,
+                                            R.string.msg_copied,
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .semantics { contentDescription = copyShaLabel },
+                                ) {
+                                    GlyphIcon(glyph = Glyph.Copy, size = 20.dp)
+                                }
+                            }
+                        }
+                        when {
+                            hashing -> Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics(mergeDescendants = true) {
+                                        liveRegion = LiveRegionMode.Polite
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Text(
+                                    text = stringResource(R.string.ventoy_iso_sha256_busy),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            digest != null -> SelectionContainer {
+                                Text(
+                                    text = digest,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            }
+                            else -> Text(
+                                text = stringResource(R.string.ventoy_iso_sha256_missing),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { onIntent(UiIntent.ComputeVentoyIsoSha256(isoPath)) },
+                            enabled = state.actionsEnabled && isoPath.isNotBlank() && !hashing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            if (hashing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                GlyphIcon(glyph = Glyph.Refresh, size = 18.dp)
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (digest != null) {
+                                        R.string.settings_ventoy_polish2_sha256_recompute
+                                    } else {
+                                        R.string.settings_ventoy_polish2_sha256_compute
+                                    },
+                                ),
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
                     }
                 }
                 Column(
@@ -1696,6 +1787,7 @@ private fun VentoyPersistenceCard(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .selectable(
                                         selected = candidate.path == isoDraft,
                                         role = Role.RadioButton,
@@ -1708,7 +1800,11 @@ private fun VentoyPersistenceCard(
                                     selected = candidate.path == isoDraft,
                                     onClick = null,
                                 )
-                                Column(modifier = Modifier.padding(start = 8.dp)) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(start = 8.dp),
+                                ) {
                                     Text(
                                         text = candidate.name,
                                         style = MaterialTheme.typography.bodyMedium,
@@ -1812,7 +1908,10 @@ private fun PersistenceSummaryRow(
     label: String,
     value: String,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -1840,7 +1939,10 @@ private fun PersistencePathRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
