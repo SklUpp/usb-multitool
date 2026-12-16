@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ventoy sub-tabs, persistence wizard, and global settings editor redesign. -->
+    <string name="redesign_ventoy_tab_install">Install</string>
+    <string name="redesign_ventoy_tab_windows">Windows</string>
+    <string name="redesign_ventoy_tab_extra">Advanced</string>
+    <string name="redesign_ventoy_persistence_title">Persistence data (.dat)</string>
+    <string name="redesign_ventoy_persistence_step">Step %1$d of 3 · %2$s</string>
+    <string name="redesign_ventoy_persistence_step_iso">Choose ISO</string>
+    <string name="redesign_ventoy_persistence_step_config">Profile and size</string>
+    <string name="redesign_ventoy_persistence_step_review">Review</string>
+    <string name="redesign_ventoy_persistence_profile">Profile</string>
+    <string name="redesign_ventoy_persistence_next">Next</string>
+    <string name="redesign_ventoy_persistence_size_value">%1$d MiB</string>
+    <string name="redesign_ventoy_persistence_free">Free: %1$s</string>
+    <string name="redesign_ventoy_persistence_space_insufficient">Not enough free space: need %1$s, free %2$s</string>
+    <string name="redesign_ventoy_details">Details</string>
+    <string name="redesign_ventoy_settings_apply_count">Apply (%1$d)</string>
+    <string name="redesign_ventoy_editor_changes">Changed: %1$d</string>
+    <string name="redesign_ventoy_official_empty">No official keys set.</string>
+    <string name="redesign_ventoy_custom_empty">No custom keys set.</string>
+    <string name="redesign_ventoy_editor_open">Settings editor</string>
+    <string name="redesign_ventoy_settings_missing">No ventoy.json yet; defaults apply.</string>
+</resources>

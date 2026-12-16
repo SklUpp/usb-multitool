@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -42,6 +43,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +54,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import usb.multitool.R
 import usb.formatBinarySize
+import usb.fs.FilesystemUsage
 import kotlinx.coroutines.flow.StateFlow
 
 private enum class DownloadPrompt {
@@ -78,6 +85,7 @@ private enum class DownloadPrompt {
     AlreadyLatest,
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VentoyScreen(
     state: AppUiState,
@@ -204,100 +212,164 @@ fun VentoyScreen(
 
 
 
-    val scrollState = rememberScrollState()
+    val stateHolder = rememberSaveableStateHolder()
+    // 0 = Install, 1 = Windows, 2 = Advanced; remembered across tab/shell switches.
+    var ventoyTab by rememberSaveable { mutableStateOf(0) }
 
-    // All cards stay mounted so an open editor keeps its draft. While the stick is gone an
-    // opaque overlay covers them and owns input, so neither the cards nor their scroll is
-    // reachable behind the empty state.
+    // Only the active sub-tab is mounted; the catalog loaders above stay alive for all
+    // of them, and each sub-tab keeps its own saveable scroll/draft state while hidden.
     Box(modifier = modifier.fillMaxSize()) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .imePadding()
-            .padding(bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-            SectionCard(
-                title = stringResource(R.string.ventoy_section_title),
-                titleColor = MaterialTheme.colorScheme.onSurface,
-                trailing = {
-                    // Explanations (install erase, non-atomic update, check/download) live
-                    // only behind help — no subtitle and no body paragraph under actions.
-                    InfoHelpButton(
-                        infoTitle = stringResource(R.string.ventoy_help_title),
-                        infoText = stringResource(R.string.ventoy_help_text) +
-                            "\n\n" + stringResource(R.string.ventoy_help_details),
-                    )
-                },
+        Column(modifier = Modifier.fillMaxSize()) {
+            val tabLabels = listOf(
+                R.string.redesign_ventoy_tab_install,
+                R.string.redesign_ventoy_tab_windows,
+                R.string.redesign_ventoy_tab_extra,
+            )
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
             ) {
-                VentoyVersionRow(
-                    state = state,
-                    onIntent = onIntent,
-                    releaseActionEnabled = releaseActionEnabled,
-                    showDeviceActions = !usbUnavailable,
-                    progressFlow = progressFlow,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilledTonalButton(
-                        onClick = onOpenPlugins,
-                        enabled = state.actionsEnabled,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(stringResource(R.string.ventoy_plugins_open)) }
-                    FilledTonalButton(
-                        onClick = onOpenMokGuide,
-                        enabled = true,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(stringResource(R.string.ventoy_mok_open)) }
-                }
-                // The centered empty state already names the missing device; only Busy
-                // still needs the per-card hint. A confirmation already owns the screen,
-                // so it gets no duplicate availability hint.
-                when {
-                    state.deviceBusy -> EmptyHint(
-                        UiMessage.Key(UiMessageKey.WaitForOperation).localized(),
-                    )
-                    !state.actionsEnabled && !usbUnavailable && state.pendingDecision == null ->
-                        EmptyHint(UiReducer.presenceMessage(state.presence).localized())
-                }
-                if (!state.ventoyInstallAvailable) {
-                    Text(
-                        text = stringResource(R.string.msg_ventoy_store_unavailable),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                state.upstreamVentoyError?.let { error ->
-                    Text(
-                        text = stringResource(R.string.ventoy_upstream_check_failed) +
-                            "\n" + normalizeProviderText(error),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    )
+                tabLabels.forEachIndexed { index, labelRes ->
+                    SegmentedButton(
+                        selected = ventoyTab == index,
+                        onClick = { ventoyTab = index },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = tabLabels.size,
+                        ),
+                        icon = {},
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(labelRes),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                when (ventoyTab) {
+                    0 -> stateHolder.SaveableStateProvider("ventoy_install") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .imePadding()
+                                .padding(top = 12.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SectionCard(
+                                title = stringResource(R.string.ventoy_section_title),
+                                titleColor = MaterialTheme.colorScheme.onSurface,
+                                trailing = {
+                                    // Explanations (install erase, non-atomic update, check/download) live
+                                    // only behind help — no subtitle and no body paragraph under actions.
+                                    InfoHelpButton(
+                                        infoTitle = stringResource(R.string.ventoy_help_title),
+                                        infoText = stringResource(R.string.ventoy_help_text) +
+                                            "\n\n" + stringResource(R.string.ventoy_help_details),
+                                    )
+                                },
+                            ) {
+                                VentoyVersionRow(
+                                    state = state,
+                                    onIntent = onIntent,
+                                    releaseActionEnabled = releaseActionEnabled,
+                                    showDeviceActions = !usbUnavailable,
+                                    progressFlow = progressFlow,
+                                )
+                                // The centered empty state already names the missing device; only Busy
+                                // still needs the per-card hint. A confirmation already owns the screen,
+                                // so it gets no duplicate availability hint.
+                                when {
+                                    state.deviceBusy -> EmptyHint(
+                                        UiMessage.Key(UiMessageKey.WaitForOperation).localized(),
+                                    )
+                                    !state.actionsEnabled && !usbUnavailable && state.pendingDecision == null ->
+                                        EmptyHint(UiReducer.presenceMessage(state.presence).localized())
+                                }
+                                if (!state.ventoyInstallAvailable) {
+                                    Text(
+                                        text = stringResource(R.string.msg_ventoy_store_unavailable),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                state.upstreamVentoyError?.let { error ->
+                                    Text(
+                                        text = stringResource(R.string.ventoy_upstream_check_failed) +
+                                            "\n" + normalizeProviderText(error),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.semantics {
+                                            liveRegion = LiveRegionMode.Polite
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    1 -> stateHolder.SaveableStateProvider("ventoy_windows") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .imePadding()
+                                .padding(top = 12.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AutounattendSection(
+                                state = state,
+                                onIntent = onIntent,
+                                onPickVentoySettingsFile = onPickVentoySettingsFile,
+                                onPickWindowsFile = onPickWindowsFile,
+                            )
+                        }
+                    }
+                    else -> stateHolder.SaveableStateProvider("ventoy_advanced") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .imePadding()
+                                .padding(top = 12.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            VentoyPersistenceCard(state = state, onIntent = onIntent)
 
+                            GlobalSettingsCard(
+                                state = state,
+                                onIntent = onIntent,
+                                onPickVentoySettingsFile = onPickVentoySettingsFile,
+                            )
 
-            GlobalSettingsCard(
-                state = state,
-                onIntent = onIntent,
-                onPickVentoySettingsFile = onPickVentoySettingsFile,
-            )
-
-            VentoyPersistenceCard(state = state, onIntent = onIntent)
-
-            AutounattendSection(
-                state = state,
-                onIntent = onIntent,
-                onPickVentoySettingsFile = onPickVentoySettingsFile,
-                onPickWindowsFile = onPickWindowsFile,
-            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = onOpenPlugins,
+                                    enabled = state.actionsEnabled,
+                                    modifier = Modifier.weight(1f),
+                                ) { Text(stringResource(R.string.ventoy_plugins_open)) }
+                                FilledTonalButton(
+                                    onClick = onOpenMokGuide,
+                                    enabled = true,
+                                    modifier = Modifier.weight(1f),
+                                ) { Text(stringResource(R.string.ventoy_mok_open)) }
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (usbUnavailable) {
             // Opaque and scrollable on its own: large text never clips, and no card beneath
@@ -1042,7 +1114,7 @@ internal fun ImportOverwriteDialog(
     }
 }
 
-/** Persistence `.dat` creator: preset, label and a FAT32-safe size bound. */
+/** Persistence `.dat` creator wizard: ISO -> profile/size -> review. */
 @Composable
 private fun VentoyPersistenceCard(
     state: AppUiState,
@@ -1061,31 +1133,37 @@ private fun VentoyPersistenceCard(
     val deviceIdentity = state.device?.identity
     val attachGeneration = state.device?.attachGeneration
     val focusManager = LocalFocusManager.current
-    var isoPath by remember(deviceIdentity, attachGeneration) {
+    var isoPath by rememberSaveable(deviceIdentity, attachGeneration) {
         mutableStateOf(initialIso)
     }
-    var preset by remember(deviceIdentity, attachGeneration) {
-        mutableStateOf(PersistencePresetUi.UBUNTU_CASPER)
+    var presetId by rememberSaveable(deviceIdentity, attachGeneration) {
+        mutableStateOf(PersistencePresetUi.UBUNTU_CASPER.id)
     }
+    val preset = PersistencePresetUi.entries.firstOrNull { it.id == presetId }
+        ?: PersistencePresetUi.UBUNTU_CASPER
     // The label follows the preset only while it is untouched or still equal to the
     // previous preset default; a manually typed label is never overwritten.
-    var label by remember(deviceIdentity, attachGeneration) {
+    var label by rememberSaveable(deviceIdentity, attachGeneration) {
         mutableStateOf(PersistencePresetUi.UBUNTU_CASPER.defaultLabel)
     }
-    var labelAuto by remember(deviceIdentity, attachGeneration) { mutableStateOf(true) }
-    var sizeText by remember(deviceIdentity, attachGeneration) { mutableStateOf("1024") }
-    var createConf by remember(preset) { mutableStateOf(false) }
+    var labelAuto by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(true) }
+    var sizeText by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf("1024") }
+    var createConf by rememberSaveable(presetId) { mutableStateOf(false) }
     // A manually edited .dat path survives ISO changes; only an empty or still-derived
     // path is recomputed from the newly chosen image.
-    var datPath by remember(deviceIdentity, attachGeneration) {
+    var datPath by rememberSaveable(deviceIdentity, attachGeneration) {
         mutableStateOf(persistenceDatPath(initialIso))
     }
-    var datAuto by remember(deviceIdentity, attachGeneration) { mutableStateOf(true) }
-    var presetMenu by remember { mutableStateOf(false) }
-    var isoDialog by remember { mutableStateOf(false) }
-    var isoDraft by remember { mutableStateOf("") }
-    var datDialog by remember { mutableStateOf(false) }
-    var datDraft by remember { mutableStateOf("") }
+    var datAuto by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(true) }
+    var step by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(1) }
+    // One automatic SHA-256 request per chosen ISO; manual retry stays on the row.
+    var autoHashedIso by rememberSaveable(deviceIdentity, attachGeneration) {
+        mutableStateOf("")
+    }
+    var isoDialog by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(false) }
+    var isoDraft by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf("") }
+    var datDialog by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(false) }
+    var datDraft by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf("") }
 
     // Candidates and file picks can arrive after the first composition (stick scan or
     // picker return). Fill the default once they exist, but never overwrite a path the
@@ -1110,7 +1188,61 @@ private fun VentoyPersistenceCard(
     val labelValid = persistenceLabelFits(label)
     val datAbsolute = datPath.startsWith("/") && ".." !in datPath
     val sizeValid = size != null && size in 1 until 4096
+    val isoValid = isoPath.isNotBlank() && isPersistenceImage(isoPath)
     val isoCandidates = imageCandidates
+
+    LaunchedEffect(
+        deviceIdentity,
+        attachGeneration,
+        isoPath,
+        digest,
+        hashing,
+        state.actionsEnabled,
+        state.presence,
+    ) {
+        if (isoPath.isBlank() || !isPersistenceImage(isoPath)) return@LaunchedEffect
+        if (digest != null || hashing || !state.actionsEnabled) return@LaunchedEffect
+        if (autoHashedIso == isoPath) return@LaunchedEffect
+        autoHashedIso = isoPath
+        onIntent(UiIntent.ComputeVentoyIsoSha256(isoPath))
+    }
+
+    val dataPart = state.ventoyDataPartition()
+    val freeBytes = (dataPart?.let { state.partitionUsageSnapshot(it) }?.usage as? FilesystemUsage.Known)
+        ?.space?.freeBytes
+    val neededBytes = if (size != null && size in 1 until 4096) {
+        size.toULong() * 1024uL * 1024uL
+    } else {
+        null
+    }
+    val spaceInsufficient =
+        freeBytes != null && neededBytes != null && freeBytes < neededBytes
+    val numberLocale = LocalAppNumberLocale.current
+    val neededText = neededBytes?.let { DeviceIdentity.formatCapacity(it, numberLocale) }
+    val freeText = freeBytes?.let { DeviceIdentity.formatCapacity(it, numberLocale) }
+    val spaceRefusalText = if (spaceInsufficient && neededText != null && freeText != null) {
+        stringResource(
+            R.string.redesign_ventoy_persistence_space_insufficient,
+            neededText,
+            freeText,
+        )
+    } else {
+        null
+    }
+
+    val isoRefusal = when {
+        isoPath.isBlank() -> R.string.ui_ventoy_persistence_iso_required
+        !isPersistenceImage(isoPath) -> R.string.ui_ventoy_persistence_iso_not_image
+        else -> null
+    }
+    val configRefusal = when {
+        label.isBlank() -> R.string.ui_ventoy_persistence_label_required
+        !labelValid -> R.string.ui_ventoy_persistence_label_too_long
+        !sizeValid -> R.string.ui_ventoy_persistence_size_invalid
+        preset.needsPersistenceConf && !createConf ->
+            R.string.ui_ventoy_persistence_conf_required
+        else -> null
+    }
     // First reason Create refuses; shown next to the button so the disabled state explains
     // itself instead of leaving the user guessing.
     val refusal = when {
@@ -1125,205 +1257,361 @@ private fun VentoyPersistenceCard(
             R.string.ui_ventoy_persistence_conf_required
         else -> null
     }
-    val canCreate = state.actionsEnabled && refusal == null
+    val canCreate =
+        state.actionsEnabled && refusal == null && !spaceInsufficient
+    val blockingReason = when (step) {
+        1 -> isoRefusal?.let { stringResource(it) }
+        2 -> configRefusal?.let { stringResource(it) }
+        else -> refusal?.let { stringResource(it) } ?: spaceRefusalText
+    } ?: if (!state.actionsEnabled) {
+        UiMessage.Key(UiMessageKey.WaitForOperation).localized()
+    } else {
+        null
+    }
+
+    val stepTitle = stringResource(
+        when (step) {
+            1 -> R.string.redesign_ventoy_persistence_step_iso
+            2 -> R.string.redesign_ventoy_persistence_step_config
+            else -> R.string.redesign_ventoy_persistence_step_review
+        },
+    )
+    val stepSubtitle = stringResource(
+        R.string.redesign_ventoy_persistence_step,
+        step,
+        stepTitle,
+    )
 
     SectionCard(
-        title = stringResource(R.string.ventoy_persistence_title),
-        subtitle = stringResource(R.string.ventoy_persistence_subtitle),
+        title = stringResource(R.string.redesign_ventoy_persistence_title),
+        subtitle = stepSubtitle,
     ) {
-        Text(
-            text = stringResource(R.string.ventoy_persistence_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        PersistencePathRow(
-            label = stringResource(R.string.ventoy_persistence_iso),
-            value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
-            action = stringResource(R.string.action_choose),
-            enabled = state.actionsEnabled,
-            onClick = {
-                isoDraft = isoPath
-                isoDialog = true
-            },
-        )
-        if (state.windowsIsoCandidatesError != null && candidates.isEmpty()) {
-            Text(
-                text = stringResource(R.string.raw_stick_incomplete),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            TextButton(
-                onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
-                enabled = state.actionsEnabled,
-            ) {
-                Text(stringResource(R.string.settings_retry))
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = if (hashing) {
-                    stringResource(R.string.ventoy_iso_sha256_busy)
-                } else if (digest != null) {
-                    stringResource(R.string.ventoy_iso_sha256_value, digest)
-                } else {
-                    stringResource(R.string.ventoy_iso_sha256_missing)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                onClick = { onIntent(UiIntent.ComputeVentoyIsoSha256(isoPath)) },
-                enabled = state.actionsEnabled && isoPath.isNotBlank() && !hashing,
-            ) {
-                Text(stringResource(R.string.ventoy_iso_sha256))
-            }
-        }
-        PersistencePathRow(
-            label = stringResource(R.string.ventoy_persistence_dat),
-            value = datPath,
-            action = stringResource(R.string.action_change),
-            enabled = state.actionsEnabled,
-            onClick = {
-                datDraft = datPath
-                datDialog = true
-            },
-        )
-        Text(
-            text = stringResource(
-                R.string.ui_ventoy_persistence_preset,
-                persistencePresetLabel(preset),
-            ),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Box {
-            Button(
-                onClick = { presetMenu = true },
-                enabled = state.actionsEnabled,
-            ) {
-                Text(persistencePresetLabel(preset))
-            }
-            DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
-                PersistencePresetUi.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(persistencePresetLabel(option)) },
+        when (step) {
+            1 -> {
+                PersistencePathRow(
+                    label = stringResource(R.string.ventoy_persistence_iso),
+                    value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
+                    action = stringResource(R.string.action_choose),
+                    enabled = state.actionsEnabled,
+                    onClick = {
+                        isoDraft = isoPath
+                        isoDialog = true
+                    },
+                )
+                if (state.windowsIsoCandidates == null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Text(
+                            text = stringResource(R.string.ventoy_persistence_iso_loading),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.windowsIsoCandidatesError != null) {
+                            TextButton(
+                                onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
+                                enabled = state.actionsEnabled,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text(stringResource(R.string.settings_retry)) }
+                        }
+                    }
+                    if (state.windowsIsoCandidatesError != null) {
+                        Text(
+                            text = stringResource(R.string.raw_stick_incomplete),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                } else if (isoCandidates.isEmpty()) {
+                    Text(
+                        text = stringResource(
+                            if (state.windowsIsoCandidatesError != null) {
+                                R.string.raw_stick_incomplete
+                            } else {
+                                R.string.ventoy_persistence_iso_empty
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.windowsIsoCandidatesError != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    TextButton(
+                        onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
                         enabled = state.actionsEnabled,
-                        onClick = {
-                            val previousDefault = preset.defaultLabel
-                            labelAuto = labelAuto || label.isBlank() || label == previousDefault
-                            preset = option
-                            if (labelAuto) label = option.defaultLabel
-                            presetMenu = false
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.settings_retry)) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = if (hashing) {
+                            stringResource(R.string.ventoy_iso_sha256_busy)
+                        } else if (digest != null) {
+                            stringResource(R.string.ventoy_iso_sha256_value, digest)
+                        } else {
+                            stringResource(R.string.ventoy_iso_sha256_missing)
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { onIntent(UiIntent.ComputeVentoyIsoSha256(isoPath)) },
+                        enabled = state.actionsEnabled && isoPath.isNotBlank() && !hashing,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.ventoy_iso_sha256))
+                    }
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Button(
+                        onClick = { step = 2 },
+                        enabled = state.actionsEnabled && isoValid,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.redesign_ventoy_persistence_next))
+                    }
+                    blockingReason?.let { reason ->
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.actionsEnabled) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        )
+                    }
+                }
+            }
+            2 -> {
+                CompactChoice(
+                    options = PersistencePresetUi.entries.map {
+                        it to persistencePresetLabel(it)
+                    },
+                    selected = preset,
+                    onSelect = { option ->
+                        val previousDefault = preset.defaultLabel
+                        labelAuto = labelAuto || label.isBlank() || label == previousDefault
+                        presetId = option.id
+                        if (labelAuto) label = option.defaultLabel
+                    },
+                    enabled = state.actionsEnabled,
+                    label = stringResource(R.string.redesign_ventoy_persistence_profile),
+                )
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = {
+                        label = it
+                        labelAuto = false
+                    },
+                    label = { Text(stringResource(R.string.ventoy_persistence_label)) },
+                    singleLine = true,
+                    enabled = state.actionsEnabled,
+                    isError = label.isNotBlank() && !labelValid,
+                    supportingText = if (label.isNotBlank() && !labelValid) {
+                        { Text(stringResource(R.string.ui_ventoy_persistence_label_too_long)) }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = sizeText,
+                    onValueChange = { value -> sizeText = value.filter(Char::isDigit) },
+                    label = { Text(stringResource(R.string.ventoy_persistence_size)) },
+                    singleLine = true,
+                    enabled = state.actionsEnabled,
+                    isError = sizeText.isNotBlank() && !sizeValid,
+                    supportingText = if (sizeText.isNotBlank() && !sizeValid) {
+                        { Text(stringResource(R.string.ui_ventoy_persistence_size_invalid)) }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (preset.needsPersistenceConf) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = createConf,
+                                enabled = state.actionsEnabled,
+                                role = Role.Checkbox,
+                                onValueChange = { createConf = it },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = createConf,
+                            onCheckedChange = null,
+                            enabled = state.actionsEnabled,
+                        )
+                        Text(
+                            text = stringResource(R.string.ventoy_persistence_conf),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    TextButton(
+                        onClick = { step = 1 },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_back))
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Button(
+                            onClick = { step = 3 },
+                            enabled = state.actionsEnabled && configRefusal == null,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.redesign_ventoy_persistence_next))
+                        }
+                        blockingReason?.let { reason ->
+                            Text(
+                                text = reason,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (state.actionsEnabled) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            else -> {
+                PersistenceSummaryRow(
+                    label = stringResource(R.string.ventoy_persistence_iso),
+                    value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
+                )
+                PersistenceSummaryRow(
+                    label = stringResource(R.string.redesign_ventoy_persistence_profile),
+                    value = persistencePresetLabel(preset),
+                )
+                PersistenceSummaryRow(
+                    label = stringResource(R.string.ventoy_persistence_label),
+                    value = label.ifBlank { stringResource(R.string.ventoy_version_na) },
+                )
+                PersistenceSummaryRow(
+                    label = stringResource(R.string.ventoy_persistence_size),
+                    value = size?.let {
+                        stringResource(R.string.redesign_ventoy_persistence_size_value, it)
+                    } ?: stringResource(R.string.ventoy_version_na),
+                )
+                PersistencePathRow(
+                    label = stringResource(R.string.ventoy_persistence_dat),
+                    value = datPath.ifBlank { stringResource(R.string.ventoy_version_na) },
+                    action = stringResource(R.string.action_change),
+                    enabled = state.actionsEnabled,
+                    onClick = {
+                        datDraft = datPath
+                        datDialog = true
+                    },
+                )
+                freeText?.let { free ->
+                    Text(
+                        text = stringResource(R.string.redesign_ventoy_persistence_free, free),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (spaceInsufficient) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    TextButton(
+                        onClick = { step = 2 },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_back))
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                val value = size ?: return@Button
+                                onIntent(
+                                    UiIntent.RequestCreateVentoyPersistence(
+                                        VentoyPersistenceDraft(
+                                            isoPath = isoPath,
+                                            datPath = datPath,
+                                            sizeMiB = value,
+                                            preset = preset,
+                                            label = label,
+                                            createPersistenceConf = createConf,
+                                        ),
+                                    ),
+                                )
+                            },
+                            enabled = canCreate,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.ventoy_persistence_create))
+                        }
+                        blockingReason?.let { reason ->
+                            Text(
+                                text = reason,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (state.actionsEnabled) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            )
+                        }
+                    }
+                }
             }
-        }
-        OutlinedTextField(
-            value = label,
-            onValueChange = {
-                label = it
-                labelAuto = false
-            },
-            label = { Text(stringResource(R.string.ventoy_persistence_label)) },
-            singleLine = true,
-            enabled = state.actionsEnabled,
-            isError = label.isNotBlank() && !labelValid,
-            supportingText = if (label.isNotBlank() && !labelValid) {
-                { Text(stringResource(R.string.ui_ventoy_persistence_label_too_long)) }
-            } else {
-                null
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = sizeText,
-            onValueChange = { value -> sizeText = value.filter(Char::isDigit) },
-            label = { Text(stringResource(R.string.ventoy_persistence_size)) },
-            singleLine = true,
-            enabled = state.actionsEnabled,
-            isError = sizeText.isNotBlank() && !sizeValid,
-            supportingText = if (sizeText.isNotBlank() && !sizeValid) {
-                { Text(stringResource(R.string.ui_ventoy_persistence_size_invalid)) }
-            } else {
-                null
-            },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Number,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (preset.needsPersistenceConf) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = createConf,
-                        enabled = state.actionsEnabled,
-                        role = Role.Checkbox,
-                        onValueChange = { createConf = it },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = createConf,
-                    onCheckedChange = null,
-                    enabled = state.actionsEnabled,
-                )
-                Text(
-                    text = stringResource(R.string.ventoy_persistence_conf),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-        Text(
-            text = stringResource(R.string.ventoy_persistence_size_guard),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Button(
-            onClick = {
-                val value = size ?: return@Button
-                onIntent(
-                    UiIntent.RequestCreateVentoyPersistence(
-                        VentoyPersistenceDraft(
-                            isoPath = isoPath,
-                            datPath = datPath,
-                            sizeMiB = value,
-                            preset = preset,
-                            label = label,
-                            createPersistenceConf = createConf,
-                        ),
-                    ),
-                )
-            },
-            enabled = canCreate,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.ventoy_persistence_create))
-        }
-        refusal?.let { reason ->
-            Text(
-                text = stringResource(reason),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (state.actionsEnabled) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.semantics {
-                    liveRegion = LiveRegionMode.Polite
-                },
-            )
         }
     }
     if (isoDialog) {
@@ -1448,6 +1736,26 @@ private fun VentoyPersistenceCard(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun PersistenceSummaryRow(
+    label: String,
+    value: String,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ventoy sub-tabs, persistence wizard, and global settings editor redesign. -->
+    <string name="redesign_ventoy_tab_install">Установка</string>
+    <string name="redesign_ventoy_tab_windows">Windows</string>
+    <string name="redesign_ventoy_tab_extra">Дополнительно</string>
+    <string name="redesign_ventoy_persistence_title">Данные Persistence (.dat)</string>
+    <string name="redesign_ventoy_persistence_step">Шаг %1$d из 3 · %2$s</string>
+    <string name="redesign_ventoy_persistence_step_iso">Выбор ISO</string>
+    <string name="redesign_ventoy_persistence_step_config">Профиль и размер</string>
+    <string name="redesign_ventoy_persistence_step_review">Проверка</string>
+    <string name="redesign_ventoy_persistence_profile">Профиль</string>
+    <string name="redesign_ventoy_persistence_next">Далее</string>
+    <string name="redesign_ventoy_persistence_size_value">%1$d МиБ</string>
+    <string name="redesign_ventoy_persistence_free">Свободно: %1$s</string>
+    <string name="redesign_ventoy_persistence_space_insufficient">Недостаточно места: нужно %1$s, свободно %2$s</string>
+    <string name="redesign_ventoy_details">Подробнее</string>
+    <string name="redesign_ventoy_settings_apply_count">Записать (%1$d)</string>
+    <string name="redesign_ventoy_editor_changes">Изменено: %1$d</string>
+    <string name="redesign_ventoy_official_empty">Официальные ключи не заданы.</string>
+    <string name="redesign_ventoy_custom_empty">Кастомные ключи не заданы.</string>
+    <string name="redesign_ventoy_editor_open">Редактор настроек</string>
+    <string name="redesign_ventoy_settings_missing">Файла ventoy.json ещё нет; действуют настройки по умолчанию.</string>
+</resources>

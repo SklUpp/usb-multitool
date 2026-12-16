@@ -962,13 +962,6 @@ internal fun GlobalSettingsCard(
                 )
             }
         }
-        if (source is VentoySettingsSource.Document) {
-            Text(
-                text = stringResource(R.string.ui_ventoy_phone_doc_copy_note),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         // A chosen phone/USB file is a whole-document import. Make that action explicit
         // instead of hiding it behind the editor's Save.
         if (customPath && importedFileReady && !settingsGone) {
@@ -985,25 +978,13 @@ internal fun GlobalSettingsCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (settings is VentoyGlobalSettings.Missing && source.isDefaultPath()) {
             Text(
-                text = stringResource(R.string.ui_ventoy_import_copy_hint),
+                text = stringResource(R.string.redesign_ventoy_settings_missing),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        if (settings is VentoyGlobalSettings.Missing && source.isDefaultPath()) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_missing),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
         }
         if (settings is VentoyGlobalSettings.ReadError) {
             Surface(
@@ -1069,7 +1050,7 @@ internal fun GlobalSettingsCard(
                     .heightIn(min = 48.dp),
             ) {
                 Text(
-                    stringResource(R.string.wave4_editor),
+                    stringResource(R.string.redesign_ventoy_editor_open),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1276,9 +1257,24 @@ private fun GlobalSettingsEditorDialog(
             onApplied()
         }
     }
-    val closeLabel = stringResource(R.string.action_cancel)
+    val closeLabel = stringResource(R.string.action_close)
+    // Compact count of staged known switches plus local row edits/deletions.
+    val pendingKnownCount = state.pendingVentoyControls.count {
+        VentoyControlCatalog.known(it.key) != null
+    }
+    val changedDraftCount = drafts.count {
+        it.originalKey == null || it.key != it.originalKey || it.value != it.originalValue
+    }
+    val deletedDraftCount = initialDrafts.count { original ->
+        original.originalKey != null &&
+            drafts.none { it.originalKey == original.originalKey }
+    }
+    val changedCount = pendingKnownCount + changedDraftCount + deletedDraftCount
     // The editor only stages rows: this action opens the single write confirmation.
-    val applyLabel = stringResource(R.string.ui_ventoy_settings_apply)
+    val applyLabel = stringResource(
+        R.string.redesign_ventoy_settings_apply_count,
+        changedCount,
+    )
     val listState = rememberLazyListState()
     val officialKeySet = remember(state.ventoyControlKeyCatalog) {
         state.ventoyControlKeyCatalog?.keys?.map { it.key }?.toSet().orEmpty()
@@ -1339,6 +1335,13 @@ private fun GlobalSettingsEditorDialog(
                                 .semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
+                    if (changedCount > 0) {
+                        Text(
+                            text = stringResource(R.string.redesign_ventoy_editor_changes, changedCount),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -1347,25 +1350,38 @@ private fun GlobalSettingsEditorDialog(
                         contentPadding = PaddingValues(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        item(key = "known-title") {
-                            Text(
-                                text = stringResource(R.string.wave4_win11_section),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        items(
-                            items = VentoyControlCatalog.known,
-                            key = { "known:${it.key}" },
-                            contentType = { "known-control" },
-                        ) { known ->
-                            KnownControlRow(
-                                known,
-                                entries,
-                                state.pendingVentoyControls,
-                                state.actionsEnabled,
-                                onIntent,
-                            )
+                        item(key = "known-section") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = stringResource(R.string.wave4_win11_section),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        VentoyControlCatalog.known.forEach { known ->
+                                            key(known.key) {
+                                                KnownControlRow(
+                                                    known,
+                                                    entries,
+                                                    state.pendingVentoyControls,
+                                                    state.actionsEnabled,
+                                                    onIntent,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         item(key = "official-title") {
@@ -1380,6 +1396,13 @@ private fun GlobalSettingsEditorDialog(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (officialDrafts.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.redesign_ventoy_official_empty),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                         items(
@@ -1403,9 +1426,7 @@ private fun GlobalSettingsEditorDialog(
                             FilledTonalButton(
                                 onClick = { officialPickerOpen = true },
                                 enabled = state.actionsEnabled,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text(stringResource(R.string.wave4_add_official))
                             }
@@ -1423,6 +1444,13 @@ private fun GlobalSettingsEditorDialog(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (customDrafts.isEmpty() && !customAddOpen) {
+                                    Text(
+                                        text = stringResource(R.string.redesign_ventoy_custom_empty),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                         items(
@@ -1527,12 +1555,10 @@ private fun GlobalSettingsEditorDialog(
                                 }
                             }
                         } else {
-                            FilledTonalButton(
+                            TextButton(
                                 onClick = { customAddOpen = true },
                                 enabled = state.actionsEnabled,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text(stringResource(R.string.wave4_add_custom))
                             }
@@ -1806,6 +1832,9 @@ private fun EditablePairRow(
     description: String? = null,
 ) {
     val deleteLabel = stringResource(R.string.settings_delete_row)
+    val changed = draft.originalKey == null ||
+        draft.key != draft.originalKey ||
+        draft.value != draft.originalValue
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             if (value == SwipeToDismissBoxValue.EndToStart && actionsEnabled) {
@@ -1836,67 +1865,106 @@ private fun EditablePairRow(
             }
         },
     ) {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                description?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 12.dp, top = 6.dp, end = 12.dp),
-                    )
-                }
-                Row(
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                val keyFieldLabel = stringResource(R.string.settings_key_label)
-                OutlinedTextField(
-                    value = draft.key,
-                    onValueChange = { onChange(draft.copy(key = it)) },
-                    placeholder = { Text(keyFieldLabel) },
-                    singleLine = true,
-                    enabled = actionsEnabled,
-                    readOnly = keyReadOnly,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
+                if (description != null || changed) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = description.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (changed) {
+                            Badge(
+                                text = stringResource(R.string.wave4_changed_badge),
+                                container = MaterialTheme.colorScheme.primaryContainer,
+                                content = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = keyFieldLabel },
-                )
-                Text(
-                    text = "=",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                val valueFieldLabel = stringResource(R.string.settings_value_label)
-                OutlinedTextField(
-                    value = draft.value,
-                    onValueChange = { onChange(draft.copy(value = it)) },
-                    placeholder = { Text(valueFieldLabel) },
-                    singleLine = true,
-                    enabled = actionsEnabled,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = valueFieldLabel },
-                )
-                // Explicit delete affordance — swipe alone is not enough for a11y.
-                IconButton(
-                    onClick = onDelete,
-                    enabled = actionsEnabled,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .semantics { contentDescription = deleteLabel },
-                ) { GlyphIcon(Glyph.Trash, size = 18.dp) }
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val keyFieldLabel = stringResource(R.string.settings_key_label)
+                    if (keyReadOnly) {
+                        Text(
+                            text = draft.key,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(0.9f)
+                                .semantics {
+                                    contentDescription = "$keyFieldLabel: ${draft.key}"
+                                },
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = draft.key,
+                            onValueChange = { onChange(draft.copy(key = it)) },
+                            placeholder = { Text(keyFieldLabel) },
+                            singleLine = true,
+                            enabled = actionsEnabled,
+                            textStyle = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { contentDescription = keyFieldLabel },
+                        )
+                    }
+                    Text(
+                        text = "=",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val valueFieldLabel = stringResource(R.string.settings_value_label)
+                    OutlinedTextField(
+                        value = draft.value,
+                        onValueChange = { onChange(draft.copy(value = it)) },
+                        placeholder = { Text(valueFieldLabel) },
+                        singleLine = true,
+                        enabled = actionsEnabled,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = valueFieldLabel },
+                    )
+                    // Explicit delete affordance — swipe alone is not enough for a11y.
+                    IconButton(
+                        onClick = onDelete,
+                        enabled = actionsEnabled,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = deleteLabel },
+                    ) { GlyphIcon(Glyph.Trash, size = 18.dp) }
                 }
             }
         }
@@ -1953,8 +2021,8 @@ private fun KnownControlRow(
         known.allowed.size == 2 && known.allowed.containsAll(listOf("0", "1"))
     // Both official Windows 11 bypass controls default to 1 in Ventoy.
     val effectiveValue = (if (staged != null) staged.value else onDisk?.rawValue) ?: "1"
-    // Current is the file on the stick; a staged edit gets its own line and is never
-    // presented as already written.
+    // Current is the file on the stick; a staged edit gets its own badge and detail line
+    // and is never presented as already written.
     val current =
         when {
             booleanKey && onDisk == null -> stringResource(R.string.settings_default_on)
@@ -1971,11 +2039,8 @@ private fun KnownControlRow(
                 controlValueText(known.key, setting.value, stringResource(R.string.settings_will_remove))
             }
         }
-    val humanTitle = when (known.key) {
-        "VTOY_WIN11_BYPASS_CHECK" -> stringResource(R.string.wave4_win11_bypass_tpm)
-        "VTOY_WIN11_BYPASS_NRO" -> stringResource(R.string.wave4_win11_local_account)
-        else -> knownControlTitle(known.key)
-    }
+    val humanTitle = knownControlTitle(known.key)
+    val description = ventoyKeyShortDescription(known.key)
     val helpText = when (known.key) {
         "VTOY_WIN11_BYPASS_CHECK" -> stringResource(R.string.settings_win11_hint)
         "VTOY_WIN11_BYPASS_NRO" -> stringResource(R.string.settings_win11_nro_hint)
@@ -1986,51 +2051,61 @@ private fun KnownControlRow(
             stringResource(R.string.ui_ventoy_known_expected_binary)
         else -> known.expected
     }
-    val shortHint = ventoyKeyShortDescription(known.key)
     var expanded by remember(known.key) { mutableStateOf(false) }
-    val expandLabel = stringResource(
-        if (expanded) R.string.diagnostics_collapse else R.string.diagnostics_expand,
-    )
+    val detailsLabel = stringResource(R.string.redesign_ventoy_details)
     val expandedState = stringResource(
         if (expanded) R.string.diagnostics_expanded else R.string.diagnostics_collapsed,
     )
     Column(modifier = Modifier.fillMaxWidth()) {
-        // One title line only. The row expands the details; the switch is an independent
-        // target, so tapping the title while reading can never flip the value.
+        // Human title, one-line description, compact on-stick status and switch. Raw key
+        // and expected/allowed/help blocks live only under the expandable details row.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(
-                    onClickLabel = expandLabel,
-                    role = Role.Button,
-                ) { expanded = !expanded }
-                .semantics { stateDescription = expandedState },
+                .heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = humanTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = known.key,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!booleanKey && !expanded) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
-                        text = stringResource(R.string.settings_current, current),
+                        text = humanTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (staged != null) {
+                        Badge(
+                            text = stringResource(R.string.wave4_changed_badge),
+                            container = MaterialTheme.colorScheme.primaryContainer,
+                            content = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+                description?.let {
+                    Text(
+                        text = it,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Text(
+                    text = stringResource(R.string.ui_ventoy_known_on_stick, current),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (booleanKey) {
                 Switch(
@@ -2046,9 +2121,27 @@ private fun KnownControlRow(
                     enabled = actionsEnabled,
                 )
             }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = detailsLabel) {
+                    expanded = !expanded
+                }
+                .semantics { stateDescription = expandedState },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = detailsLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
             GlyphIcon(
                 glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
-                size = 20.dp,
+                size = 18.dp,
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
         if (expanded) {
@@ -2058,9 +2151,13 @@ private fun KnownControlRow(
                     .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                shortHint?.let {
-                    Text(text = it, style = MaterialTheme.typography.bodySmall)
-                }
+                Text(
+                    text = known.key,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 helpText?.let {
                     Text(
                         text = stringResource(R.string.ui_ventoy_known_help, it),
@@ -2078,11 +2175,6 @@ private fun KnownControlRow(
                         R.string.ui_ventoy_known_allowed,
                         known.allowed.joinToString(", "),
                     ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(R.string.ui_ventoy_known_on_stick, current),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
