@@ -300,9 +300,7 @@ fun AppShell(
         var lastStatusSnackbarSequence by rememberSaveable { mutableStateOf(Long.MIN_VALUE) }
         var lastTerminalSnackbarToken by rememberSaveable { mutableStateOf(0L) }
         val journalSnackbarAction = stringResource(R.string.log_screen_title)
-        val terminalOperation = state.operation?.takeIf { it.state.isTerminal() }
         val standaloneStatus = newerStandaloneStatusMessage(state)
-            ?.takeUnless { terminalOperation != null }
         val standaloneStatusText = standaloneStatus?.localized()
         val standaloneStatusIsError = standaloneStatus?.isErrorStatus() == true
         val terminalOperationToken = state.operation
