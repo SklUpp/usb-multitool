@@ -3300,16 +3300,16 @@ private fun allocateSegmentFractions(
     if (!availableWidthDp.isFinite() || availableWidthDp <= 0f || minSegmentDp <= 0f) {
         return List(count) { 1f / count }
     }
-    val effectiveMin = minOf(minSegmentDp, availableWidthDp / count)
-    val assigned = MutableList(count) { 0f }
+    val effectiveMin = minOf(minSegmentDp.toDouble(), availableWidthDp.toDouble() / count)
+    val assigned = MutableList(count) { 0.0 }
     val active = (0 until count).toMutableList()
-    var remaining = availableWidthDp
+    var remaining = availableWidthDp.toDouble()
     while (active.isNotEmpty()) {
         val activeSpan = active.sumOf { spans[it].coerceAtLeast(1UL).toDouble() }
         val underMin = active.filter { index ->
             val proportional = remaining *
                 (spans[index].coerceAtLeast(1UL).toDouble() / activeSpan)
-            proportional < effectiveMin.toDouble()
+            proportional < effectiveMin
         }
         if (underMin.isEmpty()) break
         underMin.forEach { index ->
@@ -3317,28 +3317,27 @@ private fun allocateSegmentFractions(
             remaining -= effectiveMin
         }
         active.removeAll(underMin.toSet())
-        if (remaining <= 0f) {
-            active.forEach { assigned[it] = 0f }
+        if (remaining <= 0.0) {
+            active.forEach { assigned[it] = 0.0 }
             active.clear()
         }
     }
     if (active.isNotEmpty()) {
         val activeSpan = active.sumOf { spans[it].coerceAtLeast(1UL).toDouble() }
         active.forEach { index ->
-            assigned[index] = (
-                remaining * (spans[index].coerceAtLeast(1UL).toDouble() / activeSpan)
-                ).toFloat()
+            assigned[index] = remaining *
+                (spans[index].coerceAtLeast(1UL).toDouble() / activeSpan)
         }
     } else {
-        val leftover = availableWidthDp - assigned.sum()
-        if (leftover > 0f) {
+        val leftover = availableWidthDp.toDouble() - assigned.sum()
+        if (leftover > 0.0) {
             val add = leftover / count
             for (index in 0 until count) assigned[index] += add
         }
     }
     val total = assigned.sum()
-    if (total <= 0f) return List(count) { 1f / count }
-    return assigned.map { it / total }
+    if (total <= 0.0) return List(count) { 1f / count }
+    return assigned.map { (it / total).toFloat() }
 }
 
 private fun segmentStart(segment: StripSegment): ULong =
