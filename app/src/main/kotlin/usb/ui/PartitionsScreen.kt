@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -72,6 +74,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -1748,6 +1752,12 @@ private fun RawSourceSheet(
                     headlineContent = {
                         Text(stringResource(R.string.partitions_raw_source_phone))
                     },
+                    leadingContent = {
+                        GlyphIcon(
+                            glyph = Glyph.File,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
@@ -1769,6 +1779,12 @@ private fun RawSourceSheet(
                 ListItem(
                     headlineContent = {
                         Text(stringResource(R.string.partitions_raw_source_stick))
+                    },
+                    leadingContent = {
+                        GlyphIcon(
+                            glyph = Glyph.Usb,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
@@ -1921,8 +1937,8 @@ private fun SelectedPartitionCard(
                 )
                 GlyphIcon(
                     glyph = if (detailsExpanded) Glyph.ChevronUp else Glyph.ChevronDown,
-                    size = 18.dp,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    size = 20.dp,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
@@ -2379,24 +2395,39 @@ private fun RawWriteSection(
         ?: rawSourceName(state.imageUri)
     val rawStaged = state.stagedRawImagePath != null
     val hasImage = rawName != null
+    val focusManager = LocalFocusManager.current
+    val rawInfoTitle = stringResource(R.string.partitions_raw_info_title)
+    val rawInfoText = listOf(
+        stringResource(R.string.partitions_raw_write_subtitle),
+        stringResource(R.string.partitions_raw_overwrite_note),
+        stringResource(R.string.raw_write_not_partition_note),
+        stringResource(R.string.raw_map_snap_hint),
+        stringResource(R.string.raw_write_help_examples),
+    ).joinToString("\n\n")
     SectionCard(
         title = stringResource(R.string.partitions_raw_redesign_title),
         subtitle = null,
         collapsible = false,
         trailing = {
-            val toggleLabel = stringResource(
-                if (expanded) R.string.partitions_raw_write_collapse
-                else R.string.partitions_raw_write_expand,
-            )
-            IconButton(
-                onClick = { onExpandedChange(!expanded) },
-                modifier = Modifier.semantics { contentDescription = toggleLabel },
-            ) {
-                GlyphIcon(
-                    glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
-                    size = 20.dp,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                InfoHelpButton(
+                    infoTitle = rawInfoTitle,
+                    infoText = rawInfoText,
                 )
+                val toggleLabel = stringResource(
+                    if (expanded) R.string.partitions_raw_write_collapse
+                    else R.string.partitions_raw_write_expand,
+                )
+                IconButton(
+                    onClick = { onExpandedChange(!expanded) },
+                    modifier = Modifier.semantics { contentDescription = toggleLabel },
+                ) {
+                    GlyphIcon(
+                        glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
+                        size = 20.dp,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
     ) {
@@ -2425,6 +2456,8 @@ private fun RawWriteSection(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
                 ) {
+                    GlyphIcon(glyph = Glyph.Folder, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.partitions_raw_pick_image))
                 }
             } else {
@@ -2530,6 +2563,8 @@ private fun RawWriteSection(
                                 .padding(end = 8.dp)
                                 .heightIn(min = 48.dp),
                         ) {
+                            GlyphIcon(glyph = Glyph.Iso, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.partitions_raw_redesign_replace))
                         }
                     }
@@ -2586,11 +2621,15 @@ private fun RawWriteSection(
                         !state.rawMeasurementPending &&
                         !state.rawMeasurementWaitingForPrevious
                     ) {
-                        TextButton(
+                        val retryLabel = stringResource(R.string.settings_retry)
+                        FilledTonalIconButton(
                             onClick = { onIntent(UiIntent.RetryRawSourceMeasurement) },
                             enabled = state.actionsEnabled,
+                            modifier = Modifier.semantics {
+                                contentDescription = retryLabel
+                            },
                         ) {
-                            Text(stringResource(R.string.settings_retry))
+                            GlyphIcon(Glyph.Refresh)
                         }
                     }
                 }
@@ -2655,18 +2694,36 @@ private fun RawWriteSection(
                 ) { mutableStateOf(RawStartUnit.Lba.name) }
                 val rawTarget = RawTarget.valueOf(rawTargetName)
                 val rawUnit = RawStartUnit.valueOf(rawUnitName)
-                fun setRawStart(lba: ULong) {
+                val selectedStartAligned = selected?.startLba?.let {
+                    PartitionRangeMath.alignUp(it, rawAlignSectors)
+                }
+                val firstFreeStartAligned = state.freeRegions
+                    .firstOrNull { it.sectorCount > 0UL }
+                    ?.startLba
+                    ?.let { PartitionRangeMath.alignUp(it, rawAlignSectors) }
+                fun matchingTargetFor(aligned: ULong): RawTarget = when {
+                    aligned == 0UL -> RawTarget.WholeDisk
+                    selectedStartAligned == aligned -> RawTarget.Selected
+                    firstFreeStartAligned == aligned -> RawTarget.Free
+                    else -> RawTarget.Custom
+                }
+                fun setRawStart(lba: ULong, syncTarget: Boolean = true) {
                     val aligned = PartitionRangeMath.alignUp(lba, rawAlignSectors)
                     customStart = aligned.toString()
                     customStartMib = rawSectorSize?.let { formatMibInput(aligned, it) }.orEmpty()
+                    if (syncTarget) rawTargetName = matchingTargetFor(aligned).name
                 }
                 fun chooseRawTarget(target: RawTarget) {
                     rawTargetName = target.name
                     when (target) {
-                        RawTarget.WholeDisk -> setRawStart(0UL)
-                        RawTarget.Selected -> setRawStart(selected?.startLba ?: 0UL)
+                        RawTarget.WholeDisk -> setRawStart(0UL, syncTarget = false)
+                        RawTarget.Selected -> setRawStart(
+                            selected?.startLba ?: 0UL,
+                            syncTarget = false,
+                        )
                         RawTarget.Free -> setRawStart(
                             state.freeRegions.firstOrNull { it.sectorCount > 0UL }?.startLba ?: 0UL,
+                            syncTarget = false,
                         )
                         RawTarget.Custom -> Unit
                     }
@@ -2729,6 +2786,12 @@ private fun RawWriteSection(
                             state.freeRegions.any { it.sectorCount > 0UL },
                         label = { Text(stringResource(R.string.partitions_raw_redesign_target_free)) },
                     )
+                    FilterChip(
+                        selected = rawTarget == RawTarget.Custom,
+                        onClick = { rawTargetName = RawTarget.Custom.name },
+                        enabled = state.actionsEnabled,
+                        label = { Text(stringResource(R.string.partitions_raw_target_custom)) },
+                    )
                 }
                 if ((rawTarget == RawTarget.WholeDisk || alignedCustomStart == 0UL) &&
                     planRange == null
@@ -2739,150 +2802,185 @@ private fun RawWriteSection(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                OutlinedTextField(
+                    value = if (rawUnit == RawStartUnit.Lba) customStart else customStartMib,
+                    onValueChange = { text ->
+                        rawTargetName = RawTarget.Custom.name
+                        if (rawUnit == RawStartUnit.Lba) {
+                            val digits = text.filter { ch -> ch.isDigit() }
+                            customStart = digits
+                            customStartMib = digits.toULongOrNull()?.let { typed ->
+                                PartitionRangeMath.alignUp(typed, rawAlignSectors)
+                            }?.let { aligned ->
+                                rawSectorSize?.let { size -> formatMibInput(aligned, size) }
+                            }.orEmpty()
+                        } else {
+                            val normalized = text
+                                .filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
+                                .replace(',', '.')
+                            customStartMib = normalized
+                            // An empty or unparsable MiB field must disarm the draft
+                            // instead of keeping the previously armed LBA.
+                            customStart = rawSectorSize
+                                ?.let { rawStartLbaFromMib(normalized, it) }
+                                ?.toString()
+                                .orEmpty()
+                        }
+                    },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (rawUnit == RawStartUnit.Lba) {
+                                    R.string.raw_write_start_label
+                                } else {
+                                    R.string.raw_write_start_mib_label
+                                },
+                            ),
+                        )
+                    },
+                    singleLine = true,
+                    isError = if (rawUnit == RawStartUnit.Lba) {
+                        customStart.isNotBlank() && customStart.toULongOrNull() == null
+                    } else {
+                        mibError
+                    },
+                    supportingText = {
+                        val message = when {
+                            rawUnit == RawStartUnit.Lba &&
+                                customStart.isNotBlank() &&
+                                customStart.toULongOrNull() == null ->
+                                stringResource(R.string.partitions_raw_field_lba_invalid)
+                            rawUnit == RawStartUnit.Mib && mibError ->
+                                stringResource(R.string.partitions_raw_field_mib_invalid)
+                            alignedCustomStart != null &&
+                                alignedCustomStart != typedCustomStart ->
+                                stringResource(
+                                    R.string.raw_write_start_aligned,
+                                    alignedCustomStart.toLong(),
+                                )
+                            else -> null
+                        }
+                        if (message != null) Text(message)
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (rawUnit == RawStartUnit.Lba) {
+                            KeyboardType.Number
+                        } else {
+                            KeyboardType.Decimal
+                        },
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            alignedCustomStart?.let { setRawStart(it) }
+                            focusManager.clearFocus()
+                        },
+                    ),
+                    enabled = state.actionsEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.partitions_raw_start_units),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.width(172.dp)) {
+                        SegmentedButton(
+                            selected = rawUnit == RawStartUnit.Lba,
+                            onClick = {
+                                if (rawUnit != RawStartUnit.Lba) {
+                                    val effective = alignedCustomStart ?: typedCustomStart
+                                    rawUnitName = RawStartUnit.Lba.name
+                                    if (effective != null) {
+                                        setRawStart(effective)
+                                    } else {
+                                        customStart = ""
+                                        customStartMib = ""
+                                    }
+                                }
+                            },
+                            enabled = state.actionsEnabled,
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            label = { Text(stringResource(R.string.partitions_raw_unit_lba)) },
+                        )
+                        SegmentedButton(
+                            selected = rawUnit == RawStartUnit.Mib,
+                            onClick = {
+                                if (rawUnit != RawStartUnit.Mib) {
+                                    val effective = alignedCustomStart ?: typedCustomStart
+                                    rawUnitName = RawStartUnit.Mib.name
+                                    if (effective != null) {
+                                        setRawStart(effective)
+                                    } else {
+                                        customStart = ""
+                                        customStartMib = ""
+                                    }
+                                }
+                            },
+                            enabled = state.actionsEnabled && rawSectorSize != null,
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            label = { Text(stringResource(R.string.partitions_raw_unit_mib)) },
+                        )
+                    }
+                }
                 geometry?.let { liveGeometry ->
                     RawPlanMap(
                         geometry = liveGeometry,
                         startLba = alignedCustomStart ?: 0UL,
                         sectorCount = sourceSectors?.toULong(),
+                        enabled = state.actionsEnabled,
                         onStartChange = { started ->
-                            rawTargetName = RawTarget.Custom.name
-                            customStart = started.toString()
-                            rawSectorSize?.let { size ->
-                                customStartMib = formatMibInput(started, size)
-                            }
+                            setRawStart(started, syncTarget = true)
                         },
                     )
                 }
                 var rawAdvancedOpen by rememberSaveable(
+                    state.device?.identity,
+                    state.device?.attachGeneration,
                     state.imageUri,
                     state.stagedRawImagePath,
                 ) { mutableStateOf(false) }
                 val rawAdvancedSection: @Composable () -> Unit = {
-                TextButton(
-                    onClick = { rawAdvancedOpen = !rawAdvancedOpen },
-                    modifier = Modifier.fillMaxWidth(),
+                val advancedLabel = stringResource(R.string.partitions_redesign_advanced)
+                val advancedExpandLabel = stringResource(
+                    if (rawAdvancedOpen) R.string.section_collapse else R.string.section_expand,
+                )
+                val advancedExpandState = stringResource(
+                    if (rawAdvancedOpen) R.string.section_expanded else R.string.section_collapsed,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = advancedExpandLabel,
+                        ) { rawAdvancedOpen = !rawAdvancedOpen }
+                        .semantics { stateDescription = advancedExpandState }
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.partitions_redesign_advanced),
+                        text = advancedLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
                     GlyphIcon(
                         glyph = if (rawAdvancedOpen) Glyph.ChevronUp else Glyph.ChevronDown,
-                        modifier = Modifier.size(18.dp),
+                        size = 20.dp,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (rawAdvancedOpen) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = if (rawUnit == RawStartUnit.Lba) {
-                                customStart
-                            } else {
-                                customStartMib
-                            },
-                            onValueChange = { text ->
-                                rawTargetName = RawTarget.Custom.name
-                                if (rawUnit == RawStartUnit.Lba) {
-                                    val digits = text.filter { ch -> ch.isDigit() }
-                                    customStart = digits
-                                    customStartMib = digits.toULongOrNull()?.let { typed ->
-                                        PartitionRangeMath.alignUp(typed, rawAlignSectors)
-                                    }?.let { aligned ->
-                                        rawSectorSize?.let { size -> formatMibInput(aligned, size) }
-                                    }.orEmpty()
-                                } else {
-                                    val normalized = text
-                                        .filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
-                                        .replace(',', '.')
-                                    customStartMib = normalized
-                                    // An empty or unparsable MiB field must disarm the draft
-                                    // instead of keeping the previously armed LBA.
-                                    customStart = rawSectorSize
-                                        ?.let { rawStartLbaFromMib(normalized, it) }
-                                        ?.toString()
-                                        .orEmpty()
-                                }
-                            },
-                            label = {
-                                Text(
-                                    stringResource(
-                                        if (rawUnit == RawStartUnit.Lba) {
-                                            R.string.raw_write_start_label
-                                        } else {
-                                            R.string.raw_write_start_mib_label
-                                        },
-                                    ),
-                                )
-                            },
-                            singleLine = true,
-                            isError = if (rawUnit == RawStartUnit.Lba) {
-                                customStart.isNotBlank() && customStart.toULongOrNull() == null
-                            } else {
-                                mibError
-                            },
-                            supportingText = {
-                                val message = when {
-                                    rawUnit == RawStartUnit.Lba &&
-                                        customStart.isNotBlank() &&
-                                        customStart.toULongOrNull() == null ->
-                                        stringResource(R.string.partitions_raw_field_lba_invalid)
-                                    rawUnit == RawStartUnit.Mib && mibError ->
-                                        stringResource(R.string.partitions_raw_field_mib_invalid)
-                                    alignedCustomStart != null &&
-                                        alignedCustomStart != typedCustomStart ->
-                                        stringResource(
-                                            R.string.raw_write_start_aligned,
-                                            alignedCustomStart.toLong(),
-                                        )
-                                    else -> null
-                                }
-                                if (message != null) Text(message)
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = if (rawUnit == RawStartUnit.Lba) {
-                                    KeyboardType.Number
-                                } else {
-                                    KeyboardType.Decimal
-                                },
-                                imeAction = ImeAction.Done,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    alignedCustomStart?.let { setRawStart(it) }
-                                },
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            FilterChip(
-                                selected = rawUnit == RawStartUnit.Lba,
-                                onClick = {
-                                    if (rawUnit != RawStartUnit.Lba) {
-                                        (alignedCustomStart ?: typedCustomStart)?.let { lba ->
-                                            setRawStart(lba)
-                                        }
-                                        rawUnitName = RawStartUnit.Lba.name
-                                    }
-                                },
-                                enabled = state.actionsEnabled,
-                                label = { Text(stringResource(R.string.partitions_raw_unit_lba)) },
-                            )
-                            FilterChip(
-                                selected = rawUnit == RawStartUnit.Mib,
-                                onClick = {
-                                    if (rawUnit != RawStartUnit.Mib) {
-                                        (alignedCustomStart ?: typedCustomStart)?.let { lba ->
-                                            setRawStart(lba)
-                                        }
-                                        rawUnitName = RawStartUnit.Mib.name
-                                    }
-                                },
-                                enabled = state.actionsEnabled && rawSectorSize != null,
-                                label = { Text(stringResource(R.string.partitions_raw_unit_mib)) },
-                            )
-                        }
                         Text(
                             text = stringResource(R.string.raw_verify_mode_label),
                             style = MaterialTheme.typography.bodySmall,
@@ -2936,26 +3034,6 @@ private fun RawWriteSection(
                                 state.rawVerifyMode != RawVerifyMode.None,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            InfoHelpButton(
-                                infoTitle = stringResource(R.string.partitions_raw_info_title),
-                                infoText = listOf(
-                                    stringResource(R.string.partitions_raw_write_subtitle),
-                                    stringResource(R.string.partitions_raw_overwrite_note),
-                                    stringResource(R.string.raw_write_not_partition_note),
-                                    stringResource(R.string.raw_map_snap_hint),
-                                    stringResource(R.string.raw_write_help_examples),
-                                ).joinToString("\n\n"),
-                            )
-                            Text(
-                                text = stringResource(R.string.partitions_raw_redesign_help),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                 }
                 }
@@ -3507,12 +3585,20 @@ private fun PartitionSelectStrip(
         )
         return
     }
-    // Leading/trailing unallocated metadata gaps must not render as empty side bars
-    // or steal minimum width from real partitions. Only partitions and actionable free
-    // regions are drawn; widths normalize over those visible segments.
-    val visibleSegments = segments.filter { it.partition != null || it.free != null }
-    if (visibleSegments.isEmpty()) return
-    if (diskSectorCount == 0UL || visibleSegments.all { segmentSpan(it) == 0UL }) return
+    // Unallocated metadata gaps and edge free regions must not render as dark side bars
+    // or steal minimum width from partitions. Only the span from the first partition to
+    // the last partition is drawn: internal free space stays actionable, while the strip
+    // starts and ends flush with a real partition.
+    val allVisibleSegments = segments.filter { it.partition != null || it.free != null }
+    if (allVisibleSegments.isEmpty()) return
+    if (diskSectorCount == 0UL || allVisibleSegments.all { segmentSpan(it) == 0UL }) return
+    val firstPartitionIndex = allVisibleSegments.indexOfFirst { it.partition != null }
+    val lastPartitionIndex = allVisibleSegments.indexOfLast { it.partition != null }
+    if (firstPartitionIndex < 0 || lastPartitionIndex < firstPartitionIndex) return
+    val visibleSegments = allVisibleSegments.subList(
+        firstPartitionIndex,
+        lastPartitionIndex + 1,
+    )
 
     val selectedFill = MaterialTheme.colorScheme.primary
     val selectedBorder = MaterialTheme.colorScheme.onSurface
@@ -3522,7 +3608,7 @@ private fun PartitionSelectStrip(
     val freeFill = MaterialTheme.colorScheme.surfaceContainerHighest
     val freeInk = MaterialTheme.colorScheme.onSurfaceVariant
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
-    val stripShape = RoundedCornerShape(10.dp)
+    val stripShape = RoundedCornerShape(12.dp)
     val sectorBytes = state.diskSectorSize.coerceAtLeast(1).toULong()
     // Formatting is pure but not free; a selection change must not re-format every
     // partition on a 128-partition stick.
@@ -3542,8 +3628,7 @@ private fun PartitionSelectStrip(
         modifier = Modifier
             .fillMaxWidth()
             .height(stripHeight)
-            .clip(stripShape)
-            .border(1.dp, outlineVariant, stripShape),
+            .clip(stripShape),
     ) {
         val stripWidth = maxWidth
         val fractions = remember(visibleSegments, stripWidth) {
@@ -3572,9 +3657,8 @@ private fun PartitionSelectStrip(
         // tiny nonzero partitions a minimum visible slice, and the same allocation drives
         // both the Canvas geometry and the hit targets below.
         Canvas(Modifier.fillMaxSize()) {
-            val borderInset = 2.dp.toPx()
             val borderWidth = 2.dp.toPx()
-            val cornerRadius = 6.dp.toPx()
+            val dividerWidth = 1.dp.toPx()
             visibleSegments.forEachIndexed { index, segment ->
                 val start = size.width * startFractions[index]
                 val width = size.width * fractions[index]
@@ -3600,20 +3684,32 @@ private fun PartitionSelectStrip(
                     topLeft = Offset(start, 0f),
                     size = Size(width, size.height),
                 )
-                if (isSelected) {
-                    drawRoundRect(
-                        color = selectedBorder,
-                        topLeft = Offset(start + borderInset, borderInset),
-                        size = Size(
-                            (width - borderInset * 2f).coerceAtLeast(0f),
-                            (size.height - borderInset * 2f).coerceAtLeast(0f),
-                        ),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(
-                            cornerRadius,
-                            cornerRadius,
-                        ),
-                        style = Stroke(width = borderWidth),
+                if (index < visibleSegments.lastIndex) {
+                    val dividerLeft = (start + width - dividerWidth / 2f)
+                        .coerceIn(0f, (size.width - dividerWidth).coerceAtLeast(0f))
+                    drawRect(
+                        color = outlineVariant.copy(alpha = 0.7f),
+                        topLeft = Offset(dividerLeft, 0f),
+                        size = Size(dividerWidth, size.height),
                     )
+                }
+                if (isSelected) {
+                    // Draw the outline clipped to its own segment so it is flush with the
+                    // segment bounds: the outer corners inherit the strip rounding, internals
+                    // stay sharp, and no inset gap appears around the selected partition.
+                    clipRect(
+                        left = start,
+                        top = 0f,
+                        right = start + width,
+                        bottom = size.height,
+                    ) {
+                        drawRect(
+                            color = selectedBorder,
+                            topLeft = Offset(start, 0f),
+                            size = Size(width, size.height),
+                            style = Stroke(width = borderWidth * 2f),
+                        )
+                    }
                 }
                 // An actionable free span keeps a plus cue even when too narrow for text.
                 if (free != null && !isSelected) {
