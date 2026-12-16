@@ -3417,7 +3417,14 @@ object UiReducer {
      */
     fun writeBlockMessage(state: AppUiState): UiMessage? {
         val partition = state.selectedPartition()
-            ?: return UiMessage.Key(UiMessageKey.SelectPartitionFirst)
+        if (partition == null) {
+            val wholeDisk = state.selectedFilesVolume()?.takeIf { it.wholeDisk }
+            return if (wholeDisk != null) {
+                message(UiMessageKey.ReadOnlyPartition, wholeDisk.name)
+            } else {
+                UiMessage.Key(UiMessageKey.SelectPartitionFirst)
+            }
+        }
         // Unconditional before the EFI override: in an ambiguous layout the MBR record may
         // own the sectors under the selected GPT partition, so no override may lift the block.
         if (state.partitionTableAmbiguous) {

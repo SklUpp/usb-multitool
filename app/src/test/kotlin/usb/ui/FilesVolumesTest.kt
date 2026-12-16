@@ -101,4 +101,17 @@ class FilesVolumesTest {
             ),
         )
     }
+
+    @Test
+    fun writeBlockMessageNamesWholeDiskImageAsReadOnly() {
+        val state = AppUiState(
+            partitions = emptyList(),
+            wholeDiskVolume = image,
+        )
+
+        assertEquals(
+            UiMessage.Key(UiMessageKey.ReadOnlyPartition, listOf(image.name)),
+            UiReducer.writeBlockMessage(state),
+        )
+    }
 }
