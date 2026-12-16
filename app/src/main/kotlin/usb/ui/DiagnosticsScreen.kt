@@ -3,9 +3,9 @@ package usb.ui
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.net.URLDecoder
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +31,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -108,43 +109,52 @@ private fun restoreFileName(uri: String?, displayName: String?): String? {
 private fun RestoreFileRow(
     label: String,
     fileName: String?,
-    pickLabel: String,
+    pickDescription: String,
     onPick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = fileName ?: stringResource(R.string.diagnostics_file_not_selected_short),
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = if (fileName != null) FontWeight.Medium else FontWeight.Normal,
-                color = if (fileName != null) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        TextButton(
-            onClick = onPick,
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-            Text(pickLabel)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = fileName ?: stringResource(R.string.diagnostics_file_not_selected_short),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (fileName != null) FontWeight.Medium else FontWeight.Normal,
+                    color = if (fileName != null) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FilledTonalIconButton(
+                onClick = onPick,
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { contentDescription = pickDescription },
+            ) {
+                GlyphIcon(glyph = Glyph.File, size = 20.dp)
+            }
         }
     }
 }
@@ -277,7 +287,12 @@ fun DiagnosticsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.vd_diag_export)) }
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    GlyphIcon(glyph = Glyph.Download, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.vd_diag_export))
+                }
             }
         }
 
@@ -317,20 +332,14 @@ fun DiagnosticsScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Row(
+                DiagTile(
+                    glyph = Glyph.Pulse,
+                    title = stringResource(R.string.diagnostics_smart),
+                    hint = stringResource(R.string.diagnostics_smart_hint),
+                    enabled = state.actionsEnabled,
+                    onClick = { onIntent(UiIntent.StartSmartRead) },
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    DiagTile(
-                        glyph = Glyph.Pulse,
-                        title = stringResource(R.string.diagnostics_smart),
-                        hint = stringResource(R.string.diagnostics_smart_hint),
-                        enabled = state.actionsEnabled,
-                        onClick = { onIntent(UiIntent.StartSmartRead) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.weight(1f))
-                }
+                )
                 val checkOp = state.operation
                 val checkLines = when {
                     checkOp?.title == OperationTitle.SmartRead ->
@@ -353,8 +362,13 @@ fun DiagnosticsScreen(
                         FilledTonalButton(
                             onClick = onOpenSmartDetails,
                             enabled = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(stringResource(R.string.smart_full_table_title)) }
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            GlyphIcon(glyph = Glyph.Gpt, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.smart_full_table_title))
+                        }
                     }
                 }
                 // The report is useful without SMART too: it then carries F3/exFAT/
@@ -508,27 +522,53 @@ fun DiagnosticsScreen(
                     state.exfatCheckOutcome
                         ?.takeIf { it.partitionId == exfatPartition.id }
                         ?.let { outcome ->
-                            Text(
-                                text = if (outcome.repaired) {
-                                    stringResource(
-                                        R.string.diagnostics_exfat_repaired,
-                                        normalizeProviderText(outcome.summary),
+                            val outcomeOk = outcome.clean || outcome.repaired
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    GlyphIcon(
+                                        glyph = if (outcomeOk) Glyph.Check else Glyph.Info,
+                                        size = 18.dp,
+                                        tint = if (outcomeOk) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        },
                                     )
-                                } else if (outcome.clean) {
-                                    stringResource(R.string.diagnostics_exfat_clean)
-                                } else {
-                                    stringResource(R.string.diagnostics_exfat_errors)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (outcome.clean || outcome.repaired) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                },
-                                modifier = Modifier.semantics {
-                                    liveRegion = LiveRegionMode.Polite
-                                },
-                            )
+                                    Text(
+                                        text = if (outcome.repaired) {
+                                            stringResource(
+                                                R.string.diagnostics_exfat_repaired,
+                                                normalizeProviderText(outcome.summary),
+                                            )
+                                        } else if (outcome.clean) {
+                                            stringResource(R.string.diagnostics_exfat_clean)
+                                        } else {
+                                            stringResource(R.string.diagnostics_exfat_errors)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (outcomeOk) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .semantics {
+                                                liveRegion = LiveRegionMode.Polite
+                                            },
+                                    )
+                                }
+                            }
                         }
                 }
             }
@@ -552,7 +592,10 @@ fun DiagnosticsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 ) {
+                    GlyphIcon(glyph = Glyph.Pulse, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.diagnostics_f3_run))
                 }
                 f3Reason?.let { reason ->
@@ -564,57 +607,83 @@ fun DiagnosticsScreen(
                 }
                 state.f3Result?.let { result ->
                     val numberLocale = LocalAppNumberLocale.current
+                    val f3Ok = result.capacityTrusted && result.restoredOk
                     // The verdict and its restored-sectors proof arrive together; one
                     // polite live region announces the outcome once, not every line.
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = stringResource(
-                                R.string.diagnostics_f3_announced_value,
-                                usb.formatBinarySize(result.announcedSizeBytes, numberLocale),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.diagnostics_f3_real_value,
-                                usb.formatBinarySize(result.realSizeBytes, numberLocale),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.diagnostics_f3_type_value,
-                                f3TypeLabel(result.fakeType),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (result.capacityTrusted) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            },
-                        )
-                        val restoreLabel = stringResource(
-                            if (result.restoredOk) R.string.diagnostics_f3_restored_ok
-                            else R.string.diagnostics_f3_restored_failed,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.diagnostics_f3_restored_value,
-                                restoreLabel,
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (result.restoredOk) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            },
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.diagnostics_f3_result_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (f3Ok) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.diagnostics_f3_announced_value,
+                                        usb.formatBinarySize(result.announcedSizeBytes, numberLocale),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.diagnostics_f3_real_value,
+                                        usb.formatBinarySize(result.realSizeBytes, numberLocale),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.diagnostics_f3_type_value,
+                                        f3TypeLabel(result.fakeType),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (result.capacityTrusted) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    },
+                                )
+                                val restoreLabel = stringResource(
+                                    if (result.restoredOk) R.string.diagnostics_f3_restored_ok
+                                    else R.string.diagnostics_f3_restored_failed,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.diagnostics_f3_restored_value,
+                                        restoreLabel,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (result.restoredOk) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -663,7 +732,7 @@ fun DiagnosticsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp),
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
@@ -683,7 +752,9 @@ fun DiagnosticsScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { heading() },
                     )
                     GlyphIcon(
                         glyph = if (dangerExpanded) Glyph.ChevronUp else Glyph.ChevronDown,
@@ -701,12 +772,16 @@ fun DiagnosticsScreen(
                         onClick = { onIntent(UiIntent.RequestDestructive(DestructiveAction.WIPE)) },
                         enabled = wipeReason == null,
                         modifier = Modifier
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError,
                         ),
                     ) {
+                        GlyphIcon(glyph = Glyph.Trash, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.diagnostics_wipe))
                     }
                     wipeReason?.let { reason ->
@@ -890,43 +965,53 @@ private fun BackupContent(
         else ->
             MaterialTheme.colorScheme.onSurface
     }
-    Row(
+    val backupFolderActionLabel = stringResource(
+        if (backupFolderReady) {
+            R.string.diagnostics_backup_folder_change_a11y
+        } else {
+            // One action, not a row button plus a banner button.
+            R.string.diagnostics_backup_folder_choose_a11y
+        },
+    )
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = stringResource(R.string.diagnostics_backup_folder),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = folderStatusText,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = folderStatusColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        TextButton(
-            onClick = onPickBackupFolder,
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-            Text(
-                stringResource(
-                    if (backupFolderReady) {
-                        R.string.vd_diag_backup_folder_change
-                    } else {
-                        // One action, not a row button plus a banner button.
-                        R.string.diagnostics_backup_choose_folder
-                    },
-                ),
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.diagnostics_backup_folder),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = folderStatusText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = folderStatusColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FilledTonalIconButton(
+                onClick = onPickBackupFolder,
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { contentDescription = backupFolderActionLabel },
+            ) {
+                GlyphIcon(glyph = Glyph.Folder, size = 20.dp)
+            }
         }
     }
     if (permissionLost) {
@@ -972,9 +1057,10 @@ private fun BackupContent(
 }
 
 /**
- * Restore readers: rescue image + map and a GPT dump. Every action has a text label; the
- * backup folder is not repeated here because restore never writes into it. The pane
- * wrapper owns the heading, the pane selector and the shared help.
+ * Restore readers: rescue image + map and a GPT dump. File pickers are compact icon buttons
+ * with a content description naming their target; the backup folder is not repeated here
+ * because restore never writes into it. The pane wrapper owns the heading, the pane selector
+ * and the shared help.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -992,6 +1078,7 @@ private fun RestoreContent(
     // controls and the single Restore action that can use it. Picking needs no
     // stick (SAF reads the phone); only the restore itself requires the device.
     val clearSelectionLabel = stringResource(R.string.diagnostics_clear_selection)
+    val restoreFolderLabel = stringResource(R.string.diagnostics_restore_pick_folder_a11y)
     val canClearSelection = if (restoreFromGpt) {
         state.backupUri != null
     } else {
@@ -1000,6 +1087,7 @@ private fun RestoreContent(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = stringResource(R.string.diagnostics_restore_source_selector),
@@ -1007,6 +1095,16 @@ private fun RestoreContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
+        if (!restoreFromGpt) {
+            FilledTonalIconButton(
+                onClick = onPickRescueFolder,
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { contentDescription = restoreFolderLabel },
+            ) {
+                GlyphIcon(glyph = Glyph.Folder, size = 20.dp)
+            }
+        }
         IconButton(
             onClick = {
                 onIntent(
@@ -1025,7 +1123,6 @@ private fun RestoreContent(
             GlyphIcon(
                 glyph = Glyph.Close,
                 size = 20.dp,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -1045,39 +1142,34 @@ private fun RestoreContent(
     }
 
     if (!restoreFromGpt) {
-        TextButton(
-            onClick = onPickRescueFolder,
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-            GlyphIcon(glyph = Glyph.Folder, size = 18.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.diagnostics_restore_pick_folder))
-        }
+        val imageLabel = stringResource(R.string.diagnostics_rescue_image_file)
+        val mapLabel = stringResource(R.string.diagnostics_rescue_map_file)
         RestoreFileRow(
-            label = stringResource(R.string.diagnostics_rescue_image_file),
+            label = imageLabel,
             fileName = restoreFileName(
                 state.rescueImageUri,
                 state.rescueImageInspection?.displayName,
             ),
-            pickLabel = stringResource(R.string.diagnostics_pick_file_compact),
+            pickDescription = stringResource(
+                R.string.diagnostics_pick_file_a11y,
+                imageLabel,
+            ),
             onPick = onPickRescueFile,
         )
         val mapPickOnly = state.rescueImageUri != null
         RestoreFileRow(
-            label = stringResource(R.string.diagnostics_rescue_map_file),
+            label = mapLabel,
             fileName = restoreFileName(
                 state.rescueMapUri,
                 state.rescueMapInspection?.displayName,
             ),
             // A single-file pick cannot discover a sibling map without a tree grant;
             // once an image is present, offer the map-only picker explicitly.
-            pickLabel = stringResource(
-                if (mapPickOnly) {
-                    R.string.vd_diag_pick_map_button
-                } else {
-                    R.string.diagnostics_pick_file_compact
-                },
-            ),
+            pickDescription = if (mapPickOnly) {
+                stringResource(R.string.diagnostics_pick_map_a11y)
+            } else {
+                stringResource(R.string.diagnostics_pick_file_a11y, mapLabel)
+            },
             onPick = if (mapPickOnly) onPickRescueMap else onPickRescueFile,
         )
         val rescueImage = state.rescueImageInspection
@@ -1161,13 +1253,17 @@ private fun RestoreContent(
             },
             modifier = Modifier.fillMaxWidth(),
         )
+        val gptBackupLabel = stringResource(R.string.diagnostics_gpt_backup_file)
         RestoreFileRow(
-            label = stringResource(R.string.diagnostics_gpt_backup_file),
+            label = gptBackupLabel,
             fileName = restoreFileName(
                 state.backupUri,
                 state.backupInspection?.displayName,
             ),
-            pickLabel = stringResource(R.string.diagnostics_pick_file_compact),
+            pickDescription = stringResource(
+                R.string.diagnostics_pick_file_a11y,
+                gptBackupLabel,
+            ),
             onPick = onPickGptFile,
         )
         val gptRestoreReady = state.backupUri != null &&
@@ -1316,8 +1412,13 @@ private fun DiagTile(
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = container,
+        border = if (highlighted && enabled) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        } else {
+            null
+        },
         modifier = modifier
-            .heightIn(min = 84.dp)
+            .heightIn(min = 92.dp)
             .clickable(
                 enabled = enabled,
                 onClickLabel = actionLabel,
@@ -1334,13 +1435,16 @@ private fun DiagTile(
                 },
             ),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(10.dp)
-                    .alpha(contentAlpha),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
+                .alpha(contentAlpha),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlyphIcon(
                     glyph = glyph,
@@ -1351,35 +1455,36 @@ private fun DiagTile(
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = content,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (highlighted) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
+                Spacer(Modifier.weight(1f))
+                // Decorative "start now" hint; the whole tile stays the only click target.
+                GlyphIcon(
+                    glyph = Glyph.Play,
+                    size = 18.dp,
+                    tint = if (highlighted) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            // Decorative "start now" hint; the whole tile stays the only click target.
-            GlyphIcon(
-                glyph = Glyph.Play,
-                size = 20.dp,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .alpha(contentAlpha),
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = content,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (highlighted) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -1403,7 +1508,7 @@ private fun InspectionText(lines: List<String>) {
                 .fillMaxWidth()
                 .heightIn(max = 200.dp),
             contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Inspection lines can repeat verbatim; the index keeps every key unique.
             itemsIndexed(lines, key = { index, _ -> index }) { _, line ->

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostics_pick_file_a11y">Выбрать файл: %1$s</string>
+    <string name="diagnostics_pick_map_a11y">Выбрать файл карты секторов</string>
+    <string name="diagnostics_restore_pick_folder_a11y">Выбрать папку восстановления</string>
+    <string name="diagnostics_backup_folder_change_a11y">Изменить папку резервных копий</string>
+    <string name="diagnostics_backup_folder_choose_a11y">Выбрать папку резервных копий</string>
+    <string name="diagnostics_f3_result_title">Результат проверки</string>
+</resources>

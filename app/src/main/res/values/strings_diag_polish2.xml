@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostics_pick_file_a11y">Choose file: %1$s</string>
+    <string name="diagnostics_pick_map_a11y">Pick sector map file</string>
+    <string name="diagnostics_restore_pick_folder_a11y">Choose restore folder</string>
+    <string name="diagnostics_backup_folder_change_a11y">Change backup folder</string>
+    <string name="diagnostics_backup_folder_choose_a11y">Choose backup folder</string>
+    <string name="diagnostics_f3_result_title">Probe result</string>
+</resources>
