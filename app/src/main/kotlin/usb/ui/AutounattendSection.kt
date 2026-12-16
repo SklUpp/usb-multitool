@@ -30,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -2236,13 +2235,13 @@ private fun KnownControlRow(
                         val selectedValue = staged?.value
                             ?: if (staged == null) onDisk?.rawValue else null
                         known.allowed.forEach { option ->
-                            FilterChip(
+                            ValueChoiceChip(
+                                label = knownOptionLabel(known.key, option),
                                 selected = selectedValue == option,
+                                enabled = actionsEnabled,
                                 onClick = {
                                     onIntent(UiIntent.StageVentoyControl(known.key, option))
                                 },
-                                enabled = actionsEnabled,
-                                label = { Text(knownOptionLabel(known.key, option)) },
                             )
                         }
                     }
@@ -2802,15 +2801,14 @@ private fun OfficialControlKeyPickerDialog(
                                             verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             def.allowed.forEach { option ->
-                                                FilterChip(
+                                                ValueChoiceChip(
+                                                    label = option,
                                                     selected = value == option,
+                                                    enabled = state.actionsEnabled,
                                                     onClick = {
                                                         value = option
                                                         problem = null
                                                     },
-                                                    enabled = state.actionsEnabled,
-                                                    label = { Text(option) },
-                                                    modifier = Modifier.heightIn(min = 48.dp),
                                                 )
                                             }
                                         }

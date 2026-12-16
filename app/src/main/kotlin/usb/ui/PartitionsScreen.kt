@@ -40,7 +40,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
@@ -812,11 +811,11 @@ fun PartitionsScreen(
                                                 ),
                                             )
                                         }
-                                        FilterChip(
+                                        ValueChoiceChip(
+                                            label = presetText,
                                             selected = selectedPresetSize == preset.sizeMib,
-                                            onClick = { applyPresetSize(preset.sizeMib) },
-                                            label = { Text(presetText) },
                                             enabled = state.actionsEnabled,
+                                            onClick = { applyPresetSize(preset.sizeMib) },
                                         )
                                     }
                                 }
@@ -2758,41 +2757,37 @@ private fun RawWriteSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    FilterChip(
+                    ValueChoiceChip(
+                        label = stringResource(R.string.partitions_raw_target_whole_disk),
                         selected = rawTarget == RawTarget.WholeDisk,
-                        onClick = { chooseRawTarget(RawTarget.WholeDisk) },
                         enabled = state.actionsEnabled,
-                        label = { Text(stringResource(R.string.partitions_raw_target_whole_disk)) },
+                        onClick = { chooseRawTarget(RawTarget.WholeDisk) },
                     )
-                    FilterChip(
-                        selected = rawTarget == RawTarget.Selected,
-                        onClick = { chooseRawTarget(RawTarget.Selected) },
-                        enabled = state.actionsEnabled && selected?.startLba != null,
-                        label = {
-                            Text(
-                                if (selectedTargetName != null) {
-                                    stringResource(
-                                        R.string.partitions_raw_redesign_target_selected_named,
-                                        selectedTargetName,
-                                    )
-                                } else {
-                                    stringResource(R.string.partitions_raw_target_selected)
-                                },
+                    ValueChoiceChip(
+                        label = if (selectedTargetName != null) {
+                            stringResource(
+                                R.string.partitions_raw_redesign_target_selected_named,
+                                selectedTargetName,
                             )
+                        } else {
+                            stringResource(R.string.partitions_raw_target_selected)
                         },
+                        selected = rawTarget == RawTarget.Selected,
+                        enabled = state.actionsEnabled && selected?.startLba != null,
+                        onClick = { chooseRawTarget(RawTarget.Selected) },
                     )
-                    FilterChip(
+                    ValueChoiceChip(
+                        label = stringResource(R.string.partitions_raw_redesign_target_free),
                         selected = rawTarget == RawTarget.Free,
-                        onClick = { chooseRawTarget(RawTarget.Free) },
                         enabled = state.actionsEnabled &&
                             state.freeRegions.any { it.sectorCount > 0UL },
-                        label = { Text(stringResource(R.string.partitions_raw_redesign_target_free)) },
+                        onClick = { chooseRawTarget(RawTarget.Free) },
                     )
-                    FilterChip(
+                    ValueChoiceChip(
+                        label = stringResource(R.string.partitions_raw_target_custom),
                         selected = rawTarget == RawTarget.Custom,
-                        onClick = { rawTargetName = RawTarget.Custom.name },
                         enabled = state.actionsEnabled,
-                        label = { Text(stringResource(R.string.partitions_raw_target_custom)) },
+                        onClick = { rawTargetName = RawTarget.Custom.name },
                     )
                 }
                 if ((rawTarget == RawTarget.WholeDisk || alignedCustomStart == 0UL) &&
@@ -2997,11 +2992,11 @@ private fun RawWriteSection(
                                 RawVerifyMode.Quick to R.string.raw_verify_mode_quick,
                                 RawVerifyMode.None to R.string.raw_verify_mode_none,
                             ).forEach { (mode, label) ->
-                                FilterChip(
+                                ValueChoiceChip(
+                                    label = stringResource(label),
                                     selected = state.rawVerifyMode == mode,
-                                    onClick = { onIntent(UiIntent.SetRawVerifyMode(mode)) },
                                     enabled = state.actionsEnabled,
-                                    label = { Text(stringResource(label)) },
+                                    onClick = { onIntent(UiIntent.SetRawVerifyMode(mode)) },
                                 )
                             }
                         }
