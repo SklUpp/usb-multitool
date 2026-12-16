@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Настройки: ссылки в карточке «О приложении» и сброс производительности. -->
+    <string name="settings_routes_perf_reset_desc">Сбросить «%1$s» до значения по умолчанию</string>
+
+    <!-- Руководство Secure Boot MOK. -->
+    <string name="settings_routes_mok_path_label">Путь к сертификату</string>
+
+    <!-- Редактор плагинов ventoy.json: разделы и состояние сохранения. -->
+    <string name="settings_routes_plugins_theme_title">Тема</string>
+    <string name="settings_routes_plugins_theme_desc">Путь к файлу темы GRUB на этом диске.</string>
+    <string name="settings_routes_plugins_menu_alias_desc">Показывать своё название для образа в меню загрузки.</string>
+    <string name="settings_routes_plugins_auto_memdisk_title">Диск в памяти</string>
+    <string name="settings_routes_plugins_auto_memdisk_desc">Образы, которые всегда загружаются в режиме memdisk.</string>
+    <string name="settings_routes_plugins_injection_desc">Подключить архив к образу при загрузке.</string>
+    <string name="settings_routes_plugins_dirty">Есть несохранённые изменения</string>
+    <string name="settings_routes_plugins_save_disabled_custom_source">Сохранение недоступно, пока выбран другой файл настроек.</string>
+    <string name="settings_routes_plugins_save_disabled_device">Сохранение станет доступно, когда устройство будет готово.</string>
+    <string name="settings_routes_plugins_save_disabled_not_read">Сохранение станет доступно после чтения ventoy.json с флешки.</string>
+    <string name="settings_routes_plugins_save_disabled_half">Заполните выделенную пару полей или очистите её, чтобы сохранить.</string>
+    <string name="settings_routes_plugins_save_disabled_empty">Заполните хотя бы одно поле или выберите раздел для удаления.</string>
+</resources>

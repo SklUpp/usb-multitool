@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings: About card link rows and Performance reset action. -->
+    <string name="settings_routes_perf_reset_desc">Reset %1$s to the default value</string>
+
+    <!-- Secure Boot MOK guide. -->
+    <string name="settings_routes_mok_path_label">Certificate path</string>
+
+    <!-- ventoy.json plugin editor sections and Save state. -->
+    <string name="settings_routes_plugins_theme_title">Theme</string>
+    <string name="settings_routes_plugins_theme_desc">Path to a GRUB theme file on this drive.</string>
+    <string name="settings_routes_plugins_menu_alias_desc">Show a custom menu label for an image.</string>
+    <string name="settings_routes_plugins_auto_memdisk_title">Memory disk</string>
+    <string name="settings_routes_plugins_auto_memdisk_desc">Images that always boot in memdisk mode.</string>
+    <string name="settings_routes_plugins_injection_desc">Attach an archive to an image at boot.</string>
+    <string name="settings_routes_plugins_dirty">Unsaved changes</string>
+    <string name="settings_routes_plugins_save_disabled_custom_source">Saving is disabled while a custom settings file is selected.</string>
+    <string name="settings_routes_plugins_save_disabled_device">Saving unlocks when the device is ready.</string>
+    <string name="settings_routes_plugins_save_disabled_not_read">Saving unlocks after ventoy.json is read from the stick.</string>
+    <string name="settings_routes_plugins_save_disabled_half">Complete the highlighted pair or clear it to save.</string>
+    <string name="settings_routes_plugins_save_disabled_empty">Fill in at least one field or choose a section to remove.</string>
+</resources>

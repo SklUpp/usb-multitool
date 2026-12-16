@@ -4,18 +4,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -165,47 +166,41 @@ private fun PerfSlider(
     LaunchedEffect(value) {
         lastHapticValue = value
     }
+    val resetContentDescription =
+        stringResource(R.string.settings_routes_perf_reset_desc, title)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             InfoHelpButton(infoTitle = title, infoText = hint)
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                // Value Text carries "$title: $valueLabel"; title stays visual-only.
-                modifier = Modifier
-                    .weight(1f)
-                    .clearAndSetSemantics { },
-            )
-            // Current value stays on the label row so the slider never floats alone.
-            Text(
-                text = valueLabel,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics {
-                    contentDescription = "$title: $valueLabel"
-                },
-            )
-            if (value != defaultValue) {
-                IconButton(
-                    onClick = onReset,
-                    enabled = enabled,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .semantics { contentDescription = "$resetDescription: $title" },
-                ) {
-                    GlyphIcon(Glyph.Refresh, size = 20.dp)
-                }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    // Value Text carries "$title: $valueLabel"; title stays visual-only.
+                    modifier = Modifier.clearAndSetSemantics { },
+                )
+                // Value sits under the title so long titles and units never collide.
+                Text(
+                    text = valueLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics {
+                        contentDescription = "$title: $valueLabel"
+                    },
+                )
             }
         }
         Slider(
@@ -221,10 +216,22 @@ private fun PerfSlider(
             onValueChangeFinished = onValueChangeFinished,
             enabled = enabled,
             valueRange = range.first.toFloat()..range.last.toFloat(),
-            steps = ((range.last - range.first) / step) - 1,
+            // No tick marks: snapping and haptics still step by [step].
             modifier = Modifier
                 .fillMaxWidth()
                 .semantics { contentDescription = title },
         )
+        if (value != defaultValue) {
+            TextButton(
+                onClick = onReset,
+                enabled = enabled,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = resetContentDescription },
+            ) {
+                Text(resetDescription)
+            }
+        }
     }
 }

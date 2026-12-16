@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -43,7 +44,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -223,7 +226,12 @@ internal fun RouteTopAppBar(
 ) {
     val backLabel = stringResource(R.string.settings_back)
     TopAppBar(
-        title = { Text(title) },
+        title = {
+            Text(
+                text = title,
+                modifier = Modifier.semantics { heading() },
+            )
+        },
         // Long route titles (SMART, plugins, MOK) must not clip at large font scales.
         expandedHeight = adaptiveTopAppBarHeight(),
         navigationIcon = {
@@ -276,6 +284,9 @@ internal fun SmartDetailsRoute(
                     FilledTonalButton(
                         onClick = { onIntent(UiIntent.StartSmartRead) },
                         enabled = state.actionsEnabled,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
                     ) { Text(stringResource(R.string.smart_read_start)) }
                     if (!state.actionsEnabled) {
                         Text(
@@ -302,7 +313,11 @@ internal fun SmartDetailsRoute(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text(smartRowLabel(row), style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = smartRowLabel(row),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Text(
                                 text = row.value,
                                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -321,7 +336,9 @@ internal fun SmartDetailsRoute(
                     item(key = "export") {
                         FilledTonalButton(
                             onClick = { exportOpen = true },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
                         ) { Text(stringResource(R.string.smart_export_title)) }
                     }
                 }
@@ -365,7 +382,7 @@ internal fun DiagnosticsExportDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(titleRes)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CompactChoice(
                     options = DiagnosticsExportFormat.entries.map { it to exportFormatLabel(it) },
                     selected = format,
@@ -417,6 +434,53 @@ private fun exportFormatLabel(format: DiagnosticsExportFormat): String =
 
 private const val VentoyMokCertPath = "VTOYEFI/ENROLL_THIS_KEY_IN_MOKMANAGER.cer"
 
+@Composable
+private fun MokStepCard(text: String) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(12.dp),
+        )
+    }
+}
+
+/** Card-aligned switch row; same switch role and 48 dp target as [SwitchRow]. */
+@Composable
+private fun PluginToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
 /** Secure Boot MOK enrollment guide; static, non-destructive, no disk access. */
 @Composable
 internal fun VentoyMokGuideRoute(
@@ -438,36 +502,55 @@ internal fun VentoyMokGuideRoute(
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = stringResource(R.string.ventoy_mok_intro),
                             style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.ventoy_mok_step_1),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.ventoy_mok_step_2),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.ventoy_mok_step_3),
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
-                        )
-                        Text(
-                            text = stringResource(R.string.ventoy_mok_note),
-                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        MokStepCard(stringResource(R.string.ventoy_mok_step_1))
+                        MokStepCard(stringResource(R.string.ventoy_mok_step_2))
+                        MokStepCard(stringResource(R.string.ventoy_mok_step_3))
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ventoy_mok_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_routes_mok_path_label),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = VentoyMokCertPath,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 }
-                TextButton(
+                FilledTonalButton(
                     onClick = {
                         context.getSystemService(ClipboardManager::class.java)
                             ?.setPrimaryClip(
@@ -475,6 +558,9 @@ internal fun VentoyMokGuideRoute(
                             )
                         Toast.makeText(context, R.string.msg_copied, Toast.LENGTH_SHORT).show()
                     },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.ventoy_mok_copy_path)) }
             }
         }
@@ -621,6 +707,24 @@ internal fun VentoyPluginsRoute(
         discardConfirm = true
     }
     val focusManager = LocalFocusManager.current
+    val removesAnySection =
+        removeTheme || removeMenuAlias || removeAutoMemdisk || removeInjection
+    val blockedByHalfField = menuAliasHalfFilled || injectionHalfFilled
+    val saveEnabled = state.actionsEnabled && editsDefaultFile && sectionsLoaded &&
+        !draft.isEmpty && !menuAliasHalfFilled && !injectionHalfFilled
+    val saveDisabledReason = when {
+        !editsDefaultFile ->
+            stringResource(R.string.settings_routes_plugins_save_disabled_custom_source)
+        !state.actionsEnabled ->
+            stringResource(R.string.settings_routes_plugins_save_disabled_device)
+        !sectionsLoaded ->
+            stringResource(R.string.settings_routes_plugins_save_disabled_not_read)
+        blockedByHalfField ->
+            stringResource(R.string.settings_routes_plugins_save_disabled_half)
+        draft.isEmpty ->
+            stringResource(R.string.settings_routes_plugins_save_disabled_empty)
+        else -> null
+    }
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -632,9 +736,10 @@ internal fun VentoyPluginsRoute(
             )
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
@@ -649,202 +754,285 @@ internal fun VentoyPluginsRoute(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                when {
-                    state.ventoyPluginSectionsError != null -> Text(
-                        text = stringResource(
-                            R.string.vd_plugins_read_failed,
-                            state.ventoyPluginSectionsError,
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        when {
+                            state.ventoyPluginSectionsError != null -> Text(
+                                text = stringResource(
+                                    R.string.vd_plugins_read_failed,
+                                    state.ventoyPluginSectionsError,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            state.ventoyPluginSectionsLoading -> Text(
+                                text = stringResource(R.string.vd_plugins_read_loading),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            sections != null -> {
+                                Text(
+                                    text = stringResource(
+                                        R.string.vd_plugins_existing,
+                                        sections.themeFile ?: "—",
+                                        sections.menuAlias.size,
+                                        sections.autoMemdisk.size,
+                                        sections.injection.size,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(R.string.vd_plugins_prefill_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            // Busy keeps the summary above and re-reads after the operation
+                            // bumps the epoch; only a stick that cannot be read says so.
+                            isUsbDetached(state.presence) ||
+                                pluginDevice == null ||
+                                state.presence == DevicePresence.PermissionRequired -> Text(
+                                text = stringResource(R.string.vd_plugins_not_ready),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            else -> Text(
+                                text = stringResource(R.string.vd_plugins_read_loading),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(
+                            onClick = { onIntent(UiIntent.LoadVentoyPluginSections) },
+                            enabled = !state.ventoyPluginSectionsLoading,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .heightIn(min = 48.dp),
+                        ) { Text(stringResource(R.string.vd_plugins_reload)) }
+                    }
+                }
+                Md3SectionCard(
+                    title = stringResource(R.string.settings_routes_plugins_theme_title),
+                    subtitle = stringResource(R.string.settings_routes_plugins_theme_desc),
+                    collapsible = false,
+                    initiallyExpanded = true,
+                ) {
+                    OutlinedTextField(
+                        value = themeFile,
+                        onValueChange = { themeFile = it },
+                        label = { Text(stringResource(R.string.ventoy_plugins_theme)) },
+                        singleLine = true,
+                        enabled = !removeTheme,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
                         ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    state.ventoyPluginSectionsLoading -> Text(
-                        text = stringResource(R.string.vd_plugins_read_loading),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    sections != null -> {
-                        Text(
-                            text = stringResource(
-                                R.string.vd_plugins_existing,
-                                sections.themeFile ?: "—",
-                                sections.menuAlias.size,
-                                sections.autoMemdisk.size,
-                                sections.injection.size,
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (removeTheme || sections?.hasTheme == true) {
+                        PluginToggleRow(
+                            label = stringResource(R.string.vd_plugins_remove_theme),
+                            checked = removeTheme,
+                            onCheckedChange = { removeTheme = it },
                         )
+                    }
+                }
+                Md3SectionCard(
+                    title = stringResource(R.string.ventoy_plugins_menu_alias),
+                    subtitle = stringResource(R.string.settings_routes_plugins_menu_alias_desc),
+                    collapsible = false,
+                    initiallyExpanded = true,
+                ) {
+                    OutlinedTextField(
+                        value = menuAliasImage,
+                        onValueChange = { menuAliasImage = it },
+                        label = { Text(stringResource(R.string.vd_plugins_menu_alias_image_label)) },
+                        placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
+                        isError = !removeMenuAlias &&
+                            menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
+                        supportingText = if (menuAliasHalfFilled) {
+                            { Text(stringResource(R.string.vd_plugins_menu_alias_half)) }
+                        } else {
+                            null
+                        },
+                        singleLine = true,
+                        enabled = !removeMenuAlias,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = menuAliasLabel,
+                        onValueChange = { menuAliasLabel = it },
+                        label = { Text(stringResource(R.string.vd_plugins_menu_alias_text_label)) },
+                        placeholder = { Text(stringResource(R.string.ventoy_plugins_label_hint)) },
+                        isError = !removeMenuAlias &&
+                            menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
+                        singleLine = true,
+                        enabled = !removeMenuAlias,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (removeMenuAlias || sections?.menuAlias.orEmpty().isNotEmpty()) {
+                        PluginToggleRow(
+                            label = stringResource(
+                                R.string.vd_plugins_remove_menu_alias,
+                                sections?.menuAlias.orEmpty().size,
+                            ),
+                            checked = removeMenuAlias,
+                            onCheckedChange = { removeMenuAlias = it },
+                        )
+                    }
+                }
+                Md3SectionCard(
+                    title = stringResource(
+                        R.string.settings_routes_plugins_auto_memdisk_title,
+                    ),
+                    subtitle = stringResource(
+                        R.string.settings_routes_plugins_auto_memdisk_desc,
+                    ),
+                    collapsible = false,
+                    initiallyExpanded = true,
+                ) {
+                    OutlinedTextField(
+                        value = autoMemdiskImage,
+                        onValueChange = { autoMemdiskImage = it },
+                        label = {
+                            Text(stringResource(R.string.vd_plugins_auto_memdisk_image_label))
+                        },
+                        placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
+                        singleLine = true,
+                        enabled = !removeAutoMemdisk,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (removeAutoMemdisk || sections?.autoMemdisk.orEmpty().isNotEmpty()) {
+                        PluginToggleRow(
+                            label = stringResource(
+                                R.string.vd_plugins_remove_auto_memdisk,
+                                sections?.autoMemdisk.orEmpty().size,
+                            ),
+                            checked = removeAutoMemdisk,
+                            onCheckedChange = { removeAutoMemdisk = it },
+                        )
+                    }
+                }
+                Md3SectionCard(
+                    title = stringResource(R.string.ventoy_plugins_injection),
+                    subtitle = stringResource(R.string.settings_routes_plugins_injection_desc),
+                    collapsible = false,
+                    initiallyExpanded = true,
+                ) {
+                    OutlinedTextField(
+                        value = injectionImage,
+                        onValueChange = { injectionImage = it },
+                        label = {
+                            Text(stringResource(R.string.vd_plugins_injection_image_label))
+                        },
+                        placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
+                        isError = !removeInjection &&
+                            injectionImage.isBlank() != injectionArchive.isBlank(),
+                        supportingText = if (injectionHalfFilled) {
+                            { Text(stringResource(R.string.vd_plugins_injection_half)) }
+                        } else {
+                            null
+                        },
+                        singleLine = true,
+                        enabled = !removeInjection,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = injectionArchive,
+                        onValueChange = { injectionArchive = it },
+                        label = {
+                            Text(stringResource(R.string.vd_plugins_injection_archive_label))
+                        },
+                        placeholder = {
+                            Text(stringResource(R.string.ventoy_plugins_archive_hint))
+                        },
+                        isError = !removeInjection &&
+                            injectionImage.isBlank() != injectionArchive.isBlank(),
+                        singleLine = true,
+                        enabled = !removeInjection,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (removeInjection || sections?.injection.orEmpty().isNotEmpty()) {
+                        PluginToggleRow(
+                            label = stringResource(
+                                R.string.vd_plugins_remove_injection,
+                                sections?.injection.orEmpty().size,
+                            ),
+                            checked = removeInjection,
+                            onCheckedChange = { removeInjection = it },
+                        )
+                    }
+                }
+            }
+            // Save stays visible above the keyboard; a disabled button always names why.
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (saveDisabledReason != null) {
                         Text(
-                            text = stringResource(R.string.vd_plugins_prefill_note),
+                            text = saveDisabledReason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (blockedByHalfField) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    } else if (draftDirty) {
+                        Text(
+                            text = stringResource(R.string.settings_routes_plugins_dirty),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    // Busy keeps the summary above and re-reads after the operation
-                    // bumps the epoch; only a stick that cannot be read says so.
-                    isUsbDetached(state.presence) ||
-                        pluginDevice == null ||
-                        state.presence == DevicePresence.PermissionRequired -> Text(
-                        text = stringResource(R.string.vd_plugins_not_ready),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    else -> Text(
-                        text = stringResource(R.string.vd_plugins_read_loading),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(
-                    onClick = { onIntent(UiIntent.LoadVentoyPluginSections) },
-                    enabled = !state.ventoyPluginSectionsLoading,
-                ) { Text(stringResource(R.string.vd_plugins_reload)) }
-                OutlinedTextField(
-                    value = themeFile,
-                    onValueChange = { themeFile = it },
-                    label = { Text(stringResource(R.string.ventoy_plugins_theme)) },
-                    singleLine = true,
-                    enabled = !removeTheme,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (removeTheme || sections?.hasTheme == true) {
-                    SwitchRow(
-                        label = stringResource(R.string.vd_plugins_remove_theme),
-                        checked = removeTheme,
-                        onCheckedChange = { removeTheme = it },
-                    )
-                }
-                OutlinedTextField(
-                    value = menuAliasImage,
-                    onValueChange = { menuAliasImage = it },
-                    label = { Text(stringResource(R.string.vd_plugins_menu_alias_image_label)) },
-                    placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
-                    isError = !removeMenuAlias &&
-                        menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
-                    supportingText = if (menuAliasHalfFilled) {
-                        { Text(stringResource(R.string.vd_plugins_menu_alias_half)) }
-                    } else {
-                        null
-                    },
-                    singleLine = true,
-                    enabled = !removeMenuAlias,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = menuAliasLabel,
-                    onValueChange = { menuAliasLabel = it },
-                    label = { Text(stringResource(R.string.vd_plugins_menu_alias_text_label)) },
-                    placeholder = { Text(stringResource(R.string.ventoy_plugins_label_hint)) },
-                    isError = !removeMenuAlias &&
-                        menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
-                    singleLine = true,
-                    enabled = !removeMenuAlias,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (removeMenuAlias || sections?.menuAlias.orEmpty().isNotEmpty()) {
-                    SwitchRow(
-                        label = stringResource(
-                            R.string.vd_plugins_remove_menu_alias,
-                            sections?.menuAlias.orEmpty().size,
-                        ),
-                        checked = removeMenuAlias,
-                        onCheckedChange = { removeMenuAlias = it },
-                    )
-                }
-                OutlinedTextField(
-                    value = autoMemdiskImage,
-                    onValueChange = { autoMemdiskImage = it },
-                    label = { Text(stringResource(R.string.vd_plugins_auto_memdisk_image_label)) },
-                    placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
-                    singleLine = true,
-                    enabled = !removeAutoMemdisk,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (removeAutoMemdisk || sections?.autoMemdisk.orEmpty().isNotEmpty()) {
-                    SwitchRow(
-                        label = stringResource(
-                            R.string.vd_plugins_remove_auto_memdisk,
-                            sections?.autoMemdisk.orEmpty().size,
-                        ),
-                        checked = removeAutoMemdisk,
-                        onCheckedChange = { removeAutoMemdisk = it },
-                    )
-                }
-                OutlinedTextField(
-                    value = injectionImage,
-                    onValueChange = { injectionImage = it },
-                    label = { Text(stringResource(R.string.vd_plugins_injection_image_label)) },
-                    placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
-                    isError = !removeInjection &&
-                        injectionImage.isBlank() != injectionArchive.isBlank(),
-                    supportingText = if (injectionHalfFilled) {
-                        { Text(stringResource(R.string.vd_plugins_injection_half)) }
-                    } else {
-                        null
-                    },
-                    singleLine = true,
-                    enabled = !removeInjection,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = injectionArchive,
-                    onValueChange = { injectionArchive = it },
-                    label = { Text(stringResource(R.string.vd_plugins_injection_archive_label)) },
-                    placeholder = { Text(stringResource(R.string.ventoy_plugins_archive_hint)) },
-                    isError = !removeInjection &&
-                        injectionImage.isBlank() != injectionArchive.isBlank(),
-                    singleLine = true,
-                    enabled = !removeInjection,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (removeInjection || sections?.injection.orEmpty().isNotEmpty()) {
-                    SwitchRow(
-                        label = stringResource(
-                            R.string.vd_plugins_remove_injection,
-                            sections?.injection.orEmpty().size,
-                        ),
-                        checked = removeInjection,
-                        onCheckedChange = { removeInjection = it },
-                    )
-                }
-                val removesAnySection =
-                    removeTheme || removeMenuAlias || removeAutoMemdisk || removeInjection
-                // A group that is half filled would silently drop one side in ventoy.json;
-                // name the missing half in the field's supporting text and keep Save disabled
-                // instead of guessing.
-                FilledTonalButton(
-                    onClick = {
-                        if (removesAnySection) removeConfirmOpen = true
-                        else submitSave()
-                    },
-                    enabled = state.actionsEnabled && editsDefaultFile && sectionsLoaded &&
-                        !draft.isEmpty && !menuAliasHalfFilled && !injectionHalfFilled,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.ventoy_plugins_save))
+                    // A group that is half filled would silently drop one side in ventoy.json;
+                    // name the missing half in the field's supporting text and keep Save
+                    // disabled instead of guessing.
+                    FilledTonalButton(
+                        onClick = {
+                            if (removesAnySection) removeConfirmOpen = true
+                            else submitSave()
+                        },
+                        enabled = saveEnabled,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.ventoy_plugins_save))
+                    }
                 }
             }
         }
