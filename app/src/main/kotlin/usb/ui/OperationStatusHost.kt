@@ -158,9 +158,9 @@ private fun rememberOperationStatusFacts(
     val result = (operation.smartResult?.let { smartSummary(it) }
         ?: operation.readScanResult?.let { readScanSummary(it) }
         ?: if (operation.state == OperationState.Partial) {
-            operation.resultMessage ?: failureText
+            localizedOperationResult(operation.resultMessage, resources) ?: failureText
         } else {
-            failureText ?: operation.resultMessage
+            failureText ?: localizedOperationResult(operation.resultMessage, resources)
         })
     return remember(operation, diskSectorSize, resources, name, stateLabel, result, numberLocale) {
         computeOperationStatusFacts(
