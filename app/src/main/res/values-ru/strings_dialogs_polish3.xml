@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dialog_mok_note_heading">Примечание</string>
+    <string name="dialog_ventoy_apply_whole_file_short">Файл-источник целиком заменяет файл назначения. Подготовленные строки, если есть, добавляются в него.</string>
+</resources>

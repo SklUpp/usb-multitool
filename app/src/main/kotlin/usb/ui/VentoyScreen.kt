@@ -42,7 +42,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +54,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -898,63 +899,59 @@ private fun VentoyVersionRow(
     val promptVersion = promptRelease
     if (prompt != null && promptVersion != null) {
         val upstream = promptVersion
+        val titleText = stringResource(
+            when (prompt) {
+                DownloadPrompt.Unpinned ->
+                    R.string.ventoy_download_unpinned_warning_title
+                DownloadPrompt.AlreadyLatest ->
+                    R.string.ventoy_download_already_latest_title
+                DownloadPrompt.Generic ->
+                    R.string.ventoy_download_warning_title
+            },
+        )
+        val bodyText = when (prompt) {
+            DownloadPrompt.Unpinned -> stringResource(
+                R.string.ventoy_download_unpinned_warning_body,
+                upstream,
+            )
+            DownloadPrompt.AlreadyLatest -> stringResource(
+                R.string.ventoy_download_already_latest_body,
+                state.downloadedVentoyRelease?.release
+                    ?: state.installedVentoyRelease
+                    ?: state.bundledVentoyRelease.orEmpty(),
+                upstream,
+            )
+            DownloadPrompt.Generic ->
+                stringResource(R.string.ventoy_download_warning_body)
+        }
+        val dismissPrompt: () -> Unit = {
+            downloadPrompt = null
+            promptRelease = null
+            promptPinned = null
+            promptRequest = null
+        }
         AppAlertDialog(
-            onDismissRequest = {
-                downloadPrompt = null
-                promptRelease = null
-                promptPinned = null
-                promptRequest = null
-            },
-            title = {
-                Text(
-                    when (prompt) {
-                        DownloadPrompt.Unpinned ->
-                            stringResource(R.string.ventoy_download_unpinned_warning_title)
-                        DownloadPrompt.AlreadyLatest ->
-                            stringResource(R.string.ventoy_download_already_latest_title)
-                        DownloadPrompt.Generic ->
-                            stringResource(R.string.ventoy_download_warning_title)
-                    },
-                )
-            },
+            onDismissRequest = dismissPrompt,
+            title = { AppDialogTitle(titleText) },
             text = {
                 // Release names/URLs can be long at fontScale 2.0: keep the body in a
                 // bounded scroll so both buttons stay on screen.
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 280.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
+                AppDialogScrollBody(maxHeight = 280.dp) {
                     Text(
-                        when (prompt) {
-                            DownloadPrompt.Unpinned -> stringResource(
-                                R.string.ventoy_download_unpinned_warning_body,
-                                upstream,
-                            )
-                            DownloadPrompt.AlreadyLatest -> stringResource(
-                                R.string.ventoy_download_already_latest_body,
-                                state.downloadedVentoyRelease?.release
-                                    ?: state.installedVentoyRelease
-                                    ?: state.bundledVentoyRelease.orEmpty(),
-                                upstream,
-                            )
-                            DownloadPrompt.Generic ->
-                                stringResource(R.string.ventoy_download_warning_body)
-                        },
+                        text = bodyText,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             },
             confirmButton = {
                 if (prompt != DownloadPrompt.AlreadyLatest) {
-                    TextButton(
+                    AppDialogActionButton(
+                        text = stringResource(R.string.ventoy_download_warning_confirm),
                         onClick = {
                             val release = promptRelease
                             val pinned = promptPinned
                             val request = promptRequest
-                            downloadPrompt = null
-                            promptRelease = null
-                            promptPinned = null
-                            promptRequest = null
+                            dismissPrompt()
                             if (release != null && pinned != null && request != null) {
                                 onIntent(
                                     UiIntent.ConfirmVentoyReleaseDownload(
@@ -965,30 +962,20 @@ private fun VentoyVersionRow(
                                 )
                             }
                         },
-                    ) {
-                        Text(stringResource(R.string.ventoy_download_warning_confirm))
-                    }
+                    )
                 }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        downloadPrompt = null
-                        promptRelease = null
-                        promptPinned = null
-                        promptRequest = null
-                    },
-                ) {
-                    Text(
-                        stringResource(
-                            if (prompt == DownloadPrompt.AlreadyLatest) {
-                                R.string.action_close
-                            } else {
-                                R.string.action_cancel
-                            },
-                        ),
-                    )
-                }
+                AppDialogActionButton(
+                    text = stringResource(
+                        if (prompt == DownloadPrompt.AlreadyLatest) {
+                            R.string.action_close
+                        } else {
+                            R.string.action_cancel
+                        },
+                    ),
+                    onClick = dismissPrompt,
+                )
             },
         )
     }
@@ -1032,7 +1019,6 @@ private fun RefreshingIcon(busy: Boolean) {
  * Shared with Files/Autounattend. AlertDialog containerColor can equal background with no
  * visible edge; this uses a tonal MD3 container with no stroke. Body scrolls at fontScale 2.0.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ImportOverwriteDialog(
     proposal: IsoImportProposal,
@@ -1043,38 +1029,34 @@ internal fun ImportOverwriteDialog(
     var destructiveAck by remember(proposal) { mutableStateOf(false) }
     val markers = proposal.templateMarkers
     val visibleMarkers = remember(markers) { markers.take(6) }
-
-    BasicAlertDialog(
+    val hasDestructiveMarkers = remember(markers) { markers.isNotEmpty() }
+    val targetPath = remember(proposal.directory, proposal.targetName) {
+        if (proposal.directory == "/") {
+            "/${proposal.targetName}"
+        } else {
+            "${proposal.directory}/${proposal.targetName}"
+        }
+    }
+    val numberLocale = LocalAppNumberLocale.current
+    val sizeText = remember(proposal.sizeBytes, numberLocale) {
+        proposal.sizeBytes?.let { size ->
+            DeviceIdentity.formatCapacity(
+                size.coerceAtLeast(0L).toULong(),
+                numberLocale,
+            )
+        }
+    }
+    val ackLabel = stringResource(
+        if (hasDestructiveMarkers) R.string.import_markers_ack else R.string.import_overwrite_ack,
+    )
+    AppAlertDialog(
         onDismissRequest = onCancel,
-    ) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 6.dp,
-            shadowElevation = 0.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.import_overwrite_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+        title = { AppDialogTitle(stringResource(R.string.import_overwrite_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Only the facts scroll; the acknowledgement and both actions stay fixed,
                 // so a template with many destructive markers cannot push Replace away.
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 280.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                AppDialogScrollBody(maxHeight = 280.dp, spacing = 6.dp) {
                     Text(
                         text = stringResource(R.string.import_overwrite_body),
                         style = MaterialTheme.typography.bodySmall,
@@ -1085,27 +1067,20 @@ internal fun ImportOverwriteDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = if (proposal.directory == "/") {
-                            "/${proposal.targetName}"
-                        } else {
-                            "${proposal.directory}/${proposal.targetName}"
-                        },
+                        text = targetPath,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    proposal.sizeBytes?.let { size ->
+                    sizeText?.let { value ->
                         InfoRow(
                             stringResource(R.string.import_size_label),
-                            DeviceIdentity.formatCapacity(
-                                size.coerceAtLeast(0L).toULong(),
-                                LocalAppNumberLocale.current,
-                            ),
+                            value,
                             monospaceValue = true,
                         )
                     }
-                    if (markers.isNotEmpty()) {
+                    if (hasDestructiveMarkers) {
                         Text(
                             text = stringResource(R.string.import_markers_title),
                             style = MaterialTheme.typography.bodySmall,
@@ -1131,64 +1106,81 @@ internal fun ImportOverwriteDialog(
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(
-                            value = destructiveAck,
-                            enabled = actionsEnabled,
-                            role = Role.Checkbox,
-                            onValueChange = { destructiveAck = it },
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Checkbox(
-                        checked = destructiveAck,
-                        onCheckedChange = null,
-                        enabled = actionsEnabled,
-                    )
-                    Text(
-                        text = stringResource(
-                            if (markers.isEmpty()) {
-                                R.string.import_overwrite_ack
-                            } else {
-                                R.string.import_markers_ack
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = onCancel,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                    TextButton(
-                        onClick = onReplace,
-                        enabled = actionsEnabled && destructiveAck,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = if (markers.isEmpty()) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            },
-                        ),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.import_overwrite_action))
-                    }
-                }
+                AppDialogAckRow(
+                    checked = destructiveAck,
+                    onCheckedChange = { destructiveAck = it },
+                    label = ackLabel,
+                    enabled = actionsEnabled,
+                )
             }
-        }
+        },
+        confirmButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.import_overwrite_action),
+                onClick = onReplace,
+                enabled = actionsEnabled && destructiveAck,
+                destructive = hasDestructiveMarkers,
+            )
+        },
+        dismissButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onCancel,
+            )
+        },
+    )
+}
+
+/**
+ * Snapshot state for the persistence wizard, held in one stable object so typing in one
+ * field invalidates only the section that reads it instead of the whole card.
+ */
+@Stable
+private class VentoyPersistenceWizardState(
+    private val isoPathState: MutableState<String>,
+    private val presetIdState: MutableState<String>,
+    private val labelState: MutableState<String>,
+    private val labelAutoState: MutableState<Boolean>,
+    private val sizeTextState: MutableState<String>,
+    private val createConfState: MutableState<Boolean>,
+    private val datPathState: MutableState<String>,
+    private val datAutoState: MutableState<Boolean>,
+    private val stepState: MutableState<Int>,
+    private val isoDialogState: MutableState<Boolean>,
+    private val isoDraftState: MutableState<String>,
+    private val datDialogState: MutableState<Boolean>,
+    private val datDraftState: MutableState<String>,
+) {
+    var isoPath by isoPathState
+    var presetId by presetIdState
+    var label by labelState
+    var labelAuto by labelAutoState
+    var sizeText by sizeTextState
+    var createConf by createConfState
+    var datPath by datPathState
+    var datAuto by datAutoState
+    var step by stepState
+    var isoDialog by isoDialogState
+    var isoDraft by isoDraftState
+    var datDialog by datDialogState
+    var datDraft by datDraftState
+}
+
+@Composable
+private fun rememberPersistencePresetOptions(): List<Pair<PersistencePresetUi, String>> {
+    val ubuntuWritable = stringResource(R.string.ventoy_preset_ubuntu_writable)
+    val ubuntuCasper = stringResource(R.string.ventoy_preset_ubuntu_casper)
+    val debianKali = stringResource(R.string.ventoy_preset_debian_kali)
+    val mxLinux = stringResource(R.string.ventoy_preset_mx)
+    val custom = stringResource(R.string.ventoy_preset_custom)
+    return remember(ubuntuWritable, ubuntuCasper, debianKali, mxLinux, custom) {
+        listOf(
+            PersistencePresetUi.UBUNTU_WRITABLE to ubuntuWritable,
+            PersistencePresetUi.UBUNTU_CASPER to ubuntuCasper,
+            PersistencePresetUi.DEBIAN_KALI to debianKali,
+            PersistencePresetUi.MX_LINUX to mxLinux,
+            PersistencePresetUi.CUSTOM to custom,
+        )
     }
 }
 
@@ -1210,70 +1202,567 @@ private fun VentoyPersistenceCard(
         ?: ""
     val deviceIdentity = state.device?.identity
     val attachGeneration = state.device?.attachGeneration
-    val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val retryLabel = stringResource(R.string.settings_retry)
-    val copyShaLabel = stringResource(R.string.settings_ventoy_polish2_sha256_copy)
-    var isoPath by rememberSaveable(deviceIdentity, attachGeneration) {
+    val isoPathState = rememberSaveable(deviceIdentity, attachGeneration) {
         mutableStateOf(initialIso)
     }
-    var presetId by rememberSaveable(deviceIdentity, attachGeneration) {
+    val presetIdState = rememberSaveable(deviceIdentity, attachGeneration) {
         mutableStateOf(PersistencePresetUi.UBUNTU_CASPER.id)
     }
-    val preset = PersistencePresetUi.entries.firstOrNull { it.id == presetId }
-        ?: PersistencePresetUi.UBUNTU_CASPER
     // The label follows the preset only while it is untouched or still equal to the
     // previous preset default; a manually typed label is never overwritten.
-    var label by rememberSaveable(deviceIdentity, attachGeneration) {
+    val labelState = rememberSaveable(deviceIdentity, attachGeneration) {
         mutableStateOf(PersistencePresetUi.UBUNTU_CASPER.defaultLabel)
     }
-    var labelAuto by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(true) }
-    var sizeText by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf("1024") }
-    var createConf by rememberSaveable(presetId) { mutableStateOf(false) }
+    val labelAutoState = rememberSaveable(deviceIdentity, attachGeneration) {
+        mutableStateOf(true)
+    }
+    val sizeTextState = rememberSaveable(deviceIdentity, attachGeneration) {
+        mutableStateOf("1024")
+    }
+    // Changing the profile clears the confirmation acknowledgement for the new profile.
+    val createConfState = rememberSaveable(presetIdState.value) { mutableStateOf(false) }
     // A manually edited .dat path survives ISO changes; only an empty or still-derived
     // path is recomputed from the newly chosen image.
-    var datPath by rememberSaveable(deviceIdentity, attachGeneration) {
+    val datPathState = rememberSaveable(deviceIdentity, attachGeneration) {
         mutableStateOf(persistenceDatPath(initialIso))
     }
-    var datAuto by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(true) }
-    var step by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(1) }
-    var isoDialog by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(false) }
-    var isoDraft by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf("") }
-    var datDialog by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(false) }
-    var datDraft by rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf("") }
+    val datAutoState = rememberSaveable(deviceIdentity, attachGeneration) {
+        mutableStateOf(true)
+    }
+    val stepState = rememberSaveable(deviceIdentity, attachGeneration) { mutableStateOf(1) }
+    val isoDialogState = rememberSaveable(deviceIdentity, attachGeneration) {
+        mutableStateOf(false)
+    }
+    val isoDraftState = rememberSaveable(deviceIdentity, attachGeneration) {
+        mutableStateOf("")
+    }
+    val datDialogState = rememberSaveable(deviceIdentity, attachGeneration) {
+        mutableStateOf(false)
+    }
+    val datDraftState = rememberSaveable(deviceIdentity, attachGeneration) {
+        mutableStateOf("")
+    }
+    val wizard = remember(
+        isoPathState, presetIdState, labelState, labelAutoState, sizeTextState,
+        createConfState, datPathState, datAutoState, stepState, isoDialogState,
+        isoDraftState, datDialogState, datDraftState,
+    ) {
+        VentoyPersistenceWizardState(
+            isoPathState, presetIdState, labelState, labelAutoState, sizeTextState,
+            createConfState, datPathState, datAutoState, stepState, isoDialogState,
+            isoDraftState, datDialogState, datDraftState,
+        )
+    }
 
     // Candidates and file picks can arrive after the first composition (stick scan or
     // picker return). Fill the default once they exist, but never overwrite a path the
     // user already selected, and keep the manual .dat path rule from the ISO dialog.
     LaunchedEffect(deviceIdentity, attachGeneration, pickedImage, imageCandidates) {
-        if (isoPath.isNotBlank()) return@LaunchedEffect
-        val previousDerived = persistenceDatPath(isoPath)
+        if (wizard.isoPath.isNotBlank()) return@LaunchedEffect
+        val previousDerived = persistenceDatPath(wizard.isoPath)
         val candidatePath = pickedImage?.takeIf(::isPersistenceImage)
             ?: imageCandidates.firstOrNull()?.path
             ?: return@LaunchedEffect
-        isoPath = candidatePath
-        if (isoDraft.isBlank()) isoDraft = candidatePath
-        if (datAuto || datPath.isBlank() || datPath == previousDerived) {
-            datPath = persistenceDatPath(candidatePath)
-            datAuto = true
+        wizard.isoPath = candidatePath
+        if (wizard.isoDraft.isBlank()) wizard.isoDraft = candidatePath
+        if (wizard.datAuto || wizard.datPath.isBlank() || wizard.datPath == previousDerived) {
+            wizard.datPath = persistenceDatPath(candidatePath)
+            wizard.datAuto = true
         }
     }
 
-    val size = sizeText.toIntOrNull()
-    val digest = state.ventoyIsoSha256[isoPath]
-    val hashing = state.ventoyIsoHashingPath == isoPath
-    var verifyShaOpen by rememberSaveable(deviceIdentity, attachGeneration, isoPath) {
+    val digest = state.ventoyIsoSha256[wizard.isoPath]
+    val hashing = state.ventoyIsoHashingPath == wizard.isoPath
+    var verifyShaOpen by rememberSaveable(deviceIdentity, attachGeneration, wizard.isoPath) {
         mutableStateOf(false)
     }
-    var expectedSha by rememberSaveable(deviceIdentity, attachGeneration, isoPath) {
+    val expectedSha = rememberSaveable(deviceIdentity, attachGeneration, wizard.isoPath) {
         mutableStateOf("")
     }
+    val isoCandidates = imageCandidates
+
+    val stepTitle = stringResource(
+        when (wizard.step) {
+            1 -> R.string.redesign_ventoy_persistence_step_iso
+            2 -> R.string.redesign_ventoy_persistence_step_config
+            else -> R.string.redesign_ventoy_persistence_step_review
+        },
+    )
+    val stepSubtitle = stringResource(
+        R.string.redesign_ventoy_persistence_step,
+        wizard.step,
+        stepTitle,
+    )
+
+    SectionCard(
+        title = stringResource(R.string.redesign_ventoy_persistence_title),
+        subtitle = stepSubtitle,
+    ) {
+        when (wizard.step) {
+            1 -> PersistenceIsoStep(
+                wizard = wizard,
+                state = state,
+                onIntent = onIntent,
+                isoCandidates = isoCandidates,
+                digest = digest,
+                hashing = hashing,
+                onOpenVerify = { verifyShaOpen = true },
+            )
+            2 -> PersistenceConfigStep(
+                wizard = wizard,
+                actionsEnabled = state.actionsEnabled,
+            )
+            else -> PersistenceReviewStep(
+                wizard = wizard,
+                state = state,
+                onIntent = onIntent,
+            )
+        }
+    }
+    if (wizard.isoDialog) {
+        PersistenceIsoDialog(
+            wizard = wizard,
+            state = state,
+            isoCandidates = isoCandidates,
+        )
+    }
+    if (wizard.datDialog) {
+        PersistenceDatDialog(
+            draftState = datDraftState,
+            onConfirm = { value ->
+                wizard.datPath = value
+                wizard.datAuto = false
+                wizard.datDialog = false
+            },
+            onDismiss = { wizard.datDialog = false },
+        )
+    }
+    if (verifyShaOpen && digest != null) {
+        ShaVerifyDialog(
+            fileName = wizard.isoPath.substringAfterLast('/').substringAfterLast(':'),
+            actual = digest,
+            expectedState = expectedSha,
+            onDismiss = { verifyShaOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun PersistenceIsoStep(
+    wizard: VentoyPersistenceWizardState,
+    state: AppUiState,
+    onIntent: (UiIntent) -> Unit,
+    isoCandidates: List<RawSourceCandidate>,
+    digest: String?,
+    hashing: Boolean,
+    onOpenVerify: () -> Unit,
+) {
+    val context = LocalContext.current
+    val retryLabel = stringResource(R.string.settings_retry)
+    val copyShaLabel = stringResource(R.string.settings_ventoy_polish2_sha256_copy)
+    val isoPath = wizard.isoPath
+    val isoValid = isoPath.isNotBlank() && isPersistenceImage(isoPath)
+    val isoRefusal = when {
+        isoPath.isBlank() -> R.string.ui_ventoy_persistence_iso_required
+        !isPersistenceImage(isoPath) -> R.string.ui_ventoy_persistence_iso_not_image
+        else -> null
+    }
+    val blockingReason = isoRefusal?.let { stringResource(it) }
+        ?: if (!state.actionsEnabled) {
+            UiMessage.Key(UiMessageKey.WaitForOperation).localized()
+        } else {
+            null
+        }
+    PersistencePathRow(
+        label = stringResource(R.string.ventoy_persistence_iso),
+        value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
+        action = stringResource(R.string.action_choose),
+        enabled = state.actionsEnabled,
+        onClick = {
+            wizard.isoDraft = isoPath
+            wizard.isoDialog = true
+        },
+    )
+    if (state.windowsIsoCandidates == null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+            )
+            Text(
+                text = stringResource(R.string.ventoy_persistence_iso_loading),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.windowsIsoCandidatesError != null) {
+                IconButton(
+                    onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
+                    enabled = state.actionsEnabled,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics { contentDescription = retryLabel },
+                ) {
+                    GlyphIcon(glyph = Glyph.Refresh, size = 20.dp)
+                }
+            }
+        }
+        if (state.windowsIsoCandidatesError != null) {
+            Text(
+                text = stringResource(R.string.raw_stick_incomplete),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    } else if (isoCandidates.isEmpty()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    if (state.windowsIsoCandidatesError != null) {
+                        R.string.raw_stick_incomplete
+                    } else {
+                        R.string.ventoy_persistence_iso_empty
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.windowsIsoCandidatesError != null) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
+                enabled = state.actionsEnabled,
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { contentDescription = retryLabel },
+            ) {
+                GlyphIcon(glyph = Glyph.Refresh, size = 20.dp)
+            }
+        }
+    }
+    // Manual-only digest: selecting an ISO never reads the whole image on its own.
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.ventoy_iso_sha256),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (digest != null) {
+                    IconButton(
+                        onClick = {
+                            context.getSystemService(ClipboardManager::class.java)
+                                ?.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        "ventoy-iso-sha256",
+                                        digest,
+                                    ),
+                                )
+                            Toast.makeText(
+                                context,
+                                R.string.msg_copied,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = copyShaLabel },
+                    ) {
+                        GlyphIcon(glyph = Glyph.Copy, size = 20.dp)
+                    }
+                }
+            }
+            when {
+                hashing -> Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Text(
+                        text = stringResource(R.string.ventoy_iso_sha256_busy),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                digest != null -> SelectionContainer {
+                    Text(
+                        text = digest,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                else -> Text(
+                    text = stringResource(R.string.ventoy_iso_sha256_missing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FilledTonalButton(
+                onClick = { onIntent(UiIntent.ComputeVentoyIsoSha256(isoPath)) },
+                enabled = state.actionsEnabled && isoPath.isNotBlank() && !hashing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                if (hashing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    GlyphIcon(glyph = Glyph.Refresh, size = 18.dp)
+                }
+                Text(
+                    text = stringResource(
+                        if (digest != null) {
+                            R.string.settings_ventoy_polish2_sha256_recompute
+                        } else {
+                            R.string.settings_ventoy_polish2_sha256_compute
+                        },
+                    ),
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            if (digest != null) {
+                TextButton(
+                    onClick = onOpenVerify,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    GlyphIcon(glyph = Glyph.Check, size = 18.dp)
+                    Text(
+                        text = stringResource(R.string.ventoy_sha_verify_action),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Button(
+            onClick = { wizard.step = 2 },
+            enabled = state.actionsEnabled && isoValid,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.redesign_ventoy_persistence_next))
+        }
+        blockingReason?.let { reason ->
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (state.actionsEnabled) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PersistenceConfigStep(
+    wizard: VentoyPersistenceWizardState,
+    actionsEnabled: Boolean,
+) {
+    val focusManager = LocalFocusManager.current
+    val preset = PersistencePresetUi.entries.firstOrNull { it.id == wizard.presetId }
+        ?: PersistencePresetUi.UBUNTU_CASPER
+    val label = wizard.label
+    val sizeText = wizard.sizeText
+    val labelValid = persistenceLabelFits(label)
+    val size = sizeText.toIntOrNull()
+    val sizeValid = size != null && size in 1 until 4096
+    val configRefusal = when {
+        label.isBlank() -> R.string.ui_ventoy_persistence_label_required
+        !labelValid -> R.string.ui_ventoy_persistence_label_too_long
+        !sizeValid -> R.string.ui_ventoy_persistence_size_invalid
+        preset.needsPersistenceConf && !wizard.createConf ->
+            R.string.ui_ventoy_persistence_conf_required
+        else -> null
+    }
+    val blockingReason = configRefusal?.let { stringResource(it) }
+        ?: if (!actionsEnabled) {
+            UiMessage.Key(UiMessageKey.WaitForOperation).localized()
+        } else {
+            null
+        }
+    val presetOptions = rememberPersistencePresetOptions()
+    CompactChoice(
+        options = presetOptions,
+        selected = preset,
+        onSelect = { option ->
+            val previousDefault = preset.defaultLabel
+            val auto = wizard.labelAuto || wizard.label.isBlank() ||
+                wizard.label == previousDefault
+            wizard.labelAuto = auto
+            wizard.presetId = option.id
+            if (auto) wizard.label = option.defaultLabel
+        },
+        enabled = actionsEnabled,
+        label = stringResource(R.string.redesign_ventoy_persistence_profile),
+    )
+    OutlinedTextField(
+        value = label,
+        onValueChange = {
+            wizard.label = it
+            wizard.labelAuto = false
+        },
+        label = { Text(stringResource(R.string.ventoy_persistence_label)) },
+        singleLine = true,
+        enabled = actionsEnabled,
+        isError = label.isNotBlank() && !labelValid,
+        supportingText = if (label.isNotBlank() && !labelValid) {
+            { Text(stringResource(R.string.ui_ventoy_persistence_label_too_long)) }
+        } else {
+            null
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = sizeText,
+        onValueChange = { value -> wizard.sizeText = value.filter(Char::isDigit) },
+        label = { Text(stringResource(R.string.ventoy_persistence_size)) },
+        singleLine = true,
+        enabled = actionsEnabled,
+        isError = sizeText.isNotBlank() && !sizeValid,
+        supportingText = if (sizeText.isNotBlank() && !sizeValid) {
+            { Text(stringResource(R.string.ui_ventoy_persistence_size_invalid)) }
+        } else {
+            null
+        },
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (preset.needsPersistenceConf) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = wizard.createConf,
+                    enabled = actionsEnabled,
+                    role = Role.Checkbox,
+                    onValueChange = { wizard.createConf = it },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = wizard.createConf,
+                onCheckedChange = null,
+                enabled = actionsEnabled,
+            )
+            Text(
+                text = stringResource(R.string.ventoy_persistence_conf),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        TextButton(
+            onClick = { wizard.step = 1 },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(stringResource(R.string.settings_back))
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Button(
+                onClick = { wizard.step = 3 },
+                enabled = actionsEnabled && configRefusal == null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.redesign_ventoy_persistence_next))
+            }
+            blockingReason?.let { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (actionsEnabled) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersistenceReviewStep(
+    wizard: VentoyPersistenceWizardState,
+    state: AppUiState,
+    onIntent: (UiIntent) -> Unit,
+) {
+    val isoPath = wizard.isoPath
+    val preset = PersistencePresetUi.entries.firstOrNull { it.id == wizard.presetId }
+        ?: PersistencePresetUi.UBUNTU_CASPER
+    val label = wizard.label
+    val sizeText = wizard.sizeText
+    val datPath = wizard.datPath
+    val size = sizeText.toIntOrNull()
     val labelValid = persistenceLabelFits(label)
     val datAbsolute = datPath.startsWith("/") && ".." !in datPath
     val sizeValid = size != null && size in 1 until 4096
-    val isoValid = isoPath.isNotBlank() && isPersistenceImage(isoPath)
-    val isoCandidates = imageCandidates
-
     val dataPart = state.ventoyDataPartition()
     val freeBytes = (dataPart?.let { state.partitionUsageSnapshot(it) }?.usage as? FilesystemUsage.Known)
         ?.space?.freeBytes
@@ -1296,20 +1785,6 @@ private fun VentoyPersistenceCard(
     } else {
         null
     }
-
-    val isoRefusal = when {
-        isoPath.isBlank() -> R.string.ui_ventoy_persistence_iso_required
-        !isPersistenceImage(isoPath) -> R.string.ui_ventoy_persistence_iso_not_image
-        else -> null
-    }
-    val configRefusal = when {
-        label.isBlank() -> R.string.ui_ventoy_persistence_label_required
-        !labelValid -> R.string.ui_ventoy_persistence_label_too_long
-        !sizeValid -> R.string.ui_ventoy_persistence_size_invalid
-        preset.needsPersistenceConf && !createConf ->
-            R.string.ui_ventoy_persistence_conf_required
-        else -> null
-    }
     // First reason Create refuses; shown next to the button so the disabled state explains
     // itself instead of leaving the user guessing.
     val refusal = when {
@@ -1320,618 +1795,264 @@ private fun VentoyPersistenceCard(
         label.isBlank() -> R.string.ui_ventoy_persistence_label_required
         !labelValid -> R.string.ui_ventoy_persistence_label_too_long
         !sizeValid -> R.string.ui_ventoy_persistence_size_invalid
-        preset.needsPersistenceConf && !createConf ->
+        preset.needsPersistenceConf && !wizard.createConf ->
             R.string.ui_ventoy_persistence_conf_required
         else -> null
     }
-    val canCreate =
-        state.actionsEnabled && refusal == null && !spaceInsufficient
-    val blockingReason = when (step) {
-        1 -> isoRefusal?.let { stringResource(it) }
-        2 -> configRefusal?.let { stringResource(it) }
-        else -> refusal?.let { stringResource(it) } ?: spaceRefusalText
-    } ?: if (!state.actionsEnabled) {
-        UiMessage.Key(UiMessageKey.WaitForOperation).localized()
-    } else {
-        null
-    }
-
-    val stepTitle = stringResource(
-        when (step) {
-            1 -> R.string.redesign_ventoy_persistence_step_iso
-            2 -> R.string.redesign_ventoy_persistence_step_config
-            else -> R.string.redesign_ventoy_persistence_step_review
+    val canCreate = state.actionsEnabled && refusal == null && !spaceInsufficient
+    val blockingReason = (refusal?.let { stringResource(it) } ?: spaceRefusalText)
+        ?: if (!state.actionsEnabled) {
+            UiMessage.Key(UiMessageKey.WaitForOperation).localized()
+        } else {
+            null
+        }
+    PersistenceSummaryRow(
+        label = stringResource(R.string.ventoy_persistence_iso),
+        value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
+    )
+    PersistenceSummaryRow(
+        label = stringResource(R.string.redesign_ventoy_persistence_profile),
+        value = persistencePresetLabel(preset),
+    )
+    PersistenceSummaryRow(
+        label = stringResource(R.string.ventoy_persistence_label),
+        value = label.ifBlank { stringResource(R.string.ventoy_version_na) },
+    )
+    PersistenceSummaryRow(
+        label = stringResource(R.string.ventoy_persistence_size),
+        value = size?.let {
+            stringResource(R.string.redesign_ventoy_persistence_size_value, it)
+        } ?: stringResource(R.string.ventoy_version_na),
+    )
+    PersistencePathRow(
+        label = stringResource(R.string.ventoy_persistence_dat),
+        value = datPath.ifBlank { stringResource(R.string.ventoy_version_na) },
+        action = stringResource(R.string.action_change),
+        enabled = state.actionsEnabled,
+        onClick = {
+            wizard.datDraft = datPath
+            wizard.datDialog = true
         },
     )
-    val stepSubtitle = stringResource(
-        R.string.redesign_ventoy_persistence_step,
-        step,
-        stepTitle,
-    )
-
-    SectionCard(
-        title = stringResource(R.string.redesign_ventoy_persistence_title),
-        subtitle = stepSubtitle,
+    freeText?.let { free ->
+        Text(
+            text = stringResource(R.string.redesign_ventoy_persistence_free, free),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (spaceInsufficient) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
     ) {
-        when (step) {
-            1 -> {
-                PersistencePathRow(
-                    label = stringResource(R.string.ventoy_persistence_iso),
-                    value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
-                    action = stringResource(R.string.action_choose),
-                    enabled = state.actionsEnabled,
-                    onClick = {
-                        isoDraft = isoPath
-                        isoDialog = true
-                    },
-                )
-                if (state.windowsIsoCandidates == null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Text(
-                            text = stringResource(R.string.ventoy_persistence_iso_loading),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (state.windowsIsoCandidatesError != null) {
-                            IconButton(
-                                onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
-                                enabled = state.actionsEnabled,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .semantics { contentDescription = retryLabel },
-                            ) {
-                                GlyphIcon(glyph = Glyph.Refresh, size = 20.dp)
-                            }
-                        }
-                    }
-                    if (state.windowsIsoCandidatesError != null) {
-                        Text(
-                            text = stringResource(R.string.raw_stick_incomplete),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                } else if (isoCandidates.isEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(
-                                if (state.windowsIsoCandidatesError != null) {
-                                    R.string.raw_stick_incomplete
-                                } else {
-                                    R.string.ventoy_persistence_iso_empty
-                                },
+        TextButton(
+            onClick = { wizard.step = 2 },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(stringResource(R.string.settings_back))
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Button(
+                onClick = {
+                    val value = size ?: return@Button
+                    onIntent(
+                        UiIntent.RequestCreateVentoyPersistence(
+                            VentoyPersistenceDraft(
+                                isoPath = isoPath,
+                                datPath = datPath,
+                                sizeMiB = value,
+                                preset = preset,
+                                label = label,
+                                createPersistenceConf = wizard.createConf,
                             ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (state.windowsIsoCandidatesError != null) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = { onIntent(UiIntent.LoadWindowsIsoCandidates) },
-                            enabled = state.actionsEnabled,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .semantics { contentDescription = retryLabel },
-                        ) {
-                            GlyphIcon(glyph = Glyph.Refresh, size = 20.dp)
-                        }
-                    }
-                }
-                // Manual-only digest: selecting an ISO never reads the whole image on its own.
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.ventoy_iso_sha256),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (digest != null) {
-                                IconButton(
-                                    onClick = {
-                                        context.getSystemService(ClipboardManager::class.java)
-                                            ?.setPrimaryClip(
-                                                ClipData.newPlainText(
-                                                    "ventoy-iso-sha256",
-                                                    digest,
-                                                ),
-                                            )
-                                        Toast.makeText(
-                                            context,
-                                            R.string.msg_copied,
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .semantics { contentDescription = copyShaLabel },
-                                ) {
-                                    GlyphIcon(glyph = Glyph.Copy, size = 20.dp)
-                                }
-                            }
-                        }
-                        when {
-                            hashing -> Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .semantics(mergeDescendants = true) {
-                                        liveRegion = LiveRegionMode.Polite
-                                    },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                                Text(
-                                    text = stringResource(R.string.ventoy_iso_sha256_busy),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            digest != null -> SelectionContainer {
-                                Text(
-                                    text = digest,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .semantics { liveRegion = LiveRegionMode.Polite },
-                                )
-                            }
-                            else -> Text(
-                                text = stringResource(R.string.ventoy_iso_sha256_missing),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = { onIntent(UiIntent.ComputeVentoyIsoSha256(isoPath)) },
-                            enabled = state.actionsEnabled && isoPath.isNotBlank() && !hashing,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            if (hashing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                GlyphIcon(glyph = Glyph.Refresh, size = 18.dp)
-                            }
-                            Text(
-                                text = stringResource(
-                                    if (digest != null) {
-                                        R.string.settings_ventoy_polish2_sha256_recompute
-                                    } else {
-                                        R.string.settings_ventoy_polish2_sha256_compute
-                                    },
-                                ),
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
-                        }
-                        if (digest != null) {
-                            TextButton(
-                                onClick = { verifyShaOpen = true },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp),
-                            ) {
-                                GlyphIcon(glyph = Glyph.Check, size = 18.dp)
-                                Text(
-                                    text = stringResource(R.string.ventoy_sha_verify_action),
-                                    modifier = Modifier.padding(start = 8.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Button(
-                        onClick = { step = 2 },
-                        enabled = state.actionsEnabled && isoValid,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.redesign_ventoy_persistence_next))
-                    }
-                    blockingReason?.let { reason ->
-                        Text(
-                            text = reason,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (state.actionsEnabled) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                        )
-                    }
-                }
-            }
-            2 -> {
-                CompactChoice(
-                    options = PersistencePresetUi.entries.map {
-                        it to persistencePresetLabel(it)
-                    },
-                    selected = preset,
-                    onSelect = { option ->
-                        val previousDefault = preset.defaultLabel
-                        labelAuto = labelAuto || label.isBlank() || label == previousDefault
-                        presetId = option.id
-                        if (labelAuto) label = option.defaultLabel
-                    },
-                    enabled = state.actionsEnabled,
-                    label = stringResource(R.string.redesign_ventoy_persistence_profile),
-                )
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = {
-                        label = it
-                        labelAuto = false
-                    },
-                    label = { Text(stringResource(R.string.ventoy_persistence_label)) },
-                    singleLine = true,
-                    enabled = state.actionsEnabled,
-                    isError = label.isNotBlank() && !labelValid,
-                    supportingText = if (label.isNotBlank() && !labelValid) {
-                        { Text(stringResource(R.string.ui_ventoy_persistence_label_too_long)) }
-                    } else {
-                        null
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = sizeText,
-                    onValueChange = { value -> sizeText = value.filter(Char::isDigit) },
-                    label = { Text(stringResource(R.string.ventoy_persistence_size)) },
-                    singleLine = true,
-                    enabled = state.actionsEnabled,
-                    isError = sizeText.isNotBlank() && !sizeValid,
-                    supportingText = if (sizeText.isNotBlank() && !sizeValid) {
-                        { Text(stringResource(R.string.ui_ventoy_persistence_size_invalid)) }
-                    } else {
-                        null
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (preset.needsPersistenceConf) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .toggleable(
-                                value = createConf,
-                                enabled = state.actionsEnabled,
-                                role = Role.Checkbox,
-                                onValueChange = { createConf = it },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = createConf,
-                            onCheckedChange = null,
-                            enabled = state.actionsEnabled,
-                        )
-                        Text(
-                            text = stringResource(R.string.ventoy_persistence_conf),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    TextButton(
-                        onClick = { step = 1 },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.settings_back))
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Button(
-                            onClick = { step = 3 },
-                            enabled = state.actionsEnabled && configRefusal == null,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.redesign_ventoy_persistence_next))
-                        }
-                        blockingReason?.let { reason ->
-                            Text(
-                                text = reason,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (state.actionsEnabled) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.semantics {
-                                    liveRegion = LiveRegionMode.Polite
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-            else -> {
-                PersistenceSummaryRow(
-                    label = stringResource(R.string.ventoy_persistence_iso),
-                    value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
-                )
-                PersistenceSummaryRow(
-                    label = stringResource(R.string.redesign_ventoy_persistence_profile),
-                    value = persistencePresetLabel(preset),
-                )
-                PersistenceSummaryRow(
-                    label = stringResource(R.string.ventoy_persistence_label),
-                    value = label.ifBlank { stringResource(R.string.ventoy_version_na) },
-                )
-                PersistenceSummaryRow(
-                    label = stringResource(R.string.ventoy_persistence_size),
-                    value = size?.let {
-                        stringResource(R.string.redesign_ventoy_persistence_size_value, it)
-                    } ?: stringResource(R.string.ventoy_version_na),
-                )
-                PersistencePathRow(
-                    label = stringResource(R.string.ventoy_persistence_dat),
-                    value = datPath.ifBlank { stringResource(R.string.ventoy_version_na) },
-                    action = stringResource(R.string.action_change),
-                    enabled = state.actionsEnabled,
-                    onClick = {
-                        datDraft = datPath
-                        datDialog = true
-                    },
-                )
-                freeText?.let { free ->
-                    Text(
-                        text = stringResource(R.string.redesign_ventoy_persistence_free, free),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (spaceInsufficient) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        ),
                     )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    TextButton(
-                        onClick = { step = 2 },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.settings_back))
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Button(
-                            onClick = {
-                                val value = size ?: return@Button
-                                onIntent(
-                                    UiIntent.RequestCreateVentoyPersistence(
-                                        VentoyPersistenceDraft(
-                                            isoPath = isoPath,
-                                            datPath = datPath,
-                                            sizeMiB = value,
-                                            preset = preset,
-                                            label = label,
-                                            createPersistenceConf = createConf,
-                                        ),
-                                    ),
-                                )
-                            },
-                            enabled = canCreate,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.ventoy_persistence_create))
-                        }
-                        blockingReason?.let { reason ->
-                            Text(
-                                text = reason,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (state.actionsEnabled) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.semantics {
-                                    liveRegion = LiveRegionMode.Polite
-                                },
-                            )
-                        }
-                    }
-                }
+                },
+                enabled = canCreate,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.ventoy_persistence_create))
+            }
+            blockingReason?.let { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (state.actionsEnabled) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                )
             }
         }
     }
-    if (isoDialog) {
-        AppAlertDialog(
-            onDismissRequest = { isoDialog = false },
-            title = { Text(stringResource(R.string.ventoy_persistence_iso)) },
-            text = {
-                if (state.windowsIsoCandidates == null) {
-                    Text(stringResource(R.string.ventoy_persistence_iso_loading))
-                } else if (isoCandidates.isEmpty()) {
-                    Text(stringResource(R.string.ventoy_persistence_iso_empty))
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                        items(isoCandidates, key = { it.path }) { candidate ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .selectable(
-                                        selected = candidate.path == isoDraft,
-                                        role = Role.RadioButton,
-                                        onClick = { isoDraft = candidate.path },
-                                    )
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(
+}
+
+@Composable
+private fun PersistenceIsoDialog(
+    wizard: VentoyPersistenceWizardState,
+    state: AppUiState,
+    isoCandidates: List<RawSourceCandidate>,
+) {
+    val isoDraft = wizard.isoDraft
+    AppAlertDialog(
+        onDismissRequest = { wizard.isoDialog = false },
+        title = { AppDialogTitle(stringResource(R.string.ventoy_persistence_iso)) },
+        text = {
+            if (state.windowsIsoCandidates == null) {
+                AppDialogScrollBody {
+                    Text(
+                        text = stringResource(R.string.ventoy_persistence_iso_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            } else if (isoCandidates.isEmpty()) {
+                AppDialogScrollBody {
+                    Text(
+                        text = stringResource(R.string.ventoy_persistence_iso_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = AppDialogBodyMaxHeight),
+                ) {
+                    items(isoCandidates, key = { it.path }) { candidate ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .selectable(
                                     selected = candidate.path == isoDraft,
-                                    onClick = null,
+                                    role = Role.RadioButton,
+                                    onClick = { wizard.isoDraft = candidate.path },
                                 )
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(start = 8.dp),
-                                ) {
-                                    Text(
-                                        text = candidate.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            R.string.ui_ventoy_persistence_iso_folder,
-                                            candidate.path.substringBeforeLast('/', "/"),
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = formatBinarySize(candidate.sizeBytes, state.numberLocale),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = candidate.path == isoDraft,
+                                onClick = null,
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 8.dp),
+                            ) {
+                                Text(
+                                    text = candidate.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.ui_ventoy_persistence_iso_folder,
+                                        candidate.path.substringBeforeLast('/', "/"),
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = formatBinarySize(candidate.sizeBytes, state.numberLocale),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        // Draft selection: Cancel must leave the current ISO untouched.
-                        // Keep a manually entered .dat path; refresh only an empty or
-                        // still-derived one.
-                        val previousDerived = persistenceDatPath(isoPath)
-                        isoPath = isoDraft
-                        if (datAuto || datPath.isBlank() || datPath == previousDerived) {
-                            datPath = persistenceDatPath(isoDraft)
-                            datAuto = true
-                        }
-                        isoDialog = false
+            }
+        },
+        confirmButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.action_confirm),
+                onClick = {
+                    // Draft selection: Cancel must leave the current ISO untouched.
+                    // Keep a manually entered .dat path; refresh only an empty or
+                    // still-derived one.
+                    val selected = wizard.isoDraft
+                    val previousDerived = persistenceDatPath(wizard.isoPath)
+                    wizard.isoPath = selected
+                    if (wizard.datAuto || wizard.datPath.isBlank() ||
+                        wizard.datPath == previousDerived
+                    ) {
+                        wizard.datPath = persistenceDatPath(selected)
+                        wizard.datAuto = true
+                    }
+                    wizard.isoDialog = false
+                },
+                enabled = isoDraft.isNotBlank(),
+            )
+        },
+        dismissButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = { wizard.isoDialog = false },
+            )
+        },
+    )
+}
+
+@Composable
+private fun PersistenceDatDialog(
+    draftState: MutableState<String>,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val draft = draftState.value
+    val trimmed = remember(draft) { draft.trim() }
+    val hasError = trimmed.isNotEmpty() &&
+        (!trimmed.startsWith("/") || ".." in trimmed)
+    val valid = trimmed.isNotBlank() && trimmed.startsWith("/") && ".." !in trimmed
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { AppDialogTitle(stringResource(R.string.ventoy_persistence_dat)) },
+        text = {
+            AppDialogScrollBody(maxHeight = 240.dp) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draftState.value = it },
+                    singleLine = true,
+                    isError = hasError,
+                    supportingText = if (hasError) {
+                        { Text(stringResource(R.string.ui_ventoy_persistence_dat_absolute)) }
+                    } else {
+                        null
                     },
-                    enabled = isoDraft.isNotBlank(),
-                ) {
-                    Text(stringResource(R.string.action_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { isoDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        )
-    }
-    if (datDialog) {
-        AppAlertDialog(
-            onDismissRequest = { datDialog = false },
-            title = { Text(stringResource(R.string.ventoy_persistence_dat)) },
-            text = {
-                val draftTrimmed = datDraft.trim()
-                val draftInvalid = draftTrimmed.isNotBlank() && !draftTrimmed.startsWith("/")
-                Column(modifier = Modifier.imePadding()) {
-                    OutlinedTextField(
-                        value = datDraft,
-                        onValueChange = { datDraft = it },
-                        singleLine = true,
-                        isError = draftInvalid || ".." in draftTrimmed,
-                        supportingText = if (draftInvalid || ".." in draftTrimmed) {
-                            { Text(stringResource(R.string.ui_ventoy_persistence_dat_absolute)) }
-                        } else {
-                            null
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datPath = datDraft.trim()
-                        datAuto = false
-                        datDialog = false
-                    },
-                    enabled = datDraft.trim().let {
-                        it.isNotBlank() && it.startsWith("/") && ".." !in it
-                    },
-                ) {
-                    Text(stringResource(R.string.action_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { datDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        )
-    }
-    if (verifyShaOpen && digest != null) {
-        ShaVerifyDialog(
-            fileName = isoPath.substringAfterLast('/').substringAfterLast(':'),
-            actual = digest,
-            expected = expectedSha,
-            onExpectedChange = { expectedSha = it },
-            onDismiss = { verifyShaOpen = false },
-        )
-    }
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.action_confirm),
+                onClick = { onConfirm(draftState.value.trim()) },
+                enabled = valid,
+            )
+        },
+        dismissButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 /** Compares the measured ISO digest with pasted hex or a `.sha256` file's contents. */
@@ -1939,23 +2060,19 @@ private fun VentoyPersistenceCard(
 private fun ShaVerifyDialog(
     fileName: String,
     actual: String,
-    expected: String,
-    onExpectedChange: (String) -> Unit,
+    expectedState: MutableState<String>,
     onDismiss: () -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
+    val expected = expectedState.value
     val result = remember(expected, actual, fileName) {
         Sha256Matcher.compare(expected, actual, fileName)
     }
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.ventoy_sha_verify_title)) },
+        title = { AppDialogTitle(stringResource(R.string.ventoy_sha_verify_title)) },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imePadding(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            AppDialogScrollBody(maxHeight = 360.dp, spacing = 10.dp) {
                 Text(
                     text = stringResource(R.string.ventoy_sha_verify_body),
                     style = MaterialTheme.typography.bodySmall,
@@ -1963,7 +2080,7 @@ private fun ShaVerifyDialog(
                 )
                 OutlinedTextField(
                     value = expected,
-                    onValueChange = onExpectedChange,
+                    onValueChange = { expectedState.value = it },
                     label = { Text(stringResource(R.string.ventoy_sha_verify_label)) },
                     placeholder = {
                         Text(
@@ -1976,6 +2093,7 @@ private fun ShaVerifyDialog(
                     maxLines = 5,
                     isError = result is Sha256CompareResult.InvalidInput,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 when (result) {
@@ -2005,17 +2123,23 @@ private fun ShaVerifyDialog(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
+                        val expectedLabel = stringResource(R.string.ventoy_sha_verify_expected_value)
+                        val actualLabel = stringResource(R.string.ventoy_sha_verify_actual_value)
+                        val expectedText = remember(expectedLabel, result.expected) {
+                            "$expectedLabel\n${result.expected}"
+                        }
+                        val actualText = remember(actualLabel, result.actual) {
+                            "$actualLabel\n${result.actual}"
+                        }
                         Text(
-                            text = stringResource(R.string.ventoy_sha_verify_expected_value) +
-                                "\n" + result.expected,
+                            text = expectedText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.Monospace,
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = stringResource(R.string.ventoy_sha_verify_actual_value) +
-                                "\n" + result.actual,
+                            text = actualText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.Monospace,
                             ),
@@ -2026,15 +2150,17 @@ private fun ShaVerifyDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
-            }
+            AppDialogActionButton(
+                text = stringResource(R.string.action_close),
+                onClick = onDismiss,
+            )
         },
         dismissButton = if (expected.isNotEmpty()) {
             {
-                TextButton(onClick = { onExpectedChange("") }) {
-                    Text(stringResource(R.string.ventoy_sha_verify_clear))
-                }
+                AppDialogActionButton(
+                    text = stringResource(R.string.ventoy_sha_verify_clear),
+                    onClick = { expectedState.value = "" },
+                )
             }
         } else {
             null

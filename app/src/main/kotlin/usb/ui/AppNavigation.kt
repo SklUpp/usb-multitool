@@ -29,12 +29,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -499,13 +500,39 @@ internal fun DiagnosticsExportDialog(
     onExport: (DiagnosticsExportFormat) -> Unit = {},
 ) {
     var format by remember { mutableStateOf(DiagnosticsExportFormat.Txt) }
+    val txtLabel = stringResource(R.string.smart_export_txt)
+    val jsonLabel = stringResource(R.string.smart_export_json)
+    val csvLabel = stringResource(R.string.smart_export_csv)
+    val options = remember(txtLabel, jsonLabel, csvLabel) {
+        listOf(
+            DiagnosticsExportFormat.Txt to txtLabel,
+            DiagnosticsExportFormat.Json to jsonLabel,
+            DiagnosticsExportFormat.Csv to csvLabel,
+        )
+    }
+    val selectedLabel = when (format) {
+        DiagnosticsExportFormat.Txt -> txtLabel
+        DiagnosticsExportFormat.Json -> jsonLabel
+        DiagnosticsExportFormat.Csv -> csvLabel
+    }
+    val warningText = stringResource(
+        if (format == DiagnosticsExportFormat.Txt) {
+            R.string.vd_diag_export_serial_warning
+        } else {
+            R.string.vd_diag_export_warning_plain
+        },
+    )
+    val confirmLabel = stringResource(
+        R.string.vd_diag_export_confirm_format,
+        selectedLabel,
+    )
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(titleRes)) },
+        title = { AppDialogTitle(stringResource(titleRes)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppDialogScrollBody(maxHeight = 360.dp, spacing = 12.dp) {
                 CompactChoice(
-                    options = DiagnosticsExportFormat.entries.map { it to exportFormatLabel(it) },
+                    options = options,
                     selected = format,
                     onSelect = { format = it },
                 )
@@ -526,13 +553,7 @@ internal fun DiagnosticsExportDialog(
                             tint = MaterialTheme.colorScheme.error,
                         )
                         Text(
-                            text = stringResource(
-                                if (format == DiagnosticsExportFormat.Txt) {
-                                    R.string.vd_diag_export_serial_warning
-                                } else {
-                                    R.string.vd_diag_export_warning_plain
-                                },
-                            ),
+                            text = warningText,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
@@ -542,35 +563,22 @@ internal fun DiagnosticsExportDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            AppDialogActionButton(
+                text = confirmLabel,
                 onClick = {
                     onExport(format)
                     onDismiss()
                 },
-            ) {
-                Text(
-                    stringResource(
-                        R.string.vd_diag_export_confirm_format,
-                        exportFormatLabel(format),
-                    ),
-                )
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
         },
     )
 }
-
-@Composable
-private fun exportFormatLabel(format: DiagnosticsExportFormat): String =
-    stringResource(
-        when (format) {
-            DiagnosticsExportFormat.Txt -> R.string.smart_export_txt
-            DiagnosticsExportFormat.Json -> R.string.smart_export_json
-            DiagnosticsExportFormat.Csv -> R.string.smart_export_csv
-        },
-    )
 
 private const val VentoyMokCertPath = "VTOYEFI/ENROLL_THIS_KEY_IN_MOKMANAGER.cer"
 
@@ -628,12 +636,22 @@ internal fun VentoyMokGuideRoute(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = stringResource(R.string.ventoy_mok_note),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            )
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.dialog_mok_note_heading),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                Text(
+                                    text = stringResource(R.string.ventoy_mok_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -700,6 +718,63 @@ internal fun VentoyMokGuideRoute(
 }
 
 /**
+ * Snapshot state for the plugin editor, held in one stable object so a keystroke only
+ * invalidates the edited section and the save bar instead of the whole route column.
+ */
+@Stable
+private class VentoyPluginDraftState(
+    private val themeFileState: MutableState<String>,
+    private val menuAliasImageState: MutableState<String>,
+    private val menuAliasLabelState: MutableState<String>,
+    private val autoMemdiskImageState: MutableState<String>,
+    private val injectionImageState: MutableState<String>,
+    private val injectionArchiveState: MutableState<String>,
+    private val removeThemeState: MutableState<Boolean>,
+    private val removeMenuAliasState: MutableState<Boolean>,
+    private val removeAutoMemdiskState: MutableState<Boolean>,
+    private val removeInjectionState: MutableState<Boolean>,
+    private val baselineState: MutableState<VentoyPluginSettings>,
+) {
+    var themeFile by themeFileState
+    var menuAliasImage by menuAliasImageState
+    var menuAliasLabel by menuAliasLabelState
+    var autoMemdiskImage by autoMemdiskImageState
+    var injectionImage by injectionImageState
+    var injectionArchive by injectionArchiveState
+    var removeTheme by removeThemeState
+    var removeMenuAlias by removeMenuAliasState
+    var removeAutoMemdisk by removeAutoMemdiskState
+    var removeInjection by removeInjectionState
+    var savedBaseline by baselineState
+
+    val draft: VentoyPluginSettings by derivedStateOf {
+        VentoyPluginSettings(
+            themeFile = themeFile.trim(),
+            menuAliasImage = menuAliasImage.trim(),
+            menuAliasLabel = menuAliasLabel.trim(),
+            autoMemdiskImage = autoMemdiskImage.trim(),
+            injectionImage = injectionImage.trim(),
+            injectionArchive = injectionArchive.trim(),
+            removeTheme = removeTheme,
+            removeMenuAlias = removeMenuAlias,
+            removeAutoMemdisk = removeAutoMemdisk,
+            removeInjection = removeInjection,
+        )
+    }
+    val draftEmpty: Boolean by derivedStateOf { draft.isEmpty }
+    val menuAliasHalfFilled: Boolean by derivedStateOf {
+        !removeMenuAlias && menuAliasImage.isBlank() != menuAliasLabel.isBlank()
+    }
+    val injectionHalfFilled: Boolean by derivedStateOf {
+        !removeInjection && injectionImage.isBlank() != injectionArchive.isBlank()
+    }
+    val removesAnySection: Boolean by derivedStateOf {
+        removeTheme || removeMenuAlias || removeAutoMemdisk || removeInjection
+    }
+    val draftDirty: Boolean by derivedStateOf { draft != savedBaseline }
+}
+
+/**
  * Extended ventoy.json plugin editor. Save emits [UiEffect.SaveVentoyPlugins]; the host merges
  * the filled sections into `/ventoy/ventoy.json` and leaves every other key untouched.
  */
@@ -713,21 +788,31 @@ internal fun VentoyPluginsRoute(
     // Drafts belong to one stick: a detach/attach must not carry values typed for stick A
     // into a save on stick B, where the fields are non-blank and prefill would skip them.
     val draftKey = state.device?.attachGeneration
-    var themeFile by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.themeFile) }
-    var menuAliasImage by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.menuAliasImage) }
-    var menuAliasLabel by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.menuAliasLabel) }
-    var autoMemdiskImage by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.autoMemdiskImage) }
-    var injectionImage by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.injectionImage) }
-    var injectionArchive by rememberSaveable(draftKey) { mutableStateOf(state.ventoyPlugins.injectionArchive) }
-    var removeTheme by rememberSaveable(draftKey) { mutableStateOf(false) }
-    var removeMenuAlias by rememberSaveable(draftKey) { mutableStateOf(false) }
-    var removeAutoMemdisk by rememberSaveable(draftKey) { mutableStateOf(false) }
-    var removeInjection by rememberSaveable(draftKey) { mutableStateOf(false) }
-    var removeConfirmOpen by remember { mutableStateOf(false) }
-    var discardConfirm by remember(draftKey) { mutableStateOf(false) }
+    val themeFileState = rememberSaveable(draftKey) {
+        mutableStateOf(state.ventoyPlugins.themeFile)
+    }
+    val menuAliasImageState = rememberSaveable(draftKey) {
+        mutableStateOf(state.ventoyPlugins.menuAliasImage)
+    }
+    val menuAliasLabelState = rememberSaveable(draftKey) {
+        mutableStateOf(state.ventoyPlugins.menuAliasLabel)
+    }
+    val autoMemdiskImageState = rememberSaveable(draftKey) {
+        mutableStateOf(state.ventoyPlugins.autoMemdiskImage)
+    }
+    val injectionImageState = rememberSaveable(draftKey) {
+        mutableStateOf(state.ventoyPlugins.injectionImage)
+    }
+    val injectionArchiveState = rememberSaveable(draftKey) {
+        mutableStateOf(state.ventoyPlugins.injectionArchive)
+    }
+    val removeThemeState = rememberSaveable(draftKey) { mutableStateOf(false) }
+    val removeMenuAliasState = rememberSaveable(draftKey) { mutableStateOf(false) }
+    val removeAutoMemdiskState = rememberSaveable(draftKey) { mutableStateOf(false) }
+    val removeInjectionState = rememberSaveable(draftKey) { mutableStateOf(false) }
     // Saved draft baseline: starts from state.ventoyPlugins, then tracks each file read
     // and successful Save so Back only prompts when the visible draft really changed.
-    var savedBaseline by remember(draftKey) {
+    val baselineState = remember(draftKey) {
         mutableStateOf(
             state.ventoyPlugins.copy(
                 removeTheme = false,
@@ -737,6 +822,21 @@ internal fun VentoyPluginsRoute(
             ),
         )
     }
+    val draftState = remember(
+        themeFileState, menuAliasImageState, menuAliasLabelState,
+        autoMemdiskImageState, injectionImageState, injectionArchiveState,
+        removeThemeState, removeMenuAliasState, removeAutoMemdiskState,
+        removeInjectionState, baselineState,
+    ) {
+        VentoyPluginDraftState(
+            themeFileState, menuAliasImageState, menuAliasLabelState,
+            autoMemdiskImageState, injectionImageState, injectionArchiveState,
+            removeThemeState, removeMenuAliasState, removeAutoMemdiskState,
+            removeInjectionState, baselineState,
+        )
+    }
+    var removeConfirmOpen by remember { mutableStateOf(false) }
+    var discardConfirm by remember(draftKey) { mutableStateOf(false) }
     // The host always edits the default /ventoy/ventoy.json; a custom global settings
     // source must not look as if these fields belong to it.
     val editsDefaultFile = state.ventoySettingsSource == VentoySettingsSource.Default
@@ -766,40 +866,42 @@ internal fun VentoyPluginsRoute(
         // A deleted section is gone from the re-read; clear both the flag and the stale
         // draft value, otherwise the next Save silently writes the section back.
         if (!loaded.hasTheme) {
-            if (removeTheme) themeFile = ""
-            removeTheme = false
+            if (draftState.removeTheme) draftState.themeFile = ""
+            draftState.removeTheme = false
         }
         if (loaded.menuAlias.isEmpty()) {
-            if (removeMenuAlias) {
-                menuAliasImage = ""
-                menuAliasLabel = ""
+            if (draftState.removeMenuAlias) {
+                draftState.menuAliasImage = ""
+                draftState.menuAliasLabel = ""
             }
-            removeMenuAlias = false
+            draftState.removeMenuAlias = false
         }
         if (loaded.autoMemdisk.isEmpty()) {
-            if (removeAutoMemdisk) autoMemdiskImage = ""
-            removeAutoMemdisk = false
+            if (draftState.removeAutoMemdisk) draftState.autoMemdiskImage = ""
+            draftState.removeAutoMemdisk = false
         }
         if (loaded.injection.isEmpty()) {
-            if (removeInjection) {
-                injectionImage = ""
-                injectionArchive = ""
+            if (draftState.removeInjection) {
+                draftState.injectionImage = ""
+                draftState.injectionArchive = ""
             }
-            removeInjection = false
+            draftState.removeInjection = false
         }
-        if (themeFile.isBlank()) themeFile = loaded.themeFile.orEmpty()
+        if (draftState.themeFile.isBlank()) draftState.themeFile = loaded.themeFile.orEmpty()
         loaded.menuAlias.firstOrNull()?.let { alias ->
-            if (menuAliasImage.isBlank()) menuAliasImage = alias.imagePath
-            if (menuAliasLabel.isBlank()) menuAliasLabel = alias.alias
+            if (draftState.menuAliasImage.isBlank()) draftState.menuAliasImage = alias.imagePath
+            if (draftState.menuAliasLabel.isBlank()) draftState.menuAliasLabel = alias.alias
         }
         loaded.autoMemdisk.firstOrNull()?.let { image ->
-            if (autoMemdiskImage.isBlank()) autoMemdiskImage = image
+            if (draftState.autoMemdiskImage.isBlank()) draftState.autoMemdiskImage = image
         }
         loaded.injection.firstOrNull()?.let { injection ->
-            if (injectionImage.isBlank()) injectionImage = injection.imagePath
-            if (injectionArchive.isBlank()) injectionArchive = injection.archivePath
+            if (draftState.injectionImage.isBlank()) draftState.injectionImage = injection.imagePath
+            if (draftState.injectionArchive.isBlank()) {
+                draftState.injectionArchive = injection.archivePath
+            }
         }
-        savedBaseline = VentoyPluginSettings(
+        draftState.savedBaseline = VentoyPluginSettings(
             themeFile = loaded.themeFile.orEmpty().trim(),
             menuAliasImage = loaded.menuAlias.firstOrNull()?.imagePath.orEmpty().trim(),
             menuAliasLabel = loaded.menuAlias.firstOrNull()?.alias.orEmpty().trim(),
@@ -808,56 +910,21 @@ internal fun VentoyPluginsRoute(
             injectionArchive = loaded.injection.firstOrNull()?.archivePath.orEmpty().trim(),
         )
     }
-    val draft = VentoyPluginSettings(
-        themeFile = themeFile.trim(),
-        menuAliasImage = menuAliasImage.trim(),
-        menuAliasLabel = menuAliasLabel.trim(),
-        autoMemdiskImage = autoMemdiskImage.trim(),
-        injectionImage = injectionImage.trim(),
-        injectionArchive = injectionArchive.trim(),
-        removeTheme = removeTheme,
-        removeMenuAlias = removeMenuAlias,
-        removeAutoMemdisk = removeAutoMemdisk,
-        removeInjection = removeInjection,
-    )
-    val menuAliasHalfFilled = !removeMenuAlias &&
-        menuAliasImage.isBlank() != menuAliasLabel.isBlank()
-    val injectionHalfFilled = !removeInjection &&
-        injectionImage.isBlank() != injectionArchive.isBlank()
-    val draftDirty = draft != savedBaseline
+    val draftDirty = draftState.draftDirty
     fun requestBack() {
-        if (draftDirty) discardConfirm = true else onBack()
+        if (draftState.draftDirty) discardConfirm = true else onBack()
     }
     fun submitSave() {
-        val submitted = draft
+        val submitted = draftState.draft
         // The reducer makes this draft the saved baseline; mirror it locally so Back
         // stays quiet until the post-save re-read refreshes the file baseline.
-        savedBaseline = submitted
+        draftState.savedBaseline = submitted
         onIntent(UiIntent.SaveVentoyPlugins(submitted))
     }
     BackHandler(enabled = draftDirty && !discardConfirm) {
         discardConfirm = true
     }
-    val focusManager = LocalFocusManager.current
     val reloadLabel = stringResource(R.string.vd_plugins_reload)
-    val removesAnySection =
-        removeTheme || removeMenuAlias || removeAutoMemdisk || removeInjection
-    val blockedByHalfField = menuAliasHalfFilled || injectionHalfFilled
-    val saveEnabled = state.actionsEnabled && editsDefaultFile && sectionsLoaded &&
-        !draft.isEmpty && !menuAliasHalfFilled && !injectionHalfFilled
-    val saveDisabledReason = when {
-        !editsDefaultFile ->
-            stringResource(R.string.settings_routes_plugins_save_disabled_custom_source)
-        !state.actionsEnabled ->
-            stringResource(R.string.settings_routes_plugins_save_disabled_device)
-        !sectionsLoaded ->
-            stringResource(R.string.settings_routes_plugins_save_disabled_not_read)
-        blockedByHalfField ->
-            stringResource(R.string.settings_routes_plugins_save_disabled_half)
-        draft.isEmpty ->
-            stringResource(R.string.settings_routes_plugins_save_disabled_empty)
-        else -> null
-    }
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -973,286 +1040,394 @@ internal fun VentoyPluginsRoute(
                         }
                     }
                 }
-                Md3SectionCard(
-                    title = stringResource(R.string.settings_routes_plugins_theme_title),
-                    subtitle = stringResource(R.string.settings_routes_plugins_theme_desc),
-                    collapsible = false,
-                    initiallyExpanded = true,
-                ) {
-                    OutlinedTextField(
-                        value = themeFile,
-                        onValueChange = { themeFile = it },
-                        label = { Text(stringResource(R.string.ventoy_plugins_theme)) },
-                        singleLine = true,
-                        enabled = !removeTheme,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(
-                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (removeTheme || sections?.hasTheme == true) {
-                        SwitchRow(
-                            label = stringResource(R.string.vd_plugins_remove_theme),
-                            checked = removeTheme,
-                            onCheckedChange = { removeTheme = it },
-                        )
-                    }
-                }
-                Md3SectionCard(
-                    title = stringResource(R.string.ventoy_plugins_menu_alias),
-                    subtitle = stringResource(R.string.settings_routes_plugins_menu_alias_desc),
-                    collapsible = false,
-                    initiallyExpanded = true,
-                ) {
-                    OutlinedTextField(
-                        value = menuAliasImage,
-                        onValueChange = { menuAliasImage = it },
-                        label = { Text(stringResource(R.string.vd_plugins_menu_alias_image_label)) },
-                        placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
-                        isError = !removeMenuAlias &&
-                            menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
-                        supportingText = if (menuAliasHalfFilled) {
-                            { Text(stringResource(R.string.vd_plugins_menu_alias_half)) }
-                        } else {
-                            null
-                        },
-                        singleLine = true,
-                        enabled = !removeMenuAlias,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(
-                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = menuAliasLabel,
-                        onValueChange = { menuAliasLabel = it },
-                        label = { Text(stringResource(R.string.vd_plugins_menu_alias_text_label)) },
-                        placeholder = { Text(stringResource(R.string.ventoy_plugins_label_hint)) },
-                        isError = !removeMenuAlias &&
-                            menuAliasImage.isBlank() != menuAliasLabel.isBlank(),
-                        singleLine = true,
-                        enabled = !removeMenuAlias,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(
-                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (removeMenuAlias || sections?.menuAlias.orEmpty().isNotEmpty()) {
-                        SwitchRow(
-                            label = stringResource(
-                                R.string.vd_plugins_remove_menu_alias,
-                                sections?.menuAlias.orEmpty().size,
-                            ),
-                            checked = removeMenuAlias,
-                            onCheckedChange = { removeMenuAlias = it },
-                        )
-                    }
-                }
-                Md3SectionCard(
-                    title = stringResource(
-                        R.string.settings_routes_plugins_auto_memdisk_title,
-                    ),
-                    subtitle = stringResource(
-                        R.string.settings_routes_plugins_auto_memdisk_desc,
-                    ),
-                    collapsible = false,
-                    initiallyExpanded = true,
-                ) {
-                    OutlinedTextField(
-                        value = autoMemdiskImage,
-                        onValueChange = { autoMemdiskImage = it },
-                        label = {
-                            Text(stringResource(R.string.vd_plugins_auto_memdisk_image_label))
-                        },
-                        placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
-                        singleLine = true,
-                        enabled = !removeAutoMemdisk,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(
-                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (removeAutoMemdisk || sections?.autoMemdisk.orEmpty().isNotEmpty()) {
-                        SwitchRow(
-                            label = stringResource(
-                                R.string.vd_plugins_remove_auto_memdisk,
-                                sections?.autoMemdisk.orEmpty().size,
-                            ),
-                            checked = removeAutoMemdisk,
-                            onCheckedChange = { removeAutoMemdisk = it },
-                        )
-                    }
-                }
-                Md3SectionCard(
-                    title = stringResource(R.string.ventoy_plugins_injection),
-                    subtitle = stringResource(R.string.settings_routes_plugins_injection_desc),
-                    collapsible = false,
-                    initiallyExpanded = true,
-                ) {
-                    OutlinedTextField(
-                        value = injectionImage,
-                        onValueChange = { injectionImage = it },
-                        label = {
-                            Text(stringResource(R.string.vd_plugins_injection_image_label))
-                        },
-                        placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
-                        isError = !removeInjection &&
-                            injectionImage.isBlank() != injectionArchive.isBlank(),
-                        supportingText = if (injectionHalfFilled) {
-                            { Text(stringResource(R.string.vd_plugins_injection_half)) }
-                        } else {
-                            null
-                        },
-                        singleLine = true,
-                        enabled = !removeInjection,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(
-                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = injectionArchive,
-                        onValueChange = { injectionArchive = it },
-                        label = {
-                            Text(stringResource(R.string.vd_plugins_injection_archive_label))
-                        },
-                        placeholder = {
-                            Text(stringResource(R.string.ventoy_plugins_archive_hint))
-                        },
-                        isError = !removeInjection &&
-                            injectionImage.isBlank() != injectionArchive.isBlank(),
-                        singleLine = true,
-                        enabled = !removeInjection,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (removeInjection || sections?.injection.orEmpty().isNotEmpty()) {
-                        SwitchRow(
-                            label = stringResource(
-                                R.string.vd_plugins_remove_injection,
-                                sections?.injection.orEmpty().size,
-                            ),
-                            checked = removeInjection,
-                            onCheckedChange = { removeInjection = it },
-                        )
-                    }
-                }
+                PluginThemeSection(draftState, sections)
+                PluginMenuAliasSection(draftState, sections)
+                PluginAutoMemdiskSection(draftState, sections)
+                PluginInjectionSection(draftState, sections)
             }
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
             )
-            // Save stays visible above the keyboard; a disabled button always names why.
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (saveDisabledReason != null) {
-                        Text(
-                            text = saveDisabledReason,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (blockedByHalfField) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    } else if (draftDirty) {
-                        Text(
-                            text = stringResource(R.string.settings_routes_plugins_dirty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // A group that is half filled would silently drop one side in ventoy.json;
-                    // name the missing half in the field's supporting text and keep Save
-                    // disabled instead of guessing.
-                    FilledTonalButton(
-                        onClick = {
-                            if (removesAnySection) removeConfirmOpen = true
-                            else submitSave()
-                        },
-                        enabled = saveEnabled,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.ventoy_plugins_save))
-                    }
-                }
-            }
+            PluginSaveBar(
+                draftState = draftState,
+                actionsEnabled = state.actionsEnabled,
+                editsDefaultFile = editsDefaultFile,
+                sectionsLoaded = sectionsLoaded,
+                onSave = {
+                    if (draftState.removesAnySection) removeConfirmOpen = true
+                    else submitSave()
+                },
+            )
         }
     }
     if (removeConfirmOpen) {
-        val removedSections = buildList {
-            if (removeTheme) add(stringResource(R.string.vd_plugins_section_theme))
-            if (removeMenuAlias) add(stringResource(R.string.vd_plugins_section_menu_alias))
-            if (removeAutoMemdisk) add(stringResource(R.string.vd_plugins_section_auto_memdisk))
-            if (removeInjection) add(stringResource(R.string.vd_plugins_section_injection))
-        }
-        AppAlertDialog(
-            onDismissRequest = { removeConfirmOpen = false },
-            title = { Text(stringResource(R.string.vd_plugins_remove_confirm_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.vd_plugins_remove_confirm_text,
-                        removedSections.joinToString(", "),
-                    ),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        removeConfirmOpen = false
-                        submitSave()
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.vd_plugins_remove_confirm_action)) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { removeConfirmOpen = false },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.vd_plugins_remove_cancel))
-                }
+        PluginRemoveConfirmDialog(
+            draftState = draftState,
+            onDismiss = { removeConfirmOpen = false },
+            onConfirm = {
+                removeConfirmOpen = false
+                submitSave()
             },
         )
     }
     if (discardConfirm) {
-        AppAlertDialog(
-            onDismissRequest = { discardConfirm = false },
-            title = { Text(stringResource(R.string.editor_discard_title)) },
-            text = { Text(stringResource(R.string.editor_discard_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        discardConfirm = false
-                        onBack()
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.editor_discard_confirm)) }
+        PluginDiscardConfirmDialog(
+            onDiscard = {
+                discardConfirm = false
+                onBack()
             },
-            dismissButton = {
-                TextButton(
-                    onClick = { discardConfirm = false },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.editor_discard_stay)) }
-            },
+            onStay = { discardConfirm = false },
         )
     }
+}
+
+@Composable
+private fun PluginThemeSection(
+    draftState: VentoyPluginDraftState,
+    sections: VentoyPluginSectionsUi?,
+) {
+    val focusManager = LocalFocusManager.current
+    val themeFile = draftState.themeFile
+    val removeTheme = draftState.removeTheme
+    Md3SectionCard(
+        title = stringResource(R.string.settings_routes_plugins_theme_title),
+        subtitle = stringResource(R.string.settings_routes_plugins_theme_desc),
+        collapsible = false,
+        initiallyExpanded = true,
+    ) {
+        OutlinedTextField(
+            value = themeFile,
+            onValueChange = { draftState.themeFile = it },
+            label = { Text(stringResource(R.string.ventoy_plugins_theme)) },
+            singleLine = true,
+            enabled = !removeTheme,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (removeTheme || sections?.hasTheme == true) {
+            SwitchRow(
+                label = stringResource(R.string.vd_plugins_remove_theme),
+                checked = removeTheme,
+                onCheckedChange = { draftState.removeTheme = it },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PluginMenuAliasSection(
+    draftState: VentoyPluginDraftState,
+    sections: VentoyPluginSectionsUi?,
+) {
+    val focusManager = LocalFocusManager.current
+    val menuAliasImage = draftState.menuAliasImage
+    val menuAliasLabel = draftState.menuAliasLabel
+    val removeMenuAlias = draftState.removeMenuAlias
+    val halfFilled = draftState.menuAliasHalfFilled
+    Md3SectionCard(
+        title = stringResource(R.string.ventoy_plugins_menu_alias),
+        subtitle = stringResource(R.string.settings_routes_plugins_menu_alias_desc),
+        collapsible = false,
+        initiallyExpanded = true,
+    ) {
+        OutlinedTextField(
+            value = menuAliasImage,
+            onValueChange = { draftState.menuAliasImage = it },
+            label = { Text(stringResource(R.string.vd_plugins_menu_alias_image_label)) },
+            placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
+            isError = halfFilled,
+            supportingText = if (halfFilled) {
+                { Text(stringResource(R.string.vd_plugins_menu_alias_half)) }
+            } else {
+                null
+            },
+            singleLine = true,
+            enabled = !removeMenuAlias,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = menuAliasLabel,
+            onValueChange = { draftState.menuAliasLabel = it },
+            label = { Text(stringResource(R.string.vd_plugins_menu_alias_text_label)) },
+            placeholder = { Text(stringResource(R.string.ventoy_plugins_label_hint)) },
+            isError = halfFilled,
+            singleLine = true,
+            enabled = !removeMenuAlias,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (removeMenuAlias || sections?.menuAlias.orEmpty().isNotEmpty()) {
+            val count = sections?.menuAlias.orEmpty().size
+            SwitchRow(
+                label = stringResource(R.string.vd_plugins_remove_menu_alias, count),
+                checked = removeMenuAlias,
+                onCheckedChange = { draftState.removeMenuAlias = it },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PluginAutoMemdiskSection(
+    draftState: VentoyPluginDraftState,
+    sections: VentoyPluginSectionsUi?,
+) {
+    val focusManager = LocalFocusManager.current
+    val autoMemdiskImage = draftState.autoMemdiskImage
+    val removeAutoMemdisk = draftState.removeAutoMemdisk
+    Md3SectionCard(
+        title = stringResource(R.string.settings_routes_plugins_auto_memdisk_title),
+        subtitle = stringResource(R.string.settings_routes_plugins_auto_memdisk_desc),
+        collapsible = false,
+        initiallyExpanded = true,
+    ) {
+        OutlinedTextField(
+            value = autoMemdiskImage,
+            onValueChange = { draftState.autoMemdiskImage = it },
+            label = { Text(stringResource(R.string.vd_plugins_auto_memdisk_image_label)) },
+            placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
+            singleLine = true,
+            enabled = !removeAutoMemdisk,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (removeAutoMemdisk || sections?.autoMemdisk.orEmpty().isNotEmpty()) {
+            val count = sections?.autoMemdisk.orEmpty().size
+            SwitchRow(
+                label = stringResource(R.string.vd_plugins_remove_auto_memdisk, count),
+                checked = removeAutoMemdisk,
+                onCheckedChange = { draftState.removeAutoMemdisk = it },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PluginInjectionSection(
+    draftState: VentoyPluginDraftState,
+    sections: VentoyPluginSectionsUi?,
+) {
+    val focusManager = LocalFocusManager.current
+    val injectionImage = draftState.injectionImage
+    val injectionArchive = draftState.injectionArchive
+    val removeInjection = draftState.removeInjection
+    val halfFilled = draftState.injectionHalfFilled
+    Md3SectionCard(
+        title = stringResource(R.string.ventoy_plugins_injection),
+        subtitle = stringResource(R.string.settings_routes_plugins_injection_desc),
+        collapsible = false,
+        initiallyExpanded = true,
+    ) {
+        OutlinedTextField(
+            value = injectionImage,
+            onValueChange = { draftState.injectionImage = it },
+            label = { Text(stringResource(R.string.vd_plugins_injection_image_label)) },
+            placeholder = { Text(stringResource(R.string.ventoy_plugins_image_hint)) },
+            isError = halfFilled,
+            supportingText = if (halfFilled) {
+                { Text(stringResource(R.string.vd_plugins_injection_half)) }
+            } else {
+                null
+            },
+            singleLine = true,
+            enabled = !removeInjection,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = injectionArchive,
+            onValueChange = { draftState.injectionArchive = it },
+            label = { Text(stringResource(R.string.vd_plugins_injection_archive_label)) },
+            placeholder = { Text(stringResource(R.string.ventoy_plugins_archive_hint)) },
+            isError = halfFilled,
+            singleLine = true,
+            enabled = !removeInjection,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (removeInjection || sections?.injection.orEmpty().isNotEmpty()) {
+            val count = sections?.injection.orEmpty().size
+            SwitchRow(
+                label = stringResource(R.string.vd_plugins_remove_injection, count),
+                checked = removeInjection,
+                onCheckedChange = { draftState.removeInjection = it },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PluginSaveBar(
+    draftState: VentoyPluginDraftState,
+    actionsEnabled: Boolean,
+    editsDefaultFile: Boolean,
+    sectionsLoaded: Boolean,
+    onSave: () -> Unit,
+) {
+    val blockedByHalfField = draftState.menuAliasHalfFilled || draftState.injectionHalfFilled
+    val draftEmpty = draftState.draftEmpty
+    val draftDirty = draftState.draftDirty
+    val saveEnabled = actionsEnabled && editsDefaultFile && sectionsLoaded &&
+        !draftEmpty && !blockedByHalfField
+    val saveDisabledReason = when {
+        !editsDefaultFile ->
+            stringResource(R.string.settings_routes_plugins_save_disabled_custom_source)
+        !actionsEnabled ->
+            stringResource(R.string.settings_routes_plugins_save_disabled_device)
+        !sectionsLoaded ->
+            stringResource(R.string.settings_routes_plugins_save_disabled_not_read)
+        blockedByHalfField ->
+            stringResource(R.string.settings_routes_plugins_save_disabled_half)
+        draftEmpty ->
+            stringResource(R.string.settings_routes_plugins_save_disabled_empty)
+        else -> null
+    }
+    // Save stays visible above the keyboard; a disabled button always names why.
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (saveDisabledReason != null) {
+                Text(
+                    text = saveDisabledReason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (blockedByHalfField) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            } else if (draftDirty) {
+                Text(
+                    text = stringResource(R.string.settings_routes_plugins_dirty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // A group that is half filled would silently drop one side in ventoy.json;
+            // name the missing half in the field's supporting text and keep Save
+            // disabled instead of guessing.
+            FilledTonalButton(
+                onClick = onSave,
+                enabled = saveEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.ventoy_plugins_save))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginRemoveConfirmDialog(
+    draftState: VentoyPluginDraftState,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val removeTheme = draftState.removeTheme
+    val removeMenuAlias = draftState.removeMenuAlias
+    val removeAutoMemdisk = draftState.removeAutoMemdisk
+    val removeInjection = draftState.removeInjection
+    val themeLabel = stringResource(R.string.vd_plugins_section_theme)
+    val menuAliasLabel = stringResource(R.string.vd_plugins_section_menu_alias)
+    val autoMemdiskLabel = stringResource(R.string.vd_plugins_section_auto_memdisk)
+    val injectionLabel = stringResource(R.string.vd_plugins_section_injection)
+    val removedText = remember(
+        removeTheme, removeMenuAlias, removeAutoMemdisk, removeInjection,
+        themeLabel, menuAliasLabel, autoMemdiskLabel, injectionLabel,
+    ) {
+        buildList {
+            if (removeTheme) add(themeLabel)
+            if (removeMenuAlias) add(menuAliasLabel)
+            if (removeAutoMemdisk) add(autoMemdiskLabel)
+            if (removeInjection) add(injectionLabel)
+        }.joinToString(", ")
+    }
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { AppDialogTitle(stringResource(R.string.vd_plugins_remove_confirm_title)) },
+        text = {
+            AppDialogScrollBody {
+                Text(
+                    text = stringResource(
+                        R.string.vd_plugins_remove_confirm_text,
+                        removedText,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        },
+        confirmButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.vd_plugins_remove_confirm_action),
+                onClick = onConfirm,
+                destructive = true,
+            )
+        },
+        dismissButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.vd_plugins_remove_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
+}
+
+@Composable
+private fun PluginDiscardConfirmDialog(
+    onDiscard: () -> Unit,
+    onStay: () -> Unit,
+) {
+    AppAlertDialog(
+        onDismissRequest = onStay,
+        title = { AppDialogTitle(stringResource(R.string.editor_discard_title)) },
+        text = {
+            AppDialogScrollBody {
+                Text(
+                    text = stringResource(R.string.editor_discard_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        },
+        confirmButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.editor_discard_confirm),
+                onClick = onDiscard,
+                destructive = true,
+            )
+        },
+        dismissButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.editor_discard_stay),
+                onClick = onStay,
+            )
+        },
+    )
 }
 
 /** Localized label for the fixed SMART summary rows; raw ATA rows keep the catalog label. */

@@ -864,17 +864,27 @@ private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
         is PendingDecision.WindowsUnlink -> {
             AppAlertDialog(
                 onDismissRequest = { onIntent(UiIntent.DismissDecision) },
-                title = { Text(stringResource(R.string.unattend_unlink)) },
-                text = { Text(stringResource(R.string.unattend_unlink_confirm)) },
-                confirmButton = {
-                    TextButton(onClick = { onIntent(UiIntent.ConfirmDecision(generation)) }) {
-                        Text(stringResource(R.string.action_confirm))
+                title = { AppDialogTitle(stringResource(R.string.unattend_unlink)) },
+                text = {
+                    AppDialogScrollBody {
+                        Text(
+                            text = stringResource(R.string.unattend_unlink_confirm),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                 },
+                confirmButton = {
+                    AppDialogActionButton(
+                        text = stringResource(R.string.action_confirm),
+                        onClick = { onIntent(UiIntent.ConfirmDecision(generation)) },
+                        destructive = true,
+                    )
+                },
                 dismissButton = {
-                    TextButton(onClick = { onIntent(UiIntent.DismissDecision) }) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
+                    AppDialogActionButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = { onIntent(UiIntent.DismissDecision) },
+                    )
                 },
             )
         }
@@ -919,19 +929,34 @@ private fun VentoyApplyDecisionDialog(
 ) {
     val removeLabel = stringResource(R.string.action_remove)
     val destination = usb.ventoy.DEFAULT_VENTOY_CONFIG_PATH
-    val wholeFile = plan.source !is usb.ventoy.VentoySettingsSource.Default
-    val removed = plan.settings.count { it.value == null }
-    val sets = plan.settings.size - removed
+    val wholeFile = remember(plan) {
+        plan.source !is usb.ventoy.VentoySettingsSource.Default
+    }
+    val sourceLabel = remember(plan) { plan.source.label() }
+    val (sets, removed) = remember(plan) {
+        val removedCount = plan.settings.count { it.value == null }
+        plan.settings.size - removedCount to removedCount
+    }
+    // Format the exact rows once per plan/locale instead of on every recomposition.
+    val rows = remember(plan, removeLabel) {
+        plan.settings.map { setting ->
+            "${setting.key} = ${controlValueText(setting.key, setting.value, removeLabel)}"
+        }
+    }
+    val destinationText = stringResource(R.string.ui_ventoy_apply_destination, destination)
+    val wholeFileText = stringResource(R.string.dialog_ventoy_apply_whole_file_short)
+    val sourceText = stringResource(R.string.ui_ventoy_apply_source, sourceLabel)
+    val countsText = stringResource(R.string.ui_ventoy_apply_counts, sets, removed)
     AppAlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.ui_ventoy_write_confirm_title)) },
+        title = { AppDialogTitle(stringResource(R.string.ui_ventoy_write_confirm_title)) },
         text = {
             // Bounded and virtualized: the exact rows can be dozens long, while the
             // confirm/cancel actions stay outside the list and always visible.
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp),
+                    .heightIn(max = AppDialogBodyMaxHeight),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (wholeFile) {
@@ -940,11 +965,11 @@ private fun VentoyApplyDecisionDialog(
                             // Name what is written and where before the exact rows: a
                             // whole-document import replaces the destination file.
                             Text(
-                                text = stringResource(R.string.ui_ventoy_apply_whole_file, destination),
+                                text = wholeFileText,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                text = stringResource(R.string.ui_ventoy_apply_source, plan.source.label()),
+                                text = sourceText,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                 ),
@@ -955,7 +980,7 @@ private fun VentoyApplyDecisionDialog(
                 }
                 item(key = "destination") {
                     Text(
-                        text = stringResource(R.string.ui_ventoy_apply_destination, destination),
+                        text = destinationText,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
@@ -964,7 +989,7 @@ private fun VentoyApplyDecisionDialog(
                 }
                 item(key = "counts") {
                     Text(
-                        text = stringResource(R.string.ui_ventoy_apply_counts, sets, removed),
+                        text = countsText,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -978,12 +1003,12 @@ private fun VentoyApplyDecisionDialog(
                     }
                 }
                 itemsIndexed(
-                    items = plan.settings,
+                    items = rows,
                     key = { index, _ -> "setting:$index" },
                     contentType = { _, _ -> "setting" },
-                ) { _, setting ->
+                ) { _, row ->
                     Text(
-                        text = "${setting.key} = ${controlValueText(setting.key, setting.value, removeLabel)}",
+                        text = row,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
@@ -992,14 +1017,17 @@ private fun VentoyApplyDecisionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = actionsEnabled) {
-                Text(stringResource(R.string.settings_apply_review_write))
-            }
+            AppDialogActionButton(
+                text = stringResource(R.string.settings_apply_review_write),
+                onClick = onConfirm,
+                enabled = actionsEnabled,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onCancel) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onCancel,
+            )
         },
     )
 }
@@ -1011,12 +1039,17 @@ private fun DestructiveDecisionDialog(
     generation: Long,
     onIntent: (UiIntent) -> Unit,
 ) {
-        // Explicit acknowledgement remains mandatory. Wipe also waits three seconds;
+    // Explicit acknowledgement remains mandatory. Wipe also waits three seconds;
     // no hold gesture or text input can bypass this delay.
     // Only data-erasing actions need the explicit tick; a rename or a boot flag
     // confirmation stays a plain two-button dialog.
     val confirmation = decision.confirmation
-    val ackRequired = requiresExplicitAcknowledgement(confirmation.action)
+    val ackRequired = remember(confirmation.action) {
+        requiresExplicitAcknowledgement(confirmation.action)
+    }
+    val titleText = remember(confirmation) { confirmationTitle(confirmation) }
+    val warningLines = remember(confirmation) { confirmationLines(confirmation) }
+    val risk = remember(confirmation) { isDataLosingConfirmation(confirmation) }
     var acknowledged by remember(generation, ackRequired) {
         mutableStateOf(!ackRequired)
     }
@@ -1031,13 +1064,7 @@ private fun DestructiveDecisionDialog(
     }
     AppAlertDialog(
         onDismissRequest = { onIntent(UiIntent.DismissDecision) },
-        title = {
-            Text(
-                text = confirmationTitle(confirmation),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Normal,
-            )
-        },
+        title = { AppDialogTitle(titleText) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Long confirmations (a full rescue-restore warning at RU lengths) do
@@ -1046,7 +1073,6 @@ private fun DestructiveDecisionDialog(
                 // Virtualized: a long rescue/GPT/partition warning must not build every
                 // row just because the dialog opened. Weighted child keeps the ack row
                 // and buttons measured first.
-                val warningLines = confirmationLines(confirmation)
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -1072,75 +1098,43 @@ private fun DestructiveDecisionDialog(
                     }
                 }
                 if (ackRequired) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.extraSmall)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .toggleable(
-                                value = acknowledged,
-                                role = Role.Checkbox,
-                                onValueChange = { acknowledged = it },
-                            )
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Checkbox(checked = acknowledged, onCheckedChange = null)
-                        Text(
-                            text = stringResource(
-                                if (confirmation.action == DestructiveAction.GPT_REPAIR) {
-                                    R.string.confirm_ack_repair
-                                } else {
-                                    R.string.confirm_ack
-                                },
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    AppDialogAckRow(
+                        checked = acknowledged,
+                        onCheckedChange = { acknowledged = it },
+                        label = stringResource(
+                            if (confirmation.action == DestructiveAction.GPT_REPAIR) {
+                                R.string.confirm_ack_repair
+                            } else {
+                                R.string.confirm_ack
+                            },
+                        ),
+                    )
                 }
             }
         },
         confirmButton = {
             val confirmEnabled = acknowledged && wipeSecondsLeft == 0
-            val risk = isDataLosingConfirmation(confirmation)
-            val confirmColors = when {
-                !confirmEnabled -> ButtonDefaults.textButtonColors(
-                    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                )
-                // Data loss reads as an error surface; GPT repair stays primary.
-                risk -> ButtonDefaults.textButtonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                )
-                else -> ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.primary,
-                )
-            }
-            TextButton(
+            AppDialogActionButton(
+                text = if (wipeSecondsLeft > 0) {
+                    stringResource(R.string.action_confirm_wait, wipeSecondsLeft)
+                } else {
+                    stringResource(R.string.action_confirm)
+                },
                 onClick = { onIntent(UiIntent.ConfirmDecision(generation)) },
                 enabled = confirmEnabled,
-                colors = confirmColors,
-            ) {
-                Text(
-                    text = if (wipeSecondsLeft > 0) {
-                        stringResource(R.string.action_confirm_wait, wipeSecondsLeft)
-                    } else {
-                        stringResource(R.string.action_confirm)
-                    },
-                    fontWeight = FontWeight.Bold,
-                    // The hold-off rewrites this label every second.
-                    modifier = Modifier.semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                )
-            }
+                // Data loss reads as an error surface; GPT repair stays primary.
+                destructive = risk,
+                highRisk = risk,
+                emphasized = true,
+                // The hold-off rewrites this label every second.
+                liveRegionMode = LiveRegionMode.Polite,
+            )
         },
         dismissButton = {
-            TextButton(onClick = { onIntent(UiIntent.DismissDecision) }) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = { onIntent(UiIntent.DismissDecision) },
+            )
         },
     )
 }
@@ -1152,37 +1146,48 @@ private fun EfiWriteDecisionDialog(
     generation: Long,
     onIntent: (UiIntent) -> Unit,
 ) {
-    val target = state.partitions.firstOrNull { it.id == binding.partitionId }
+    val target = remember(state.partitions, binding.partitionId) {
+        state.partitions.firstOrNull { it.id == binding.partitionId }
+    }
     val valid = target != null && binding.matches(state) && target.readOnly &&
         state.actionsReady && state.tableValid && !state.partitionTableAmbiguous &&
         !state.partitionTableDamaged
+    val targetName = remember(target, binding.partitionId) {
+        target?.name?.ifBlank { target.id } ?: binding.partitionId
+    }
+    val startLba = remember(binding.startLba) { binding.startLba?.toString() ?: "?" }
+    val sectorCount = remember(binding.sectorCount) {
+        binding.sectorCount?.toString() ?: "?"
+    }
+    val body = stringResource(
+        R.string.efi_confirm_body,
+        targetName,
+        binding.device.identity,
+        startLba,
+        sectorCount,
+    )
     AppAlertDialog(
         onDismissRequest = { onIntent(UiIntent.DismissDecision) },
-        tonalElevation = 6.dp,
-        title = { Text(stringResource(R.string.efi_confirm_title)) },
+        title = { AppDialogTitle(stringResource(R.string.efi_confirm_title)) },
         text = {
-            Text(
-                stringResource(
-                    R.string.efi_confirm_body,
-                    target?.name?.ifBlank { target.id } ?: binding.partitionId,
-                    binding.device.identity,
-                    binding.startLba?.toString() ?: "?",
-                    binding.sectorCount?.toString() ?: "?",
-                ),
-            )
+            AppDialogScrollBody {
+                Text(text = body, style = MaterialTheme.typography.bodyMedium)
+            }
         },
         confirmButton = {
-            TextButton(
+            AppDialogActionButton(
+                text = stringResource(R.string.action_confirm),
                 onClick = {
                     if (valid) onIntent(UiIntent.ConfirmDecision(generation))
                 },
                 enabled = valid,
-            ) { Text(stringResource(R.string.action_confirm)) }
+            )
         },
         dismissButton = {
-            TextButton(onClick = { onIntent(UiIntent.DismissDecision) }) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = { onIntent(UiIntent.DismissDecision) },
+            )
         },
     )
 }
@@ -1192,38 +1197,46 @@ private fun BatchConflictDecisionDialog(
     conflict: FilesConflict,
     onIntent: (UiIntent) -> Unit,
 ) {
-    val replaceEnabled = !conflict.isDirectory
+    val replaceEnabled = remember(conflict) { !conflict.isDirectory }
+    val pathDisplay = remember(conflict) { filesBatchConflictPathDisplay(conflict) }
+    val bodyText = stringResource(R.string.import_overwrite_body)
+    val message = remember(bodyText, pathDisplay) { "$bodyText\n$pathDisplay" }
     AppAlertDialog(
         onDismissRequest = { onIntent(UiIntent.DismissDecision) },
         iconContentColor = MaterialTheme.colorScheme.primary,
-        tonalElevation = 6.dp,
-        title = { Text(stringResource(R.string.import_overwrite_title)) },
+        title = { AppDialogTitle(stringResource(R.string.import_overwrite_title)) },
         text = {
-            Text(
-                buildString {
-                    append(stringResource(R.string.import_overwrite_body))
-                    append('\n')
-                    append(filesBatchConflictPathDisplay(conflict))
-                },
-                modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
-            )
+            AppDialogScrollBody(maxHeight = 280.dp) {
+                Text(text = message, style = MaterialTheme.typography.bodyMedium)
+            }
         },
         confirmButton = {
-            Column(horizontalAlignment = Alignment.End) {
-                TextButton(onClick = {
-                    onIntent(UiIntent.ResolveDecision(FilesConflictDecision.Skip))
-                }) { Text(stringResource(R.string.action_skip)) }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_skip),
+                    onClick = {
+                        onIntent(UiIntent.ResolveDecision(FilesConflictDecision.Skip))
+                    },
+                )
                 if (replaceEnabled) {
-                    TextButton(onClick = {
-                        onIntent(UiIntent.ResolveDecision(FilesConflictDecision.ReplaceFile))
-                    }) { Text(stringResource(R.string.import_overwrite_action)) }
+                    AppDialogActionButton(
+                        text = stringResource(R.string.import_overwrite_action),
+                        onClick = {
+                            onIntent(UiIntent.ResolveDecision(FilesConflictDecision.ReplaceFile))
+                        },
+                        destructive = true,
+                    )
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = { onIntent(UiIntent.DismissDecision) }) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = { onIntent(UiIntent.DismissDecision) },
+            )
         },
     )
 }
@@ -1379,34 +1392,41 @@ private fun RunningExitAlertDialog(
     val cancelable = OperationPresentation.isCancelable(liveOperation)
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.operation_in_progress_title)) },
+        title = { AppDialogTitle(stringResource(R.string.operation_in_progress_title)) },
         text = {
-            Text(
-                stringResource(
-                    if (cancelable) R.string.operation_in_progress_body
-                    else R.string.operation_cannot_cancel_body,
-                ),
-            )
+            AppDialogScrollBody {
+                Text(
+                    text = stringResource(
+                        if (cancelable) R.string.operation_in_progress_body
+                        else R.string.operation_cannot_cancel_body,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         },
         confirmButton = {
             if (cancelable) {
-                TextButton(
+                AppDialogActionButton(
+                    text = stringResource(R.string.cancel_operation_confirm),
                     onClick = {
                         onDismiss()
                         liveOperation?.let { onCancelOperation(it.token) }
                     },
-                ) { Text(stringResource(R.string.cancel_operation_confirm)) }
+                    destructive = true,
+                )
             } else {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.action_stay))
-                }
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_stay),
+                    onClick = onDismiss,
+                )
             }
         },
         dismissButton = if (cancelable) {
             {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.action_stay))
-                }
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_stay),
+                    onClick = onDismiss,
+                )
             }
         } else {
             null
@@ -1447,12 +1467,9 @@ private fun StatusDialog(
         onDismissRequest = closeAndRetire,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
+                AppDialogTitle(
                     text = facts?.name ?: stringResource(R.string.status_dialog_title),
-                    style = MaterialTheme.typography.titleLarge,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
                 )
                 facts?.state?.let {
                     Text(
@@ -1465,12 +1482,9 @@ private fun StatusDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 280.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                AppDialogScrollBody(
+                    maxHeight = 280.dp,
+                    spacing = 8.dp,
                 ) {
                     facts?.let { current ->
                         if (running) {
@@ -1505,61 +1519,61 @@ private fun StatusDialog(
                         )
                     }
                 }
-                TextButton(
+                AppDialogActionButton(
+                    text = journalLabel,
                     onClick = {
                         closeAndRetire()
                         onOpenJournal()
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(journalLabel) }
+                )
             }
         },
         confirmButton = {
             if (cancelable && op != null) {
-                TextButton(
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_cancel),
                     onClick = { cancelTarget = op },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_cancel),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+                    destructive = true,
+                )
             }
         },
         dismissButton = {
-            TextButton(
+            AppDialogActionButton(
+                text = closeLabel,
                 onClick = closeAndRetire,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text(closeLabel) }
+            )
         },
     )
     cancelTarget?.let { target ->
         AppAlertDialog(
             onDismissRequest = { cancelTarget = null },
-            title = { Text(stringResource(R.string.cancel_operation_title)) },
+            title = { AppDialogTitle(stringResource(R.string.cancel_operation_title)) },
             text = {
-                Text(
-                    stringResource(
-                        R.string.cancel_operation_body,
-                        OperationPresentation.label(target.title),
-                    ),
-                )
+                AppDialogScrollBody {
+                    Text(
+                        text = stringResource(
+                            R.string.cancel_operation_body,
+                            OperationPresentation.label(target.title),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             },
             confirmButton = {
-                TextButton(
+                AppDialogActionButton(
+                    text = stringResource(R.string.cancel_operation_confirm),
                     onClick = {
                         cancelTarget = null
                         onIntent(UiIntent.CancelOperation(target.token))
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.cancel_operation_confirm)) }
+                    destructive = true,
+                )
             },
             dismissButton = {
-                TextButton(
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_cancel),
                     onClick = { cancelTarget = null },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.action_cancel)) }
+                )
             },
         )
     }
@@ -1578,13 +1592,16 @@ internal fun AppAlertDialog(
     confirmButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     dismissButton: (@Composable () -> Unit)? = null,
-    tonalElevation: Dp = 0.dp,
+    tonalElevation: Dp = 6.dp,
     iconContentColor: Color = AlertDialogDefaults.iconContentColor,
     properties: DialogProperties = DialogProperties(),
+    icon: (@Composable () -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
+        // Keep the dialog above the IME; nested imePadding call sites consume the same
+        // insets and stay idempotent.
+        modifier = modifier.imePadding(),
         properties = properties,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         iconContentColor = iconContentColor,
@@ -1592,6 +1609,7 @@ internal fun AppAlertDialog(
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         tonalElevation = tonalElevation,
         shape = MaterialTheme.shapes.extraLarge,
+        icon = icon,
         title = title,
         text = text,
         confirmButton = confirmButton,
@@ -1619,20 +1637,13 @@ internal fun TextInputDialog(
 ) {
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.imePadding(),
-        tonalElevation = 6.dp,
         // An outside tap must not discard text the user already typed; back/cancel still dismiss.
         properties = DialogProperties(dismissOnClickOutside = value.isEmpty()),
-        title = { Text(title) },
+        title = { AppDialogTitle(title) },
         text = {
             val focusRequester = remember { FocusRequester() }
             LaunchedEffect(Unit) { focusRequester.requestFocus() }
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 240.dp)
-                    .verticalScroll(rememberScrollState())
-                    .imePadding(),
-            ) {
+            AppDialogScrollBody(maxHeight = 240.dp) {
                 OutlinedTextField(
                     value = value,
                     onValueChange = onValueChange,
@@ -1655,14 +1666,17 @@ internal fun TextInputDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = confirmEnabled) {
-                Text(confirmLabel)
-            }
+            AppDialogActionButton(
+                text = confirmLabel,
+                onClick = onConfirm,
+                enabled = confirmEnabled,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
         },
     )
 }
@@ -1948,23 +1962,31 @@ private fun LogScreen(
     if (confirmClear) {
         AppAlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text(stringResource(R.string.log_clear_title)) },
-            text = { Text(stringResource(R.string.log_clear_body)) },
+            title = { AppDialogTitle(stringResource(R.string.log_clear_title)) },
+            text = {
+                AppDialogScrollBody {
+                    Text(
+                        text = stringResource(R.string.log_clear_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            },
             confirmButton = {
-                TextButton(
+                AppDialogActionButton(
+                    text = stringResource(R.string.log_clear),
                     onClick = {
                         confirmClear = false
                         onIntent(UiIntent.ClearLog)
                         snackbarScope.launch { snackbarHostState.showSnackbar(clearSnackbar) }
                     },
-                ) {
-                    Text(stringResource(R.string.log_clear))
-                }
+                    destructive = true,
+                )
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { confirmClear = false },
+                )
             },
         )
     }
@@ -1972,18 +1994,18 @@ private fun LogScreen(
     if (confirmCopy) {
         AppAlertDialog(
             onDismissRequest = { confirmCopy = false },
-            title = { Text(stringResource(R.string.log_copy_all)) },
+            title = { AppDialogTitle(stringResource(R.string.log_copy_all)) },
             text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    Text(stringResource(R.string.log_copy_warning))
+                AppDialogScrollBody {
+                    Text(
+                        text = stringResource(R.string.log_copy_warning),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             },
             confirmButton = {
-                TextButton(
+                AppDialogActionButton(
+                    text = stringResource(R.string.log_copy_confirm),
                     onClick = {
                         confirmCopy = false
                         val clipboard =
@@ -1993,14 +2015,13 @@ private fun LogScreen(
                         )
                         snackbarScope.launch { snackbarHostState.showSnackbar(copySnackbar) }
                     },
-                ) {
-                    Text(stringResource(R.string.log_copy_confirm))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { confirmCopy = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { confirmCopy = false },
+                )
             },
         )
     }
