@@ -265,10 +265,10 @@ private fun RawMapTrack(
             } ?: raw
             return candidate.coerceAtMost(maxStart)
         }
-        val currentFraction = if (maxStart == 0UL) {
+        val currentFraction = if (disk == 0UL) {
             0f
         } else {
-            (startLba.coerceAtMost(maxStart).toDouble() / maxStart.toDouble()).toFloat()
+            (startLba.coerceAtMost(disk).toDouble() / disk.toDouble()).toFloat()
         }
         val gestureModifier = if (enabled) {
             Modifier.pointerInput(disk, maxStart, snapPoints, widthPx, toleranceLba) {

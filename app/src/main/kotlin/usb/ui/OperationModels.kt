@@ -444,12 +444,11 @@ data class SmartHealthSummary(
 fun SmartOutcome.healthSummary(): SmartHealthSummary? {
     if (attributes.isEmpty()) return null
     val details = attributes.map { SmartAttributeCatalog.detail(it) }
-    val temperature = details.firstOrNull { it.id == 0xC2 || it.id == 0xBE }
-        ?.decodedValue
-        ?.toInt()
+    val temperature = details.firstOrNull { it.id == 0xC2 }?.decodedValue?.toInt()
+        ?: details.firstOrNull { it.id == 0xBE }?.decodedValue?.toInt()
     val powerOnHours = details.firstOrNull { it.id == 0x09 }?.decodedValue
-    val remainingLife = details.firstOrNull { it.id == 0xE7 || it.id == 0xE9 }
-        ?.current
+    val remainingLife = details.firstOrNull { it.id == 0xE7 }?.current
+        ?: details.firstOrNull { it.id == 0xE9 }?.current
     return SmartHealthSummary(
         temperatureCelsius = temperature,
         powerOnHours = powerOnHours,
