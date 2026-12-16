@@ -1,5 +1,6 @@
 package usb.multitool
 
+import usb.device.BlockDevice
 import usb.device.UsbDisk
 import usb.partition.Partition
 import usb.partition.VirtualPartition
@@ -42,10 +43,12 @@ internal const val WHOLE_DISK_VOLUME_ID = "whole"
  * Read-only Files-tab view for a Rufus/DD image with no usable partition table. Probe is
  * metadata-only and returns null when no supported filesystem starts at LBA 0.
  */
-internal fun mapWholeDiskTab(disk: UsbDisk): PartitionTab? {
+internal fun mapWholeDiskTab(disk: BlockDevice): PartitionTab? {
     // Hybrid Rufus images can carry a partition table and an ISO filesystem at LBA 0 at
     // the same time. Probe LBA 0 independently; the synthetic tab is read-only.
-    val volume = VirtualPartition(0UL, disk.sectorCount, disk)
+    if (disk.sectorCount == 0UL) return null
+    val volume = runCatching { VirtualPartition(0UL, disk.sectorCount, disk) }.getOrNull()
+        ?: return null
     val filesystem = runCatching { usb.fs.Filesystem.probe(volume) }.getOrNull() ?: return null
     val label = runCatching { usb.fs.Filesystem.readLabel(volume, filesystem) }.getOrNull()
     val kind = if (filesystem == usb.fs.FilesystemId.ISO) {

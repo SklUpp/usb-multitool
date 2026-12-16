@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Badge marking a raw image written directly to the whole medium. -->
+    <string name="files_whole_disk_badge">Whole-disk image</string>
+    <!-- Heading of the read-only whole-disk image banner in Files. -->
+    <string name="files_whole_disk_title">Read-only image at the start of the drive</string>
+    <!-- Body explaining raw DD/Rufus images: read-only browsing, preview and copy. -->
+    <string name="files_whole_disk_body">This image was written directly to the medium (ISO9660/UDF, «Rufus/DD» style). You can browse, preview and copy files; editing is disabled.</string>
+    <!-- Shown when the medium has no partition table but a raw image was detected at LBA 0. -->
+    <string name="files_whole_disk_no_table">No partitions found — the whole medium is shown as one read-only image.</string>
+    <!-- Note in the file action sheet when the selected volume is read-only. -->
+    <string name="files_read_only_actions_hint">Read-only volume: editing is unavailable.</string>
+</resources>

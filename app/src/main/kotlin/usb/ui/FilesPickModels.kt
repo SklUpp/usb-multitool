@@ -46,7 +46,7 @@ data class UiAttachmentPin(
         // The pin owns the target partition; the user's current selection is UI state and may
         // legitimately change while a SAF picker is in front. Geometry below is the fence.
         if (directory != null && state.filesScreen.currentPath != directory) return false
-        val partition = state.partitions.firstOrNull { it.id == partitionId } ?: return false
+        val partition = state.filesVolumes.firstOrNull { it.id == partitionId } ?: return false
         return partition.startLba == startLba && partition.sectorCount == sectorCount
     }
 }

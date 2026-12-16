@@ -177,14 +177,14 @@ fun FilesScreen(
     val pickMode = state.filesPickMode
     // Attach generation/identity are keys too: the same partition id and path on another
     // stick must not keep a highlighted entry or a captured rename target.
-    var showNewFolderDialog by remember(
+    var showNewFolderDialog by rememberSaveable(
         state.selectedPartitionId,
         state.filesScreen.currentPath,
         state.device?.identity,
         state.device?.attachGeneration,
     ) { mutableStateOf(false) }
-    var newFolderName by remember(state.filesScreen.currentPath) { mutableStateOf("") }
-    var newFolderPath by remember(state.filesScreen.currentPath) { mutableStateOf<String?>(null) }
+    var newFolderName by rememberSaveable(state.filesScreen.currentPath) { mutableStateOf("") }
+    var newFolderPath by rememberSaveable(state.filesScreen.currentPath) { mutableStateOf("") }
     var newFolderBinding by remember(
         state.selectedPartitionId,
         state.filesScreen.currentPath,
@@ -232,7 +232,7 @@ fun FilesScreen(
     var renameEdited by remember(renameTarget, renameBinding) {
         mutableStateOf(false)
     }
-    var uploadChoiceOpen by remember { mutableStateOf(false) }
+    var uploadChoiceOpen by rememberSaveable { mutableStateOf(false) }
     var actionEntry by remember(
         state.selectedPartitionId,
         state.filesScreen.currentPath,
@@ -255,7 +255,10 @@ fun FilesScreen(
             if (pickMode != null) pickPartition != null else selected != null
     // partitionWriteAccess already folds EFI policy before driver mount facts.
     val writeAccess = selected?.let(state::partitionWriteAccess) ?: PartitionWriteAccess.Unknown
-    val volumeWritable = writeAccess != PartitionWriteAccess.ReadOnly &&
+    // A synthetic whole-disk image is never a mutation target, even if its filesystem
+    // engine would otherwise report unknown or read-write access.
+    val volumeWritable = selected != null && !selected.wholeDisk &&
+        writeAccess != PartitionWriteAccess.ReadOnly &&
         writeAccess != PartitionWriteAccess.DriverReadOnly
     // An unconfirmed close/sync stays read-only until the volume is reconnected.
     val syncWarning = volumeSyncUnconfirmedWarning(state)
@@ -421,6 +424,13 @@ fun FilesScreen(
                     }
                 }
             }
+            val shownVolume = if (pickMode != null) pickPartition else selected
+            shownVolume?.takeIf { it.wholeDisk }?.let { image ->
+                WholeDiskImageCard(
+                    partition = image,
+                    noPartitions = state.partitions.isEmpty(),
+                )
+            }
             val currentPath = state.filesScreen.currentPath
             FolderCard(
                 state = state,
@@ -509,10 +519,13 @@ fun FilesScreen(
             onDismissRequest = { uploadChoiceOpen = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.imePadding(),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -587,7 +600,7 @@ fun FilesScreen(
                 actionEntry = null
                 renameTarget = entry
                 val device = state.device
-                val partition = state.selectedPartition()
+                val partition = state.selectedFilesVolume()
                 renameBinding = if (device != null && partition != null) {
                     PartitionBinding(device, partition.id, partition.startLba, partition.sectorCount)
                 } else null
@@ -617,11 +630,13 @@ fun FilesScreen(
         )
     }
 
-    if (showNewFolderDialog) {
+    // A restored flag without its geometry binding (configuration change) must not show a
+    // dialog whose confirm would silently do nothing.
+    if (showNewFolderDialog && newFolderBinding != null) {
         val dismissNewFolder = {
             showNewFolderDialog = false
             newFolderName = ""
-            newFolderPath = null
+            newFolderPath = ""
             newFolderBinding = null
         }
         val newFolderValid = FilesReducer.validEntryName(newFolderName)
@@ -642,7 +657,7 @@ fun FilesScreen(
             onConfirm = {
                 if (FilesReducer.validEntryName(newFolderName)) {
                     val name = newFolderName
-                    val targetPath = newFolderPath
+                    val targetPath = newFolderPath.takeIf { it.isNotEmpty() }
                     val binding = newFolderBinding
                     if (targetPath != null && binding != null) {
                         onIntent(UiIntent.CreateFolder(name, targetPath, binding))
@@ -719,25 +734,31 @@ fun FilesScreen(
             title = { Text(stringResource(R.string.action_delete)) },
             text = { Text(confirmText, modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) },
             confirmButton = {
-                TextButton(onClick = {
-                    val live = pinned.entries(state)
-                    if (pinned.matches(state) &&
-                        pendingDeleteItems != null &&
-                        live.map(FileEntry::toBatchItem) == pendingDeleteItems
-                    ) {
-                        onIntent(UiIntent.DeleteBatch(pinned))
-                    } else {
-                        onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
-                    }
-                    pendingDeleteSelection = null
-                    pendingDeleteItems = null
-                }) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
+                TextButton(
+                    onClick = {
+                        val live = pinned.entries(state)
+                        if (pinned.matches(state) &&
+                            pendingDeleteItems != null &&
+                            live.map(FileEntry::toBatchItem) == pendingDeleteItems
+                        ) {
+                            onIntent(UiIntent.DeleteBatch(pinned))
+                        } else {
+                            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
+                        }
+                        pendingDeleteSelection = null
+                        pendingDeleteItems = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    pendingDeleteSelection = null
-                    pendingDeleteItems = null
-                }) {
+                TextButton(
+                    onClick = {
+                        pendingDeleteSelection = null
+                        pendingDeleteItems = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
@@ -745,6 +766,86 @@ fun FilesScreen(
     }
 
 
+}
+
+/**
+ * Explains a read-only synthetic volume spanning the whole medium: raw DD/Rufus images
+ * have no partition table slot, so Files reads the filesystem at LBA 0 directly.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WholeDiskImageCard(
+    partition: PartitionTab,
+    noPartitions: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val badge = stringResource(R.string.files_whole_disk_badge)
+    val typeLabel = partition.filesystemLabel
+    val label = partition.volumeLabel.orEmpty().trim()
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GlyphIcon(Glyph.Info, size = 20.dp)
+                Text(
+                    text = stringResource(R.string.files_whole_disk_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+            }
+            Text(
+                text = stringResource(R.string.files_whole_disk_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            if (noPartitions) {
+                Text(
+                    text = stringResource(R.string.files_whole_disk_no_table),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Badge(
+                    text = badge,
+                    container = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    content = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                if (typeLabel.isNotEmpty()) {
+                    Badge(
+                        text = typeLabel,
+                        container = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        content = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+                if (label.isNotEmpty()) {
+                    Badge(
+                        text = label,
+                        container = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        content = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -1509,7 +1610,8 @@ private fun FolderSubblock(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                         // M3 outlined fields are 56 dp tall; a fixed 48 dp clipped the label.
                         .heightIn(min = 48.dp)
-                        .focusRequester(focusRequester),
+                        .focusRequester(focusRequester)
+                        .semantics { contentDescription = searchDescription },
                 )
             } else {
                 Box(
@@ -1735,6 +1837,7 @@ internal fun PartitionDropdown(
         ?: partitions.firstOrNull()
     val placeholder = stringResource(R.string.files_select_partition)
     val label = stringResource(R.string.files_partition_radio_group)
+    val wholeDiskBadge = stringResource(R.string.files_whole_disk_badge)
     val clearFilterDescription = stringResource(R.string.partitions_filter_clear)
     // One volume cannot be switched; a disabled dropdown would hide the access badge
     // behind a dead 56 dp control. Show the same facts as a compact read-only row.
@@ -1793,6 +1896,10 @@ internal fun PartitionDropdown(
         selected?.let { partition ->
             append(", ")
             append(partitionDisplayName(partition))
+            if (partition.wholeDisk) {
+                append(", ")
+                append(wholeDiskBadge)
+            }
             if (partition.filesystemLabel.isNotEmpty()) {
                 append(", ")
                 append(partition.filesystemLabel)
@@ -1846,6 +1953,9 @@ internal fun PartitionDropdown(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        selected?.takeIf { it.wholeDisk }?.let {
+                            Badge(text = wholeDiskBadge)
+                        }
                         selected?.takeIf { it.filesystemLabel.isNotEmpty() }?.let {
                             Badge(text = it.filesystemLabel)
                         }
@@ -2034,6 +2144,9 @@ private fun PartitionSummaryRow(
                     modifier = Modifier.weight(1f),
                 )
                 partition?.let { current ->
+                    if (current.wholeDisk) {
+                        Badge(text = stringResource(R.string.files_whole_disk_badge))
+                    }
                     if (current.filesystemLabel.isNotEmpty()) {
                         Badge(text = current.filesystemLabel)
                     }
@@ -2096,6 +2209,9 @@ private fun PartitionOptionRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (partition.wholeDisk) {
+                        Badge(text = stringResource(R.string.files_whole_disk_badge))
+                    }
                     if (partition.filesystemLabel.isNotEmpty()) {
                         Badge(text = partition.filesystemLabel)
                     }
@@ -2518,6 +2634,7 @@ private fun FilePreviewSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 1.dp,
+        modifier = Modifier.imePadding(),
     ) {
         LazyColumn(
             modifier = Modifier
@@ -2544,11 +2661,13 @@ private fun FilePreviewSheet(
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     TextButton(
                         onClick = {
                             copyToClipboard(preview.name, previewPath)
                         },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         GlyphIcon(Glyph.Copy, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
@@ -2559,6 +2678,7 @@ private fun FilePreviewSheet(
                             onClick = {
                                 copyToClipboard(preview.name, copyableText)
                             },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             GlyphIcon(Glyph.Copy, size = 18.dp)
                             Spacer(Modifier.width(8.dp))
@@ -2691,13 +2811,21 @@ private fun FilesSelectionBar(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                TextButton(onClick = onSelectAll) {
+                TextButton(onClick = onSelectAll, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.files_select_all))
                 }
-                TextButton(onClick = onClear, enabled = count > 0) {
+                TextButton(
+                    onClick = onClear,
+                    enabled = count > 0,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.files_clear_selection))
                 }
-                TextButton(onClick = onDownload, enabled = canDownload) {
+                TextButton(
+                    onClick = onDownload,
+                    enabled = canDownload,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(stringResource(R.string.files_download_selected))
                 }
                 TextButton(
@@ -2706,10 +2834,11 @@ private fun FilesSelectionBar(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.files_delete_selected))
                 }
-                TextButton(onClick = onDone) {
+                TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.files_redesign_done))
                 }
             }
@@ -2773,6 +2902,14 @@ private fun FileActionSheet(
                     supportingColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
             )
+            if (!canWrite) {
+                Text(
+                    text = stringResource(R.string.files_read_only_actions_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             sheetActionRow(
                 label = stringResource(R.string.files_preview_title),
                 glyph = Glyph.Info,
