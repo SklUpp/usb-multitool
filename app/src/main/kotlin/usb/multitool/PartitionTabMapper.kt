@@ -1,7 +1,6 @@
 package usb.multitool
 
 import usb.device.BlockDevice
-import usb.device.UsbDisk
 import usb.partition.Partition
 import usb.partition.VirtualPartition
 import usb.partition.isEfiSystemType
@@ -69,7 +68,7 @@ internal fun mapWholeDiskTab(disk: BlockDevice): PartitionTab? {
     )
 }
 
-internal fun mapPartitionTabs(disk: UsbDisk, partitions: List<Partition>): List<PartitionTab> =
+internal fun mapPartitionTabs(disk: BlockDevice, partitions: List<Partition>): List<PartitionTab> =
     mapPartitionTabs(
         partitions,
         volumeLabelProbe = { partition, id ->

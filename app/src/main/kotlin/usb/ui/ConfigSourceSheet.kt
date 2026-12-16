@@ -11,10 +11,14 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import usb.multitool.R
 
@@ -32,6 +36,7 @@ internal fun ConfigSourceSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 1.dp,
     ) {
@@ -47,7 +52,11 @@ internal fun ConfigSourceSheet(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp, vertical = 8.dp)
+                        .semantics { heading() },
                 )
             }
             if (defaultPath != null && onDefault != null) {
@@ -55,7 +64,13 @@ internal fun ConfigSourceSheet(
                     PopupChoiceBlock(enabled = stickEnabled, onClick = onDefault) {
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.config_use_default)) },
-                            supportingContent = { Text(defaultPath) },
+                            supportingContent = {
+                                Text(
+                                    text = defaultPath,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                             leadingContent = {
                                 Icon(
                                     painterResource(R.drawable.ic_pick_file_usb_duotone),
