@@ -937,11 +937,10 @@ private fun VentoyApplyDecisionDialog(
         val removedCount = plan.settings.count { it.value == null }
         plan.settings.size - removedCount to removedCount
     }
-    // Format the exact rows once per plan/locale instead of on every recomposition.
-    val rows = remember(plan, removeLabel) {
-        plan.settings.map { setting ->
-            "${setting.key} = ${controlValueText(setting.key, setting.value, removeLabel)}"
-        }
+    // Snapshot the exact settings once per plan; localizable values are resolved inside
+    // the item scope below so the list stays virtualized and recomposition-safe.
+    val rows = remember(plan) {
+        plan.settings.map { it.key to it.value }
     }
     val destinationText = stringResource(R.string.ui_ventoy_apply_destination, destination)
     val wholeFileText = stringResource(R.string.dialog_ventoy_apply_whole_file_short)
@@ -1006,9 +1005,9 @@ private fun VentoyApplyDecisionDialog(
                     items = rows,
                     key = { index, _ -> "setting:$index" },
                     contentType = { _, _ -> "setting" },
-                ) { _, row ->
+                ) { _, (key, value) ->
                     Text(
-                        text = row,
+                        text = "$key = ${controlValueText(key, value, removeLabel)}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
@@ -1047,8 +1046,8 @@ private fun DestructiveDecisionDialog(
     val ackRequired = remember(confirmation.action) {
         requiresExplicitAcknowledgement(confirmation.action)
     }
-    val titleText = remember(confirmation) { confirmationTitle(confirmation) }
-    val warningLines = remember(confirmation) { confirmationLines(confirmation) }
+    val titleText = confirmationTitle(confirmation)
+    val warningLines = confirmationLines(confirmation)
     val risk = remember(confirmation) { isDataLosingConfirmation(confirmation) }
     var acknowledged by remember(generation, ackRequired) {
         mutableStateOf(!ackRequired)
