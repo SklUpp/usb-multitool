@@ -227,6 +227,9 @@ fun FilesScreen(
     var renameName by remember(renameTarget, renameBinding) {
         mutableStateOf(renameTarget?.name.orEmpty())
     }
+    var renameEdited by remember(renameTarget, renameBinding) {
+        mutableStateOf(false)
+    }
     var uploadChoiceOpen by remember { mutableStateOf(false) }
     var actionEntry by remember(
         state.selectedPartitionId,
@@ -637,18 +640,22 @@ fun FilesScreen(
         val binding = renameBinding
         val renameValid = FilesReducer.validEntryName(renameName)
         val renameSame = renameName == target.name
-        val renameError = renameName.isNotEmpty() && (!renameValid || renameSame)
+        val renameSameError = renameEdited && renameSame
+        val renameError = renameName.isNotEmpty() && (!renameValid || renameSameError)
         val renameMessage = when {
             renameName.isEmpty() -> null
             !renameValid -> stringResource(R.string.msg_invalid_entry_name)
-            renameSame -> stringResource(R.string.msg_rename_same_name)
+            renameSameError -> stringResource(R.string.msg_rename_same_name)
             else -> null
         }
         TextInputDialog(
             title = stringResource(R.string.files_rename_title),
             label = stringResource(R.string.files_new_name),
             value = renameName,
-            onValueChange = { renameName = it },
+            onValueChange = {
+                renameName = it
+                renameEdited = true
+            },
             confirmEnabled = binding != null && renameValid && !renameSame,
             confirmLabel = stringResource(R.string.action_rename),
             error = renameError,
@@ -2107,7 +2114,7 @@ internal fun filesBatchConflictPathDisplay(conflict: FilesConflict): String {
  * Read-only file info sheet. Text/hex sections render only when the host supplies preview
  * bytes (<= 64 KiB); otherwise the sheet stays a properties view instead of guessing content.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun FilePreviewSheet(
     preview: FilePreviewTarget,
@@ -2175,10 +2182,9 @@ private fun FilePreviewSheet(
                 )
             }
             item(key = "preview-actions") {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
                         onClick = {
