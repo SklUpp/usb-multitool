@@ -1426,8 +1426,14 @@ class MainViewModel(
         val prevKey = deviceKey(attachedDevice)
         val isNewDevice = prevKey != null && prevKey != key
         val sameDevice = prevKey != null && prevKey == key
-        if (sameDevice && (state.isRunning || activeHandles.isNotEmpty())) {
-            // onStart re-probe must not wipe the known geometry during a running operation.
+        if (sameDevice &&
+            (state.isRunning ||
+                state.reconnectInFlight ||
+                state.ejectInFlight ||
+                activeHandles.isNotEmpty())
+        ) {
+            // onStart re-probe must not wipe the known geometry during a running operation,
+            // and a reconnect/eject close owns the attachment until its host result lands.
             return
         }
         if (sameDevice && state.presence == DevicePresence.Ready && !state.deviceBusy) {

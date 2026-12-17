@@ -16,13 +16,26 @@ class MainActivityEmulatorTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
-    @Test
-    fun launcherActivityShowsFilesShell() {
-        val filesTab =
-            InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.tab_files)
+    private fun filesTabLabel(): String =
+        InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.tab_files)
+
+    private fun awaitFilesTab() {
+        val filesTab = filesTabLabel()
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithText(filesTab).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText(filesTab).assertIsDisplayed()
+    }
+
+    @Test
+    fun launcherActivityShowsFilesShell() {
+        awaitFilesTab()
+    }
+
+    @Test
+    fun launcherActivityRecreationKeepsShellAlive() {
+        awaitFilesTab()
+        composeRule.activityRule.scenario.recreate()
+        awaitFilesTab()
     }
 }

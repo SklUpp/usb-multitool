@@ -36,6 +36,7 @@ import usb.device.MassStorageDiscovery
 import usb.device.UsbPermissionPolicy
 import usb.service.DiskController
 import usb.ui.AppShell
+import usb.ui.AppUiState
 import usb.ui.BackupFolderAction
 import usb.ui.BackupFolderLaunch
 import usb.ui.BackupFolderLaunchQueue
@@ -61,6 +62,21 @@ import usb.ui.UploadTarget
 import usb.ui.matches
 import usb.ui.safePickPath
 import usb.ui.stageVerdict
+
+/**
+ * Whether the USB receiver must stay registered across onStop: a running/queued disk
+ * operation, an in-flight eject/reconnect, or a durable safety latch/eject marker that a
+ * synthetic background detach would silently clear without a real detach or app restart.
+ */
+internal fun attachmentNeedsLiveReceiver(state: AppUiState): Boolean {
+    val operationState = state.operation?.state
+    return operationState == OperationState.Running ||
+        operationState == OperationState.Queued ||
+        state.ejectInFlight ||
+        state.reconnectInFlight ||
+        state.ejected ||
+        state.volumeSyncUnconfirmed != null
+}
 
 class MainActivity : ComponentActivity() {
     private val viewModel by lazy {
@@ -128,12 +144,9 @@ class MainActivity : ComponentActivity() {
             windowsImportCoordinator.pending != null ||
             windowsImportLaunchOutstanding
 
-    /** A disk operation owns the stick; keep detach delivery active while backgrounded. */
-    private fun hasActiveOperation(): Boolean {
-        val operationState = viewModel.state.operation?.state
-        return operationState == OperationState.Running ||
-            operationState == OperationState.Queued
-    }
+    /** True while the receiver must stay live across onStop. */
+    private fun mustKeepAttachmentLive(): Boolean =
+        attachmentNeedsLiveReceiver(viewModel.state)
 
     /** Drop batch targets bound to the previous attachment; called with onSelectionCleared. */
     private fun clearSelectionDependentPickers() {
@@ -1290,7 +1303,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(
             STATE_RECONCILE_ATTACHMENT_ON_START,
             !hasOutstandingPicker() &&
-                !hasActiveOperation() &&
+                !mustKeepAttachmentLive() &&
                 viewModel.attachmentSnapshot().device != null,
         )
         safPicks.save(outState)
@@ -1304,9 +1317,13 @@ class MainActivity : ComponentActivity() {
             // The background interval had no receiver: drop the stale attachment and any
             // picker target bound to it before probing what is attached now. On a picker
             // return the receiver stayed registered, so this block is skipped and the
-            // cached partition/files state is preserved for the delivered result.
-            viewModel.onUsbDeviceDetached()
-            clearSelectionDependentPickers()
+            // cached partition/files state is preserved for the delivered result. Durable
+            // safety latches (unconfirmed close, eject marker) also keep the receiver live
+            // and must never be cleared by a synthetic detach without a real detach/restart.
+            if (!mustKeepAttachmentLive()) {
+                viewModel.onUsbDeviceDetached()
+                clearSelectionDependentPickers()
+            }
         }
         if (!usbAttachController.probeAttachedDevice(intent)) {
             viewModel.onUsbDeviceDetached()
@@ -1315,10 +1332,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // Keep the receiver registered while a system picker or disk operation still needs
-        // detach/replug events. In the ordinary background case, stop it and reconcile the
-        // attachment on the next onStart so same-key replugs never reuse stale geometry.
-        if (!hasOutstandingPicker() && !hasActiveOperation()) {
+        // Keep the receiver registered while a system picker, disk operation, in-flight
+        // eject/reconnect, or durable safety latch still needs the attachment identity.
+        // In the ordinary background case, stop it and reconcile the attachment on the
+        // next onStart so same-key replugs never reuse stale geometry.
+        if (!hasOutstandingPicker() && !mustKeepAttachmentLive()) {
             reconcileAttachmentOnStart = viewModel.attachmentSnapshot().device != null
             usbAttachController.stop()
         }
