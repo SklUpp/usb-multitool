@@ -95,6 +95,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import usb.multitool.R
@@ -1317,6 +1318,7 @@ private fun GlobalSettingsEditorDialog(
     // Backend/commit path untouched: save lambda identical to old Apply footer.
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
     fun commitDrafts() {
         val drafts = rows.map { it.snapshot() }
         val rawOriginalCounts = entries.groupingBy { it.key }.eachCount()
