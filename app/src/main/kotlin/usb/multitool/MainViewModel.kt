@@ -436,87 +436,6 @@ class MainViewModel(
             publishProgress = ::publishLiveProgress,
         )
     }
-    init {
-        val restoredTab = ShellTabPersistence.read(savedStateHandle) ?: ShellTab.Files
-        stateFlow.value = state.copy(tab = restoredTab)
-        // Seed the handle so a kill before any SelectTab still restores the same tab.
-        ShellTabPersistence.write(savedStateHandle, restoredTab)
-        DiskService.initialize(application)
-        // Download results are produced by the foreground service, not this scope.
-        scope.launch {
-            VentoyDownloadService.events.collect { event -> onVentoyDownloadEvent(event) }
-        }
-        // Persisted prefs and SAF binder checks are disk/process work: never on the main thread.
-        scope.launch {
-            val startup = withContext(Dispatchers.IO) { readStartupState(application) }
-            val loadedMode = startupPendingThemeMode ?: startup.themeMode
-            val loadedDark = loadedMode != AppThemeMode.Light
-            stateFlow.value =
-                state.copy(
-                    language = if (startupLanguageDirty) state.language else startup.language,
-                    themeMode = loadedMode,
-                    backupFolderUri =
-                        if (startupFolderDirty) state.backupFolderUri else startup.folder.uri,
-                    backupFolderName =
-                        if (startupFolderDirty) state.backupFolderName else startup.folder.name,
-                    backupFolderUsable =
-                        if (startupFolderDirty) state.backupFolderUsable else startup.folder.usable,
-                )
-            languagePrefs.edit()
-                .putBoolean(THEME_KEY, loadedDark)
-                .putString(THEME_MODE_KEY, loadedMode.name)
-                .apply()
-            if (startup.leftoverCount > 0) {
-                onIntent(
-                    UiIntent.Status(
-                        UiMessage.Key(
-                            UiMessageKey.StagingLeftovers,
-                            listOf(startup.leftoverCount),
-                        ),
-                    ),
-                )
-            }
-            startupDone = true
-        }
-        val storeRevision = state.ventoyStoreRevision
-        scope.launch {
-            val app = application
-            val bundled = withContext(Dispatchers.IO) {
-                VentoyAssets.bundledRelease(app.assets)
-            }
-            val storeState =
-                withContext(Dispatchers.IO) {
-                    when (val inspection =
-                        usb.ventoy.VentoyReleaseStore.inspect(app.filesDir)) {
-                        usb.ventoy.VentoyReleaseStore.Inspection.Absent ->
-                            usb.ventoy.VentoyReleaseStoreState.Absent
-                        usb.ventoy.VentoyReleaseStore.Inspection.Unknown ->
-                            usb.ventoy.VentoyReleaseStoreState.Unknown
-                        usb.ventoy.VentoyReleaseStore.Inspection.Corrupt ->
-                            usb.ventoy.VentoyReleaseStoreState.Corrupt
-                        is usb.ventoy.VentoyReleaseStore.Inspection.Verified -> {
-                            val stored = inspection.stored
-                            usb.ventoy.VentoyReleaseStoreState.Verified(
-                                usb.ventoy.VentoyReleaseProvenance(
-                                    release = stored.assets.release,
-                                    archiveSha256 = stored.archiveSha256,
-                                    sourceUrl = stored.sourceUrl,
-                                    independentlyPinned = stored.independentlyPinned,
-                                ),
-                            )
-                        }
-                    }
-                }
-            onIntent(UiIntent.SetVentoyBundledRelease(bundled))
-            onIntent(UiIntent.SetVentoyStoreState(storeRevision, storeState))
-        }
-    }
-    /**
-     * Owns the mounted FAT volume of the selected partition via [FilesVolumeSession].
-     * Every files operation runs inside its lock, so a close can never race a mounted read.
-     * Ceiling: detach/onCleared can wait for one files operation; upgrade only if a single
-     * FAT call ever becomes unbounded.
-     */
     private val filesSession: FilesVolumeSession =
         FilesVolumeSession(
             currentAttachment = { currentAttachmentPin() },
@@ -593,6 +512,87 @@ class MainViewModel(
      * compare the immutable ticket instead of reading mutable state from a background thread.
      */
     private val inspectionOwner = InspectionOwnership()
+
+    /**
+     * Runs after every property delegate and session field is initialized: init coroutines
+     * use Main.immediate and may call onIntent synchronously, which touches filesystemUsage
+     * and other late-declared delegates.
+     */
+    init {
+        val restoredTab = ShellTabPersistence.read(savedStateHandle) ?: ShellTab.Files
+        stateFlow.value = state.copy(tab = restoredTab)
+        // Seed the handle so a kill before any SelectTab still restores the same tab.
+        ShellTabPersistence.write(savedStateHandle, restoredTab)
+        DiskService.initialize(application)
+        // Download results are produced by the foreground service, not this scope.
+        scope.launch {
+            VentoyDownloadService.events.collect { event -> onVentoyDownloadEvent(event) }
+        }
+        // Persisted prefs and SAF binder checks are disk/process work: never on the main thread.
+        scope.launch {
+            val startup = withContext(Dispatchers.IO) { readStartupState(application) }
+            val loadedMode = startupPendingThemeMode ?: startup.themeMode
+            val loadedDark = loadedMode != AppThemeMode.Light
+            stateFlow.value =
+                state.copy(
+                    language = if (startupLanguageDirty) state.language else startup.language,
+                    themeMode = loadedMode,
+                    backupFolderUri =
+                        if (startupFolderDirty) state.backupFolderUri else startup.folder.uri,
+                    backupFolderName =
+                        if (startupFolderDirty) state.backupFolderName else startup.folder.name,
+                    backupFolderUsable =
+                        if (startupFolderDirty) state.backupFolderUsable else startup.folder.usable,
+                )
+            languagePrefs.edit()
+                .putBoolean(THEME_KEY, loadedDark)
+                .putString(THEME_MODE_KEY, loadedMode.name)
+                .apply()
+            if (startup.leftoverCount > 0) {
+                onIntent(
+                    UiIntent.Status(
+                        UiMessage.Key(
+                            UiMessageKey.StagingLeftovers,
+                            listOf(startup.leftoverCount),
+                        ),
+                    ),
+                )
+            }
+            startupDone = true
+        }
+        val storeRevision = state.ventoyStoreRevision
+        scope.launch {
+            val app = application
+            val bundled = withContext(Dispatchers.IO) {
+                VentoyAssets.bundledRelease(app.assets)
+            }
+            val storeState =
+                withContext(Dispatchers.IO) {
+                    when (val inspection =
+                        usb.ventoy.VentoyReleaseStore.inspect(app.filesDir)) {
+                        usb.ventoy.VentoyReleaseStore.Inspection.Absent ->
+                            usb.ventoy.VentoyReleaseStoreState.Absent
+                        usb.ventoy.VentoyReleaseStore.Inspection.Unknown ->
+                            usb.ventoy.VentoyReleaseStoreState.Unknown
+                        usb.ventoy.VentoyReleaseStore.Inspection.Corrupt ->
+                            usb.ventoy.VentoyReleaseStoreState.Corrupt
+                        is usb.ventoy.VentoyReleaseStore.Inspection.Verified -> {
+                            val stored = inspection.stored
+                            usb.ventoy.VentoyReleaseStoreState.Verified(
+                                usb.ventoy.VentoyReleaseProvenance(
+                                    release = stored.assets.release,
+                                    archiveSha256 = stored.archiveSha256,
+                                    sourceUrl = stored.sourceUrl,
+                                    independentlyPinned = stored.independentlyPinned,
+                                ),
+                            )
+                        }
+                    }
+                }
+            onIntent(UiIntent.SetVentoyBundledRelease(bundled))
+            onIntent(UiIntent.SetVentoyStoreState(storeRevision, storeState))
+        }
+    }
 
     private fun inspectionAttachmentStillHere(ticket: InspectionTicket): Boolean {
         val live = attachment.snapshot()
