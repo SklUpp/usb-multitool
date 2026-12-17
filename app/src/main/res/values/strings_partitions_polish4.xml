@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Compact scheme switch in the layout summary. Keep values-ru 1:1. -->
+<resources>
+    <string name="polish4_scheme_pair">%1$s → %2$s</string>
+    <string name="polish4_scheme_a11y">Change scheme from %1$s to %2$s; erases all data on the disk</string>
+    <string name="polish4_staged_source_note">Temporary copy on the phone</string>
+</resources>

@@ -31,6 +31,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1102,13 +1103,20 @@ private fun RestoreContent(
             modifier = Modifier.weight(1f),
         )
         if (!restoreFromGpt) {
-            FilledTonalIconButton(
+            TextButton(
                 onClick = onPickRescueFolder,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 modifier = Modifier
-                    .size(48.dp)
+                    .heightIn(min = 48.dp)
                     .semantics { contentDescription = restoreFolderLabel },
             ) {
-                GlyphIcon(glyph = Glyph.Folder, size = 20.dp)
+                GlyphIcon(glyph = Glyph.Folder, size = 18.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.diagnostics_restore_pick_folder_button),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                )
             }
         }
         IconButton(

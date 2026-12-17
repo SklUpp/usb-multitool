@@ -1,5 +1,6 @@
 package usb.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
@@ -66,7 +67,10 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -1776,11 +1780,10 @@ private fun GlobalSettingsEditorDialog(
         )
     }
     if (officialPickerOpen) {
-        val existingKeys = rows.map { it.key }.filter { it.isNotBlank() }.toSet() +
-            VentoyControlCatalog.known.map { it.key }.toSet()
         OfficialControlKeyPickerDialog(
             state = state,
-            existingKeys = existingKeys,
+            existingKeys = rows.map { it.key }.filter { it.isNotBlank() }.toSet(),
+            standardKeys = VentoyControlCatalog.known.map { it.key }.toSet(),
             onIntent = onIntent,
             onAdd = { key, value ->
                 rows.add(
@@ -2777,19 +2780,57 @@ private fun ConfigFileStatusRow(
 @Stable
 private class OfficialPickerState {
     var query by mutableStateOf("")
-    var selectedKey by mutableStateOf<String?>(null)
-    var value by mutableStateOf("")
-    var problem by mutableStateOf<String?>(null)
+    var searchOpen by mutableStateOf(false)
+    var selectedCount by mutableStateOf(0)
+        private set
+    private val expanded = mutableStateMapOf<String, Boolean>()
+    private val selected = mutableStateMapOf<String, Boolean>()
+    private val values = mutableStateMapOf<String, String>()
+    private val problems = mutableStateMapOf<String, String>()
 
-    fun select(key: String) {
-        selectedKey = key
-        value = ""
-        problem = null
+    fun isExpanded(key: String): Boolean = expanded[key] == true
+
+    fun isSelected(key: String): Boolean = selected[key] == true
+
+    fun valueFor(key: String): String = values[key].orEmpty()
+
+    fun problemFor(key: String): String? = problems[key]
+
+    fun toggleExpanded(key: String) {
+        if (isExpanded(key)) expanded.remove(key) else expanded[key] = true
     }
 
-    fun editValue(next: String) {
-        value = next
-        problem = null
+    fun expand(key: String) {
+        expanded[key] = true
+    }
+
+    fun setSelected(key: String, checked: Boolean) {
+        if (checked) selected[key] = true else selected.remove(key)
+        selectedCount = selected.count { it.value }
+    }
+
+    fun setValue(key: String, value: String) {
+        values[key] = value
+        problems.remove(key)
+        if (value.isNotEmpty() && !isSelected(key)) setSelected(key, true)
+    }
+
+    fun setProblem(key: String, problem: String?) {
+        if (problem == null) problems.remove(key) else problems[key] = problem
+    }
+
+    /** Drop keys that no longer exist in the refreshed catalog. */
+    fun prune(keys: Set<String>) {
+        expanded.keys.toList().filterNot { it in keys }.forEach(expanded::remove)
+        selected.keys.toList().filterNot { it in keys }.forEach(selected::remove)
+        values.keys.toList().filterNot { it in keys }.forEach(values::remove)
+        problems.keys.toList().filterNot { it in keys }.forEach(problems::remove)
+        selectedCount = selected.count { it.value }
+    }
+
+    fun clearQuery() {
+        query = ""
+        problems.clear()
     }
 }
 
@@ -2798,6 +2839,7 @@ private class OfficialPickerState {
 private fun OfficialControlKeyPickerDialog(
     state: AppUiState,
     existingKeys: Set<String>,
+    standardKeys: Set<String>,
     onIntent: (UiIntent) -> Unit,
     onAdd: (String, String) -> Unit,
     onDismiss: () -> Unit,
@@ -2808,37 +2850,27 @@ private fun OfficialControlKeyPickerDialog(
     val resources = LocalContext.current.resources
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
-    val selected = defs.firstOrNull { it.key == picker.selectedKey }
-    // Filter on query/catalog changes only; a selected key stays visible while its value
-    // editor is in use, even when the new query no longer matches it.
-    val filteredDefs = remember(defs, picker.query, picker.selectedKey, resources) {
+    val searchFocus = remember { FocusRequester() }
+    // Search collapses to a header icon so the catalog keeps the dialog height.
+    LaunchedEffect(picker.searchOpen) {
+        if (picker.searchOpen) runCatching { searchFocus.requestFocus() }
+    }
+    val filteredDefs = remember(defs, picker.query, resources) {
         val query = picker.query
-        val selectedKey = picker.selectedKey
         if (query.isBlank()) {
             defs
         } else {
-            val matches = defs.filter { def ->
+            defs.filter { def ->
                 controlKeyMatchesQuery(
                     def.key,
                     ventoyKeyDescriptionRes(def.key)?.let { resources.getString(it) },
                     query,
                 )
             }
-            val pinned = defs.firstOrNull { it.key == selectedKey }
-            if (pinned != null && matches.none { it.key == pinned.key }) {
-                listOf(pinned) + matches
-            } else {
-                matches
-            }
         }
     }
     LaunchedEffect(defs) {
-        val current = picker.selectedKey
-        if (current != null && defs.none { it.key == current }) {
-            picker.selectedKey = null
-            picker.value = ""
-            picker.problem = null
-        }
+        picker.prune(defs.mapTo(mutableSetOf()) { it.key })
     }
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -2863,6 +2895,38 @@ private fun OfficialControlKeyPickerDialog(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
+                    val searchLabel = stringResource(
+                        if (picker.searchOpen) {
+                            R.string.keys_polish4_search_close
+                        } else {
+                            R.string.keys_polish4_search_open
+                        },
+                    )
+                    IconButton(
+                        onClick = {
+                            if (picker.searchOpen) {
+                                picker.searchOpen = false
+                                picker.clearQuery()
+                                focusManager.clearFocus()
+                            } else {
+                                picker.searchOpen = true
+                            }
+                        },
+                        enabled = defs.isNotEmpty(),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = searchLabel },
+                    ) {
+                        GlyphIcon(
+                            glyph = Glyph.Search,
+                            size = 20.dp,
+                            tint = if (picker.searchOpen || picker.query.isNotEmpty()) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
                     val refreshLabel = stringResource(
                         if (state.ventoyControlKeyCatalogLoading) {
                             R.string.wave4_catalog_refreshing
@@ -2937,166 +3001,166 @@ private fun OfficialControlKeyPickerDialog(
                     )
                 }
                 if (defs.isNotEmpty()) {
-                    OutlinedTextField(
-                        value = picker.query,
-                        onValueChange = { next ->
-                            picker.query = next
-                            picker.problem = null
-                        },
-                        label = { Text(stringResource(R.string.ui_ventoy_key_search)) },
-                        singleLine = true,
-                        enabled = state.actionsEnabled,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (picker.query.isNotBlank()) {
-                        Text(
-                            text = if (filteredDefs.isEmpty()) {
-                                stringResource(R.string.ui_ventoy_key_search_empty, picker.query.trim())
-                            } else {
-                                stringResource(
-                                    R.string.ui_ventoy_key_search_count,
-                                    filteredDefs.size,
-                                    defs.size,
+                    if (picker.searchOpen || picker.query.isNotEmpty()) {
+                        OutlinedTextField(
+                            value = picker.query,
+                            onValueChange = { next -> picker.query = next },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.ui_ventoy_key_search),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            singleLine = true,
+                            enabled = state.actionsEnabled,
+                            leadingIcon = { GlyphIcon(Glyph.Search, size = 18.dp) },
+                            trailingIcon = {
+                                val trailingLabel = stringResource(
+                                    if (picker.query.isBlank()) {
+                                        R.string.keys_polish4_search_close
+                                    } else {
+                                        R.string.keys_polish4_clear_search
+                                    },
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (picker.query.isBlank()) {
+                                            picker.searchOpen = false
+                                            focusManager.clearFocus()
+                                        } else {
+                                            picker.query = ""
+                                        }
+                                    },
+                                    modifier = Modifier.semantics {
+                                        contentDescription = trailingLabel
+                                    },
+                                ) {
+                                    GlyphIcon(Glyph.Close, size = 18.dp)
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = { focusManager.clearFocus() },
+                            ),
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocus),
                         )
+                        if (picker.query.isNotBlank()) {
+                            Text(
+                                text = if (filteredDefs.isEmpty()) {
+                                    stringResource(
+                                        R.string.ui_ventoy_key_search_empty,
+                                        picker.query.trim(),
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.ui_ventoy_key_search_count,
+                                        filteredDefs.size,
+                                        defs.size,
+                                    )
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    val currentDef = selected
-                    if (currentDef == null) {
-                        Text(
-                            text = stringResource(R.string.polish3_picker_select_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        OfficialSelectedValueEditor(
-                            def = currentDef,
-                            picker = picker,
-                            alreadySet = currentDef.key in existingKeys,
-                            actionsEnabled = state.actionsEnabled,
-                            onDone = { focusManager.clearFocus() },
-                        )
-                    }
+                    Text(
+                        text = if (picker.selectedCount > 0) {
+                            stringResource(
+                                R.string.keys_polish4_selected_count,
+                                picker.selectedCount,
+                            )
+                        } else {
+                            stringResource(R.string.keys_polish4_hint)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (picker.selectedCount > 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
                 }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(
                         items = filteredDefs,
                         key = { it.key },
                         contentType = { "control-key" },
                     ) { def ->
-                        val alreadySet = def.key in existingKeys
-                        val selectedRow = picker.selectedKey == def.key
-                        PopupChoiceBlock(
-                            selected = selectedRow,
-                            enabled = state.actionsEnabled && !alreadySet,
-                            onClick = { picker.select(def.key) },
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                    .heightIn(min = 48.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = def.key,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (alreadySet) {
-                                        Text(
-                                            text = stringResource(R.string.wave4_catalog_already_set),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    } else if (selectedRow) {
-                                        Text(
-                                            text = stringResource(R.string.polish3_picker_selected),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                                ventoyKeyShortDescription(def.key)?.let { description ->
-                                    Text(
-                                        text = description,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
+                        OfficialControlKeyRow(
+                            def = def,
+                            picker = picker,
+                            alreadySet = def.key in existingKeys,
+                            standard = def.key in standardKeys,
+                            actionsEnabled = state.actionsEnabled,
+                            onDone = { focusManager.clearFocus() },
+                        )
                     }
-                }
-                picker.problem?.let { message ->
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    )
                 }
             }
         },
         confirmButton = {
+            val selectedCount = picker.selectedCount
             TextButton(
                 onClick = {
-                    val def = selected
-                    val value = picker.value
-                    val issue = when {
-                        def == null -> resources.getString(R.string.wave4_catalog_select_key)
-                        def.key in existingKeys -> resources.getString(
-                            R.string.settings_problem_duplicate_key,
-                            def.key,
-                        )
-                        value.isEmpty() -> resources.getString(R.string.wave4_catalog_enter_value)
-                        def.allowed.isNotEmpty() && value !in def.allowed ->
-                            resources.getString(
-                                R.string.settings_problem_value_not_allowed,
+                    var problemFound = false
+                    val pairs = mutableListOf<Pair<String, String>>()
+                    for (def in defs) {
+                        if (!picker.isSelected(def.key)) continue
+                        val value = picker.valueFor(def.key)
+                        val issue = when {
+                            def.key in existingKeys -> resources.getString(
+                                R.string.settings_problem_duplicate_key,
                                 def.key,
-                                def.allowed.joinToString(),
-                                value,
                             )
-                        else -> VentoyControlCatalog.valueIssue(def.key, value)
-                            ?.let { resources.controlIssueText(it) }
+                            def.key in standardKeys -> resources.getString(
+                                R.string.keys_polish4_standard_reason,
+                            )
+                            value.isEmpty() ->
+                                resources.getString(R.string.wave4_catalog_enter_value)
+                            def.allowed.isNotEmpty() && value !in def.allowed ->
+                                resources.getString(
+                                    R.string.settings_problem_value_not_allowed,
+                                    def.key,
+                                    def.allowed.joinToString(),
+                                    value,
+                                )
+                            else -> VentoyControlCatalog.valueIssue(def.key, value)
+                                ?.let { resources.controlIssueText(it) }
+                        }
+                        if (issue != null) {
+                            picker.setProblem(def.key, issue)
+                            picker.expand(def.key)
+                            problemFound = true
+                        } else {
+                            picker.setProblem(def.key, null)
+                            pairs += def.key to value
+                        }
                     }
-                    if (issue != null) {
-                        picker.problem = issue
-                    } else if (def != null) {
-                        picker.problem = null
-                        onAdd(def.key, value)
+                    if (!problemFound) {
+                        pairs.forEach { (key, value) -> onAdd(key, value) }
                     }
                 },
-                enabled = state.actionsEnabled && selected != null,
+                enabled = state.actionsEnabled && selectedCount > 0,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(stringResource(R.string.wave4_add_param_confirm))
+                Text(
+                    if (selectedCount > 0) {
+                        stringResource(R.string.keys_polish4_add_count, selectedCount)
+                    } else {
+                        stringResource(R.string.wave4_add_param_confirm)
+                    },
+                )
             }
         },
         dismissButton = {
@@ -3111,78 +3175,178 @@ private fun OfficialControlKeyPickerDialog(
 }
 
 /**
- * Editor panel for the selected official key. Kept outside the key list and reads
- * [picker]'s value internally so typing recomposes only this panel.
+ * One official key row: tapping expands its inline value editor, the checkbox selects
+ * it for a batch add. Value reads happen inside the collapsed/expanded item scope so
+ * typing never recomposes sibling rows.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OfficialSelectedValueEditor(
+private fun OfficialControlKeyRow(
     def: VentoyControlKeyDef,
     picker: OfficialPickerState,
     alreadySet: Boolean,
+    standard: Boolean,
     actionsEnabled: Boolean,
     onDone: () -> Unit,
 ) {
-    val editable = actionsEnabled && !alreadySet
+    val expanded = picker.isExpanded(def.key)
+    val checked = picker.isSelected(def.key)
+    val canSelect = actionsEnabled && !alreadySet && !standard
+    val expandLabel = stringResource(
+        if (expanded) R.string.keys_polish4_collapse else R.string.keys_polish4_expand,
+    )
+    val selectLabel = stringResource(R.string.keys_polish4_select, def.key)
+    val shape = MaterialTheme.shapes.medium
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = shape,
+        color = if (expanded) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(
+            1.dp,
+            if (expanded) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            },
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 180.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Column {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = expandLabel,
+                        onClick = { picker.toggleExpanded(def.key) },
+                    )
+                    .padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = def.key,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = { next -> picker.setSelected(def.key, next) },
+                    enabled = canSelect,
+                    modifier = Modifier.semantics { contentDescription = selectLabel },
                 )
-                if (!alreadySet) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 2.dp, end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        text = stringResource(R.string.polish3_picker_selected),
+                        text = def.key,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    ventoyKeyShortDescription(def.key)?.let { description ->
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (alreadySet) {
+                    Text(
+                        text = stringResource(R.string.wave4_catalog_already_set),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                } else if (standard) {
+                    Text(
+                        text = stringResource(R.string.keys_polish4_standard_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                     )
                 }
-            }
-            ventoyKeyShortDescription(def.key)?.let { description ->
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                GlyphIcon(
+                    glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
+                    size = 20.dp,
+                    tint = if (expanded) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
-            if (alreadySet) {
-                Text(
-                    text = stringResource(R.string.polish3_picker_already_set_reason),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
+            if (expanded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .height(1.dp)
+                        .background(
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        ),
+                )
+                OfficialKeyValueEditor(
+                    def = def,
+                    picker = picker,
+                    alreadySet = alreadySet,
+                    standard = standard,
+                    actionsEnabled = actionsEnabled,
+                    onDone = onDone,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
                 )
             }
+        }
+    }
+}
+
+/** Inline value editor rendered only while its key row is expanded. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OfficialKeyValueEditor(
+    def: VentoyControlKeyDef,
+    picker: OfficialPickerState,
+    alreadySet: Boolean,
+    standard: Boolean,
+    actionsEnabled: Boolean,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val editable = actionsEnabled && !alreadySet && !standard
+    val value = picker.valueFor(def.key)
+    val problem = picker.problemFor(def.key)
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (alreadySet) {
             Text(
-                text = stringResource(R.string.wave4_catalog_value_title),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
+                text = stringResource(R.string.polish3_picker_already_set_reason),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
             )
+        } else if (standard) {
+            Text(
+                text = stringResource(R.string.keys_polish4_standard_reason),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
             if (def.allowed.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.wave4_catalog_value_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -3190,19 +3354,20 @@ private fun OfficialSelectedValueEditor(
                     def.allowed.forEach { option ->
                         ValueChoiceChip(
                             label = option,
-                            selected = picker.value == option,
+                            selected = value == option,
                             enabled = editable,
-                            onClick = { picker.editValue(option) },
+                            onClick = { picker.setValue(def.key, option) },
                         )
                     }
                 }
             } else {
                 OutlinedTextField(
-                    value = picker.value,
-                    onValueChange = picker::editValue,
+                    value = value,
+                    onValueChange = { next -> picker.setValue(def.key, next) },
                     label = { Text(stringResource(R.string.settings_value_label)) },
                     singleLine = true,
                     enabled = editable,
+                    isError = problem != null,
                     keyboardOptions = if (def.kind == VentoyControlKeyKind.INTEGER) {
                         KeyboardOptions(
                             keyboardType = KeyboardType.Number,
@@ -3215,6 +3380,16 @@ private fun OfficialSelectedValueEditor(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
+        if (problem != null) {
+            Text(
+                text = problem,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
+            )
         }
     }
 }

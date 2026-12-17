@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Control-key picker accordion, multi-select and compact search. Keep values-ru 1:1. -->
+<resources>
+    <string name="keys_polish4_search_open">Search keys</string>
+    <string name="keys_polish4_search_close">Hide search</string>
+    <string name="keys_polish4_clear_search">Clear search</string>
+    <string name="keys_polish4_expand">Show value field</string>
+    <string name="keys_polish4_collapse">Hide value field</string>
+    <string name="keys_polish4_select">Select key %1$s</string>
+    <string name="keys_polish4_add_count">Add (%1$d)</string>
+    <string name="keys_polish4_selected_count">Selected: %1$d</string>
+    <string name="keys_polish4_hint">Tap a key to open its value; tick several keys to add them together.</string>
+    <string name="keys_polish4_standard_label">Win11 section</string>
+    <string name="keys_polish4_standard_reason">This key is controlled by the Win11 switch in the section above.</string>
+</resources>

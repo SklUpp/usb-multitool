@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Компактное переключение схемы в сводке разметки. Паритет с values 1:1. -->
+<resources>
+    <string name="polish4_scheme_pair">%1$s → %2$s</string>
+    <string name="polish4_scheme_a11y">Сменить схему с %1$s на %2$s; стирает все данные на диске</string>
+    <string name="polish4_staged_source_note">Временная копия на телефоне</string>
+</resources>

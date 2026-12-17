@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
@@ -60,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -609,12 +611,12 @@ fun AppShell(
                     // Main-route snackbars sit above the active bar (the Box ends where
                     // the bar starts) and above the navigation suite content bounds.
                     if (mainRoute) {
-                        SnackbarHost(
+                        AppSnackbarHost(
                             hostState = snackbarHostState,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                                 .then(
                                     if (bottomSnackbarInset) {
                                         Modifier.windowInsetsPadding(
@@ -801,11 +803,11 @@ fun AppShell(
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    SnackbarHost(
+                    AppSnackbarHost(
                         hostState = snackbarHostState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                     LiveActiveOperationBar(
                         fallbackOperation = state.operation,
@@ -1579,6 +1581,29 @@ private fun StatusDialog(
 }
 
 /**
+ * Single styled host for shell feedback. Follows the app's surface tokens instead of the
+ * default inverse-surface light slab, so transient messages never flash as a bright block
+ * over the partition map or raw-write plan.
+ */
+@Composable
+private fun AppSnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+) {
+    SnackbarHost(hostState = hostState, modifier = modifier) { data ->
+        Snackbar(
+            snackbarData = data,
+            modifier = Modifier.padding(4.dp),
+            shape = RoundedCornerShape(12.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            actionContentColor = MaterialTheme.colorScheme.primary,
+            dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
  * One alert-dialog shell for the whole app. Callers supply only the slots and the few
  * attributes that actually differ; container, text colors, shape and elevation defaults
  * stay here so dialogs cannot drift apart surface by surface.
@@ -1950,11 +1975,11 @@ private fun LogScreen(
             }
         }
     }
-        SnackbarHost(
+        AppSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp),
+                .padding(bottom = 8.dp),
         )
     }
 

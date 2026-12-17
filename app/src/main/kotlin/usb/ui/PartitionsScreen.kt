@@ -6,6 +6,7 @@ import usb.fs.FormatCatalog
 import usb.fs.VolumeLabel
 import usb.partition.PartitionName
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,6 +88,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardActions
@@ -107,7 +109,7 @@ import usb.multitool.R
 private const val MAGNET_THRESHOLD_MIB = 0.8f
 
 /** Minimum visual width of a nonzero map segment, capped by width/segment count. */
-private const val MIN_SEGMENT_WIDTH_DP = 24f
+private const val MIN_SEGMENT_WIDTH_DP = 36f
 
 /** Segments at least this wide draw their own short name inside the map. */
 private const val SEGMENT_LABEL_MIN_WIDTH_DP = 48f
@@ -1135,32 +1137,40 @@ fun PartitionsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            InfoHelpButton(
-                                infoTitle = stringResource(R.string.partitions_scheme_help_title_next),
-                                infoText = stringResource(R.string.partitions_scheme_help_text_next),
-                            )
-                        }
-                        if (capsuleVisible && capsuleTarget != null && capsuleScheme != null) {
-                            val targetScheme = capsuleTarget
-                            SchemeSwitchControl(
-                                fromScheme = capsuleScheme,
-                                targetScheme = targetScheme,
-                                enabled = state.actionsEnabled && !schemeBlocked,
-                                onSwitch = { chosen ->
-                                    onIntent(
-                                        UiIntent.RequestInitializePartitionTable(chosen),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                if (capsuleVisible && capsuleTarget != null && capsuleScheme != null) {
+                                    SchemeSwitchButton(
+                                        fromScheme = capsuleScheme,
+                                        targetScheme = capsuleTarget,
+                                        enabled = state.actionsEnabled && !schemeBlocked,
+                                        onSwitch = { chosen ->
+                                            onIntent(
+                                                UiIntent.RequestInitializePartitionTable(chosen),
+                                            )
+                                        },
                                     )
-                                },
-                            )
+                                }
+                                InfoHelpButton(
+                                    infoTitle = stringResource(R.string.partitions_scheme_help_title_next),
+                                    infoText = stringResource(R.string.partitions_scheme_help_text_next),
+                                )
+                            }
+                        }
+                        if (capsuleVisible && capsuleScheme != null) {
                             Text(
                                 text = stringResource(
                                     R.string.partitions_create_capsule_erases,
                                 ),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.semantics {
-                                    liveRegion = LiveRegionMode.Polite
-                                },
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .semantics {
+                                        liveRegion = LiveRegionMode.Polite
+                                    },
                             )
                         }
                         if (!state.tableValid) {
@@ -1912,7 +1922,7 @@ private fun SelectedPartitionCard(
             if (detailsExpanded) {
                 Column(
                     modifier = Modifier.padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     FactRow(
                         label = stringResource(R.string.partitions_volume_label_label),
@@ -2284,9 +2294,9 @@ private fun SelectedPartitionActionsSheet(
 }
 
 /**
- * One sheet row plus its inline block reason. Keeping the reason text in the same
- * column as the button makes a disabled action explain itself instead of relying on
- * the single top-level hint.
+ * One sheet row plus its inline block reason. The label stays left-aligned like a menu
+ * item, and a disabled action explains itself in supporting text instead of a greyed
+ * centered button.
  */
 @Composable
 private fun PartitionActionRow(
@@ -2296,25 +2306,38 @@ private fun PartitionActionRow(
     onClick: () -> Unit,
     destructive: Boolean = false,
 ) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        colors = if (destructive) {
-            ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-        } else {
-            ButtonDefaults.textButtonColors()
-        },
+    val labelColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        destructive -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp),
-    ) { Text(label) }
-    if (!enabled && reason != null) {
+            .heightIn(min = 48.dp)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Text(
-            text = reason,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = labelColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
+        if (!enabled && reason != null) {
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -2323,31 +2346,33 @@ private fun FactRow(
     label: String,
     value: String,
 ) {
-    ListItem(
-        headlineContent = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        supportingContent = {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp),
-    )
+            .heightIn(min = 40.dp)
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.42f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.58f),
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -2476,16 +2501,26 @@ private fun RawWriteSection(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                (state.stagedRawImagePath ?: state.imageUri)?.let { path ->
+                                if (state.stagedRawImagePath != null) {
                                     Text(
-                                        text = normalizedRestorePath(path),
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                        ),
+                                        text = stringResource(R.string.polish4_staged_source_note),
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                } else {
+                                    state.imageUri?.let { path ->
+                                        Text(
+                                            text = normalizedRestorePath(path),
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                                 Text(
                                     text = buildString {
@@ -3467,13 +3502,12 @@ private fun overlappingPartitions(
 }
 
 /**
- * Visible GPT<->MBR switch shown in the layout summary. Tapping raises the existing
- * RequestInitializePartitionTable confirmation flow; the destructive cue (error border,
- * error target pill and the erase note below) is always visible, not hidden behind
- * Advanced.
+ * Compact GPT<->MBR switch in the layout summary header. Tapping raises the existing
+ * RequestInitializePartitionTable confirmation; the error tint, erase caption and
+ * confirmation dialog keep the destructive consequence explicit without a second card.
  */
 @Composable
-private fun SchemeSwitchControl(
+private fun SchemeSwitchButton(
     fromScheme: String,
     targetScheme: PartitionScheme,
     enabled: Boolean,
@@ -3481,78 +3515,53 @@ private fun SchemeSwitchControl(
     modifier: Modifier = Modifier,
 ) {
     val targetName = targetScheme.toTableScheme().name
-    val a11y = stringResource(
-        R.string.partitions_scheme_capsule_a11y,
+    val description = stringResource(
+        R.string.polish4_scheme_a11y,
         fromScheme,
         targetName,
     )
     val shape = MaterialTheme.shapes.medium
     Surface(
+        onClick = { onSwitch(targetScheme) },
+        enabled = enabled,
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(
+            1.dp,
+            if (enabled) {
+                MaterialTheme.colorScheme.error.copy(alpha = 0.75f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
         modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.75f), shape)
-            .semantics { contentDescription = a11y }
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                onClick = { onSwitch(targetScheme) },
-            )
-            .alpha(if (enabled) 1f else 0.38f),
+            .heightIn(min = 48.dp)
+            .alpha(if (enabled) 1f else 0.38f)
+            .semantics { contentDescription = description },
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.partitions_scheme_switch_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = fromScheme,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = stringResource(R.string.partitions_scheme_arrow),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Surface(
-                        shape = MaterialTheme.shapes.extraSmall,
-                        color = MaterialTheme.colorScheme.errorContainer,
-                    ) {
-                        Text(
-                            text = targetName,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-            }
-            GlyphIcon(
-                glyph = Glyph.Gpt,
-                size = 20.dp,
-                tint = MaterialTheme.colorScheme.error,
+            Text(
+                text = stringResource(R.string.partitions_scheme_switch_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+            )
+            Text(
+                text = stringResource(
+                    R.string.polish4_scheme_pair,
+                    fromScheme,
+                    targetName,
+                ),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

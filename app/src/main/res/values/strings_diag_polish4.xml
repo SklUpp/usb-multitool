@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Compact backup and restore header. Keep values-ru 1:1. -->
+<resources>
+    <string name="diagnostics_restore_pick_folder_button">Choose folder</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Средство выбора ключей control: аккордеон, мультивыбор и компактный поиск. Паритет с values 1:1. -->
+<resources>
+    <string name="keys_polish4_search_open">Поиск ключей</string>
+    <string name="keys_polish4_search_close">Скрыть поиск</string>
+    <string name="keys_polish4_clear_search">Очистить поиск</string>
+    <string name="keys_polish4_expand">Показать поле значения</string>
+    <string name="keys_polish4_collapse">Скрыть поле значения</string>
+    <string name="keys_polish4_select">Выбрать ключ %1$s</string>
+    <string name="keys_polish4_add_count">Добавить (%1$d)</string>
+    <string name="keys_polish4_selected_count">Выбрано: %1$d</string>
+    <string name="keys_polish4_hint">Нажмите ключ, чтобы раскрыть значение; отметьте несколько ключей, чтобы добавить их вместе.</string>
+    <string name="keys_polish4_standard_label">Раздел Win11</string>
+    <string name="keys_polish4_standard_reason">Этот ключ управляется переключателем Win11 в разделе выше.</string>
+</resources>
