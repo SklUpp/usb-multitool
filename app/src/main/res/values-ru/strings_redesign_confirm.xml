@@ -2,7 +2,7 @@
 <resources>
     <string name="confirm_action_initialize_table">инициализацию таблицы разделов</string>
     <string name="confirm_erase_partitions_list">Будут стёрты разделы:\n%1$s</string>
-    <string name="confirm_erase_partition_item">• %1$s</string>
+    <string name="confirm_erase_partition_item">%1$s</string>
     <string name="confirm_initialize_outcome">После инициализации: свободное место без разделов и файловых систем.</string>
     <string name="op_result_ventoy_settings_applied">Применено настроек Ventoy: %1$d</string>
     <string name="op_result_ventoy_no_changes">Настройки Ventoy не изменились</string>

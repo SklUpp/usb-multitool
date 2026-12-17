@@ -2,7 +2,7 @@
 <resources>
     <string name="confirm_action_initialize_table">initialization of the partition table</string>
     <string name="confirm_erase_partitions_list">Partitions to erase:\n%1$s</string>
-    <string name="confirm_erase_partition_item">• %1$s</string>
+    <string name="confirm_erase_partition_item">%1$s</string>
     <string name="confirm_initialize_outcome">After initialization: free space with no partitions or filesystems.</string>
     <string name="op_result_ventoy_settings_applied">Applied Ventoy settings: %1$d</string>
     <string name="op_result_ventoy_no_changes">No Ventoy setting changed</string>

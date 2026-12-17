@@ -5,14 +5,16 @@
 
 ## Каркас
 
-- `AppShell.kt` — только состояние оболочки, `Scaffold`, маршрутизация и
-  `NavigationBar`; вкладки Files, Ventoy, Partitions, Diagnostics. Settings
-  открывается отдельным маршрутом из заголовка.
+- `AppShell.kt` — состояние оболочки, `Scaffold`, маршрутизация, `NavigationBar`,
+  единственный `DecisionHost`, `StatusDialog`/`RunningExitAlertDialog`,
+  `LogScreen` и журнал; вкладки Files, Ventoy, Partitions, Diagnostics.
+  Settings открывается отдельным маршрутом из заголовка.
 - `ShellComponents.kt` — общие элементы оболочки и секций: `SectionCard`,
   `CompactChoice`, `InfoRow`, `SwitchRow`, `UsbEmptyState`,
   `DetachedUsbScaffold`, `InfoHelpButton`, `Badge`, `Glyph`, `GlyphIcon`, а
-  также state-расширения `filesystemSpace`/`rawSourceName`. Новые общие
-  элементы добавляются сюда, а не в `AppShell.kt`.
+  также helper `filesystemSpace` (state extension) и `rawSourceName`
+  (top-level string helper). Новые общие элементы добавляются сюда, а не в
+  `AppShell.kt`.
 - `AppDialogs.kt` — оболочки диалогов (`AppAlertDialog`, `AppFormDialog`,
   `AppListDialog`, `TextInputDialog`, `DialogChrome`/`DialogFooter`).
   `Md3Components.kt` — общие примитивы (`ValueChoiceChip`,
