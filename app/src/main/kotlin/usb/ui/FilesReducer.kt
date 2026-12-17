@@ -65,16 +65,12 @@ internal object FilesReducer {
                     )
                 else -> {
                     val invalidated = OperationReducer.filesInvalidate(state)
-                    val loading = invalidated.copy(
+                    val moved = invalidated.copy(
                         filesScreen = invalidated.filesScreen.copy(
                             currentPath = target,
-                            filesListingState = FilesListingState.Loading,
                         )
                     )
-                    ReduceResult(
-                        loading,
-                        effects = listOf(UiEffect.LoadFiles(path = target)),
-                    )
+                    OperationReducer.filesStart(moved)
                 }
             }
         }
@@ -89,16 +85,12 @@ internal object FilesReducer {
                     ReduceResult(state)
                 } else {
                     val invalidated = OperationReducer.filesInvalidate(state)
-                    val loading = invalidated.copy(
+                    val moved = invalidated.copy(
                         filesScreen = invalidated.filesScreen.copy(
                             currentPath = target,
-                            filesListingState = FilesListingState.Loading,
                         )
                     )
-                    ReduceResult(
-                        loading,
-                        effects = listOf(UiEffect.LoadFiles(path = target)),
-                    )
+                    OperationReducer.filesStart(moved)
                 }
             }
         }
@@ -451,21 +443,16 @@ internal object FilesReducer {
             ) {
                 // Only a proven absent directory falls back to root. Unknown I/O
                 // stays visible so a disk error is never painted as "empty folder".
-                val generation = state.filesScreen.filesListGeneration + 1L
-                ReduceResult(
-                    state.copy(
-                        filesScreen = state.filesScreen.copy(
-                            currentPath = "/",
-                            files = emptyList(),
-                            filesFailure = null,
-                            filesListGeneration = generation,
-                            filesListingState = FilesListingState.Loading,
-                        )
-                    ).withStatus(
+                val invalidated = OperationReducer.filesInvalidate(state)
+                val rooted = invalidated.copy(
+                    filesScreen = invalidated.filesScreen.copy(currentPath = "/"),
+                )
+                val started = OperationReducer.filesStart(rooted)
+                started.copy(
+                    state = started.state.withStatus(
                         intent.failure?.let(UiMessage::Failure)
                             ?: UiMessage.Key(UiMessageKey.FailedStatus),
                     ),
-                    effects = listOf(UiEffect.LoadFiles(path = "/")),
                 )
             } else {
                 ReduceResult(

@@ -2347,11 +2347,17 @@ class MainViewModel(
         scope.launch {
             try {
                 val outcome = handle.await()
-                if (outcome is usb.operation.OperationState.Failed &&
+                val failed = outcome as? usb.operation.OperationState.Failed
+                val cancelled = outcome is usb.operation.OperationState.Cancelled
+                if ((failed != null || cancelled) &&
                     attachmentMatches(expectedAttach, expectedKey) &&
                     state.device?.identity == identity
                 ) {
-                    val message = outcome.cause.message ?: outcome.cause.javaClass.simpleName
+                    // A cancelled listing (for example a probe-driven cancel) must also
+                    // settle the null-candidates loading state, or the UI spins forever.
+                    val message = failed?.cause?.let {
+                        it.message ?: it.javaClass.simpleName
+                    }
                     post(
                         UiIntent.WindowsIsoCandidatesLoaded(
                             generation = generation,

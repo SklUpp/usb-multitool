@@ -1203,6 +1203,57 @@ class FilesPickUiTest {
                 UiIntent.ClearFilesPickSelection(FilesPickPurpose.VentoyConfig),
             ).state
         assertNull(cleared.filesPickSelection(FilesPickPurpose.VentoyConfig))
-        assertNotNull(cleared.filesPickSelection(FilesPickPurpose.WindowsImage))
+        assertNull(cleared.filesPickSelection(FilesPickPurpose.WindowsImage))
+    }
+
+    @Test
+    fun cancelWhileListingDoesNotLeaveLoadingBehindForNextFilesEntry() {
+        val opened =
+            UiReducer.reduce(
+                ready(tab = ShellTab.Files),
+                UiIntent.BeginFilesPick(
+                    purpose = FilesPickPurpose.WindowsImage,
+                    returnTab = ShellTab.Ventoy,
+                ),
+            ).state
+        assertEquals(FilesListingState.Loading, opened.filesScreen.filesListingState)
+
+        val cancelled = UiReducer.reduce(opened, UiIntent.CancelFilesPick).state
+
+        assertEquals(ShellTab.Ventoy, cancelled.tab)
+        assertEquals(FilesListingState.Stale, cancelled.filesScreen.filesListingState)
+        // The next Files entry must reload, not trust a dead Loading marker.
+        val entered = UiReducer.reduce(cancelled, UiIntent.SelectTab(ShellTab.Files))
+        assertEquals(FilesListingState.Loading, entered.state.filesScreen.filesListingState)
+        assertTrue(entered.effects.any { it is UiEffect.LoadFiles })
+    }
+
+    @Test
+    fun abortedLostPinWhileListingSettlesOrRestartsFiles() {
+        val opened =
+            UiReducer.reduce(
+                ready(tab = ShellTab.Files),
+                UiIntent.BeginFilesPick(
+                    purpose = FilesPickPurpose.WindowsImage,
+                    returnTab = ShellTab.Files,
+                ),
+            ).state
+        // Simulate the pinned geometry vanishing while the listing is still Loading.
+        val mismatched = opened.copy(
+            partitions = opened.partitions.map { partition ->
+                if (partition.id == "1") {
+                    partition.copy(startLba = (partition.startLba ?: 0uL) + 1uL)
+                } else {
+                    partition
+                }
+            },
+        )
+
+        val result = UiReducer.reduce(mismatched, UiIntent.ConfirmFilesPickFile("win11.iso"))
+
+        assertNull(result.state.filesPickMode)
+        assertEquals(ShellTab.Files, result.state.tab)
+        assertEquals(FilesListingState.Loading, result.state.filesScreen.filesListingState)
+        assertTrue(result.effects.any { it is UiEffect.LoadFiles })
     }
 }

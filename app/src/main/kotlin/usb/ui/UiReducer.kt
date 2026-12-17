@@ -1440,6 +1440,14 @@ object UiReducer {
                     // The pick row dies with the session; the browser never inherits it.
                     filesScreen = state.filesScreen.copy(
                         selection = state.filesScreen.selection.copy(names = emptySet()),
+                        // An in-flight pick listing dies with its session; never leave
+                        // Loading behind for the next Files entry to trust as pending.
+                        filesListingState =
+                            if (state.filesScreen.filesListingState == FilesListingState.Loading) {
+                                FilesListingState.Stale
+                            } else {
+                                state.filesScreen.filesListingState
+                            },
                     ),
                     deferredIsoImport = null,
                     isoImportError = null,

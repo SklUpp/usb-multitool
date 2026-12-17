@@ -1289,4 +1289,41 @@ class FilesListFreshnessTest {
         assertTrue(readyState.effects.isEmpty())
         assertEquals(FilesListingState.Stale, readyState.state.filesScreen.filesListingState)
     }
+
+    @Test
+    fun refreshCanonicalizesMissingSelectionAndLoadsTheVisibleVolume() {
+        val base =
+            ready(files = emptyList()).copy(
+                selectedPartitionId = null,
+                filesScreen = FilesUiState(
+                    currentPath = "/",
+                    filesListingState = FilesListingState.Stale,
+                ),
+            )
+
+        val result = UiReducer.reduce(base, UiIntent.RefreshFiles)
+
+        assertEquals(data.id, result.state.selectedPartitionId)
+        assertEquals(FilesListingState.Loading, result.state.filesScreen.filesListingState)
+        assertEquals(UiEffect.LoadFiles(path = "/"), result.effects.single())
+    }
+
+    @Test
+    fun openDirectoryCanonicalizesMissingSelectionInsteadOfSpinningForever() {
+        val base =
+            ready(files = emptyList()).copy(
+                selectedPartitionId = null,
+                filesScreen = FilesUiState(
+                    currentPath = "/",
+                    filesListingState = FilesListingState.Loaded,
+                ),
+            )
+
+        val result = UiReducer.reduce(base, UiIntent.OpenDirectory("/ISO"))
+
+        assertEquals(data.id, result.state.selectedPartitionId)
+        assertEquals("/ISO", result.state.filesScreen.currentPath)
+        assertEquals(FilesListingState.Loading, result.state.filesScreen.filesListingState)
+        assertEquals(UiEffect.LoadFiles(path = "/ISO"), result.effects.single())
+    }
 }

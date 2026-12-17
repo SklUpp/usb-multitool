@@ -516,25 +516,17 @@ internal object VentoyReducer {
                 if (state.filesPickMode != null) {
                     // The picker's own folder vanished: restart the Files listing from
                     // root and keep the pin. No Ventoy folder cache is involved.
-                    ReduceResult(
-                        state.copy(
-                            pendingImportFolderPick = if (loadNow) intent.kind else null,
-                            deferredImportFolderPick = if (loadNow) null else intent.kind,
-                            pendingImportFolderPickLoad = !loadNow,
-                            filesScreen = state.filesScreen.copy(
-                                currentPath = path,
-                                filesListGeneration = state.filesScreen.filesListGeneration + 1L,
-                                filesListingState =
-                                    if (loadNow) FilesListingState.Loading else FilesListingState.Stale,
-                            )
+                    val base = state.copy(
+                        pendingImportFolderPick = if (loadNow) intent.kind else null,
+                        deferredImportFolderPick = if (loadNow) null else intent.kind,
+                        pendingImportFolderPickLoad = !loadNow,
+                        filesScreen = state.filesScreen.copy(
+                            currentPath = path,
+                            filesListGeneration = state.filesScreen.filesListGeneration + 1L,
+                            filesListingState = FilesListingState.Stale,
                         ),
-                        effects =
-                            if (loadNow) {
-                                listOf(UiEffect.LoadFiles(path = path))
-                            } else {
-                                emptyList()
-                            },
                     )
+                    if (loadNow) OperationReducer.filesStart(base) else ReduceResult(base)
                 } else {
                     ReduceResult(
                         state.copy(

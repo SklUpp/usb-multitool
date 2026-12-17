@@ -183,6 +183,13 @@ fun VentoyScreen(
             state.device == null ||
             !state.actionsEnabled
         ) {
+            // A probe can flip presence to Busy between composition and intent
+            // delivery, rejecting the requested load. Drop the optimistic marker so
+            // the next Ready edge issues the request instead of trusting a load that
+            // never started (which left the candidate list spinning forever).
+            catalogLoadEpoch = null
+            catalogLoadPart1Start = null
+            catalogLoadPart1Count = null
             return@LaunchedEffect
         }
         val pinsStale =

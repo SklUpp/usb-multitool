@@ -272,19 +272,25 @@ internal object OperationReducer {
         )
 
     internal fun filesStart(state: AppUiState): ReduceResult {
+        val volume = state.selectedFilesVolume()
+        val canonicalSelectedId = volume?.id
         val canStart =
             state.presence == DevicePresence.Ready &&
                 state.actionsEnabled &&
                 state.tab == ShellTab.Files &&
-                state.selectedFilesVolume() != null
+                canonicalSelectedId != null
         return if (!canStart || state.filesScreen.filesListingState == FilesListingState.Loading) {
             ReduceResult(state)
         } else {
             ReduceResult(
                 state.copy(
+                    // FilesScreen falls back to the first volume when selection is absent
+                    // or stale; the host list must resolve the same id, or it would drop
+                    // the load and leave the spinner up forever.
+                    selectedPartitionId = canonicalSelectedId,
                     filesScreen = state.filesScreen.copy(
                         filesListingState = FilesListingState.Loading,
-                    )
+                    ),
                 ),
                 effects = listOf(UiEffect.LoadFiles(path = state.filesScreen.currentPath)),
             )

@@ -197,26 +197,28 @@ internal object FilesPickTransitions {
         }
         val hostInspection =
             state.isoImportSafInFlight != null || state.isoImportUsbInFlight != null
-        return ReduceResult(
-            clearNames(state).copy(
-                tab = mode.returnTab,
-                filesPickSession = newFilesPickSession(),
-                filesPickMode = null,
-                deferredIsoImport = null,
-                isoImportError = null,
-                isoImportSafInFlight = null,
-                // The USB guard ends only when the host reports the closed disk (Finished).
-                isoImportGeneration = state.isoImportGeneration + 1,
-            ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }.withStatus(if (hostInspection) {
-                        UiMessage.Key(UiMessageKey.ImportInspectionCancelling)
-                    } else {
-                        null
-                    }),
-            effects =
-                buildList {
-                    if (hostInspection) add(UiEffect.CancelIsoImportInspection)
-                    add(UiEffect.CancelPendingWindowsImport(mode.sessionId))
-                },
+        return settleListingAfterExit(
+            ReduceResult(
+                clearNames(state).copy(
+                    tab = mode.returnTab,
+                    filesPickSession = newFilesPickSession(),
+                    filesPickMode = null,
+                    deferredIsoImport = null,
+                    isoImportError = null,
+                    isoImportSafInFlight = null,
+                    // The USB guard ends only when the host reports the closed disk (Finished).
+                    isoImportGeneration = state.isoImportGeneration + 1,
+                ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }.withStatus(if (hostInspection) {
+                            UiMessage.Key(UiMessageKey.ImportInspectionCancelling)
+                        } else {
+                            null
+                        }),
+                effects =
+                    buildList {
+                        if (hostInspection) add(UiEffect.CancelIsoImportInspection)
+                        add(UiEffect.CancelPendingWindowsImport(mode.sessionId))
+                    },
+            )
         )
     }
 
@@ -235,23 +237,49 @@ internal object FilesPickTransitions {
                 ?: return ReduceResult(state)
         val hostInspection =
             state.isoImportSafInFlight != null || state.isoImportUsbInFlight != null
-        return ReduceResult(
-            clearNames(state).copy(
-                tab = mode.returnTab,
-                filesPickSession = newFilesPickSession(),
-                filesPickMode = null,
-                deferredIsoImport = null,
-                isoImportError = null,
-                isoImportSafInFlight = null,
-                isoImportGeneration = state.isoImportGeneration + 1,
-            ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }
-                .withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
-            effects =
-                buildList {
-                    if (hostInspection) add(UiEffect.CancelIsoImportInspection)
-                    add(UiEffect.CancelPendingWindowsImport(mode.sessionId))
-                },
+        return settleListingAfterExit(
+            ReduceResult(
+                clearNames(state).copy(
+                    tab = mode.returnTab,
+                    filesPickSession = newFilesPickSession(),
+                    filesPickMode = null,
+                    deferredIsoImport = null,
+                    isoImportError = null,
+                    isoImportSafInFlight = null,
+                    isoImportGeneration = state.isoImportGeneration + 1,
+                ).withoutDecisionIf { it is PendingDecision.IsoOverwrite }
+                    .withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)),
+                effects =
+                    buildList {
+                        if (hostInspection) add(UiEffect.CancelIsoImportInspection)
+                        add(UiEffect.CancelPendingWindowsImport(mode.sessionId))
+                    },
+            )
         )
+    }
+
+    /**
+     * A pick may abort while its own root listing is still marked Loading. Leaving that
+     * marker behind makes the next Files entry skip reloading (it only reloads a non-Loading
+     * browse state) and show an endless spinner. Restart from root when Files is visible,
+     * otherwise invalidate to Stale so the next entry reloads.
+     */
+    private fun settleListingAfterExit(result: ReduceResult): ReduceResult {
+        val state = result.state
+        if (state.filesScreen.filesListingState != FilesListingState.Loading) return result
+        val next =
+            if (state.tab == ShellTab.Files && state.actionsEnabled) {
+                OperationReducer.filesReload(state)
+            } else {
+                ReduceResult(
+                    state.copy(
+                        filesScreen = state.filesScreen.copy(
+                            filesListingState = FilesListingState.Stale,
+                        )
+                    )
+                )
+            }
+        return ReduceResult(next.state, result.effects + next.effects)
     }
 
     fun confirmFile(state: AppUiState, name: String): ReduceResult {
