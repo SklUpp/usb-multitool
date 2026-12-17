@@ -239,8 +239,16 @@ class RawWriterTest {
                 override fun read(lba: ULong, destination: ByteBuffer) {
                     val at = destination.position()
                     super.read(lba, destination)
-                    if (lba == tailStartLba) {
-                        destination.put(at, (destination.get(at).toInt() xor 0x5A).toByte())
+                    val read = destination.position() - at
+                    if (lba <= tailStartLba) {
+                        val relative = tailStartLba - lba
+                        if (relative < (read / sectorSize).toULong()) {
+                            val index = at + relative.toInt() * sectorSize
+                            destination.put(
+                                index,
+                                (destination.get(index).toInt() xor 0x5A).toByte(),
+                            )
+                        }
                     }
                 }
             }

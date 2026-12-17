@@ -102,7 +102,9 @@ class SafBackupFolderOwnershipTest {
     @Test
     fun checkpointDeleteRefusedByProviderThrows() {
         val provider = provider()
-        provider.deleteResult = false
+        // DocumentsContract.deleteDocument swallows non-runtime provider exceptions and
+        // returns false; the checkpoint store must turn that false into a failure.
+        provider.deleteFailure = java.io.IOException("provider rejected delete")
         val folder = SafBackupFolder(resolver, tree())
         val store = SafCheckpointStore(folder, tree())
         val failure = try {
@@ -113,6 +115,7 @@ class SafBackupFolderOwnershipTest {
         }
         assertTrue(failure != null)
         assertTrue(failure!!.message!!.contains("did not delete checkpoint"))
+        assertTrue(provider.deleted.isNotEmpty())
     }
 
     @Test
@@ -168,7 +171,7 @@ class SafBackupFolderOwnershipTest {
 
     class OwnershipProvider : ContentProvider() {
         var created: Uri? = null
-        var deleteResult: Boolean = true
+        var deleteFailure: Exception? = null
         val rows = mutableMapOf<Uri, Row>()
         val nullQueries = mutableSetOf<Uri>()
         val queryFailures = mutableSetOf<Uri>()
@@ -179,7 +182,8 @@ class SafBackupFolderOwnershipTest {
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
             if (method == "android:deleteDocument") {
                 extras?.getParcelable<Uri>("uri")?.let { deleted += it }
-                return Bundle().apply { putBoolean("result", deleteResult) }
+                deleteFailure?.let { throw it }
+                return Bundle()
             }
             if (method != "android:createDocument") return null
             return Bundle().apply { putParcelable("uri", created) }
