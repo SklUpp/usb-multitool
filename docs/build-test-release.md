@@ -147,9 +147,14 @@ Fallback версии — `defaultConfig` в `app/build.gradle.kts` (`versionCod
 - usb_block host: slot ownership `-EBUSY`, dispatch/range checks, unregister with
   concurrent reader.
 
+- `emulator-tests` (needs `verify`): Android 34 `google_apis` x86_64 AVD,
+  `./gradlew :app:connectedDebugAndroidTest -PemulatorX86Abi=true`; проверяет
+  Compose-предупреждение о перезапуске и запуск `MainActivity` на эмуляторе.
+  Собирает дополнительный x86_64 вариант `libusb_native.so` только для этого job;
+  публикуемый debug APK остаётся arm64-v8a.
+
 ## Не покрыто
 
-- Нет `androidTest` и connected-тестов в CI.
 - Не проверяются реальные USB attach/permission/RO-RW, физический BOT,
   SAF-провайдеры, Ventoy boot, Windows install.
 - Нет визуального/скриншот-теста Compose, TalkBack, IME, fontScale/RTL.
