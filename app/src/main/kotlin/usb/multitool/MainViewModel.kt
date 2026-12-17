@@ -2044,23 +2044,29 @@ class MainViewModel(
      */
     private fun rescanAfterEject(ejectGeneration: Long) {
         val pin = currentAttachmentPin()
-        val live = attachment.snapshot()
-        val cleared = filesSession.withLock { filesSession.consumeEjectedForRescan(pin) }
-        if (!cleared) {
-            onIntent(UiIntent.EjectResulted(
-                ejectGeneration = ejectGeneration,
-                identity = state.device?.identity,
-                attachGeneration = live.generation,
-                succeeded = false,
-            ))
-            return
+        scope.launch {
+            val cleared = withContext(Dispatchers.IO) {
+                filesSession.withLock { filesSession.consumeEjectedForRescan(pin) }
+            }
+            if (!cleared) {
+                val live = attachment.snapshot()
+                onIntent(
+                    UiIntent.EjectResulted(
+                        ejectGeneration = ejectGeneration,
+                        identity = state.device?.identity,
+                        attachGeneration = live.generation,
+                        succeeded = false,
+                    ),
+                )
+                return@launch
+            }
+            val device = attachment.snapshot().device
+            if (device == null) {
+                onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.NoDevice)))
+                return@launch
+            }
+            onUsbDeviceAttached(device, hasPermission = usbManager?.hasPermission(device) == true)
         }
-        val device = live.device
-        if (device == null) {
-            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.NoDevice)))
-            return
-        }
-        onUsbDeviceAttached(device, hasPermission = usbManager?.hasPermission(device) == true)
     }
 
     /**
@@ -2073,33 +2079,39 @@ class MainViewModel(
             onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.DeviceBusy)))
             return
         }
-        val closeErr = closeFilesVolume() ?: unconfirmedVentoyClose
         val pin = currentAttachmentPin()
-        val live = attachment.snapshot()
-        val device = live.device
-        if (closeErr != null) {
-            onIntent(
-                UiIntent.Status(
-                    UiMessage.Key(
-                        if (device != null) UiMessageKey.VolumeSyncUnconfirmed else UiMessageKey.NoDevice,
+        scope.launch {
+            val closeErr = withContext(Dispatchers.IO) {
+                closeFilesVolume() ?: unconfirmedVentoyClose
+            }
+            if (closeErr != null) {
+                val device = attachment.snapshot().device
+                onIntent(
+                    UiIntent.Status(
+                        UiMessage.Key(
+                            if (device != null) UiMessageKey.VolumeSyncUnconfirmed else UiMessageKey.NoDevice,
+                        ),
                     ),
-                ),
+                )
+                return@launch
+            }
+            withContext(Dispatchers.IO) {
+                // Ordinary non-eject release: consume the marker but do not require it to be set.
+                filesSession.withLock { filesSession.consumeEjectedForRescan(pin) }
+            }
+            val device = attachment.snapshot().device
+            if (device == null) {
+                onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.NoDevice)))
+                return@launch
+            }
+            // Close succeeded and the device is live again: the latch has served its purpose.
+            onIntent(UiIntent.VolumeSyncConfirmed)
+            onUsbDeviceAttached(
+                device,
+                hasPermission = usbManager?.hasPermission(device) == true,
+                manager = usbManager,
             )
-            return
         }
-        // Ordinary non-eject release: consume the marker but do not require it to be set.
-        filesSession.withLock { filesSession.consumeEjectedForRescan(pin) }
-        if (device == null) {
-            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.NoDevice)))
-            return
-        }
-        // Close succeeded and the device is live again: the latch has served its purpose.
-        onIntent(UiIntent.VolumeSyncConfirmed)
-        onUsbDeviceAttached(
-            device,
-            hasPermission = usbManager?.hasPermission(device) == true,
-            manager = usbManager,
-        )
     }
 
     /** Drop the mounted volume (and its USB claim) without blocking user code. */

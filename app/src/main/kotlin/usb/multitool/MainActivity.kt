@@ -976,6 +976,9 @@ class MainActivity : ComponentActivity() {
         pickerEventsScope.launch(Dispatchers.IO) {
             usb.diagnostics.PerformancePreferences.load(applicationContext)
         }
+        // Restored so a configuration change during a running operation does not prompt again.
+        notificationPermissionRequested =
+            savedInstanceState?.getBoolean(STATE_NOTIFICATION_PERMISSION_REQUESTED, false) ?: false
         // A re-delivered CreateDocument result arrives after the activity is recreated
         // (rotation/process death); without this it would find no pending name and drop it.
         if (viewModel.safPicker.restore(savedInstanceState)) {
@@ -1252,6 +1255,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(STATE_WINDOWS_IMPORT_OUTSTANDING, windowsImportLaunchOutstanding)
         viewModel.safPicker.save(outState)
         backupFolderLaunches.saveState(outState)
+        outState.putBoolean(STATE_NOTIFICATION_PERMISSION_REQUESTED, notificationPermissionRequested)
         safPicks.save(outState)
     }
 
@@ -1293,6 +1297,8 @@ class MainActivity : ComponentActivity() {
         // for it at startup because Ventoy assets and downloads are app-private now.
     }
     companion object {
+        private const val STATE_NOTIFICATION_PERMISSION_REQUESTED =
+            "usb.multitool.NOTIFICATION_PERMISSION_REQUESTED"
         private const val STATE_WINDOWS_IMPORT_LAUNCH_CODE =
             "usb.multitool.WINDOWS_IMPORT_LAUNCH_CODE"
         private const val STATE_WINDOWS_IMPORT_OUTSTANDING =

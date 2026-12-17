@@ -179,9 +179,7 @@ class SafBackupFolderOwnershipTest {
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
             if (method == "android:deleteDocument") {
                 extras?.getParcelable<Uri>("uri")?.let { deleted += it }
-                return Bundle().apply {
-                    putBoolean(DocumentsContract.EXTRA_RESULT, deleteResult)
-                }
+                return Bundle().apply { putBoolean("result", deleteResult) }
             }
             if (method != "android:createDocument") return null
             return Bundle().apply { putParcelable("uri", created) }

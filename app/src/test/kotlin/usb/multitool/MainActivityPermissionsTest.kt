@@ -1,7 +1,9 @@
 package usb.multitool
 
 import android.Manifest
+import android.os.Bundle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -69,6 +71,22 @@ class MainActivityPermissionsTest {
         activity.onOperationStateChanged(OperationState.Queued)
 
         assertNull(shadowOf(activity).lastRequestedPermission)
+    }
+
+    @Test
+    fun notificationRequestLatchSurvivesRecreation() {
+        val firstController = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val first = firstController.get()
+        first.onOperationStateChanged(OperationState.Running)
+        assertNotNull(shadowOf(first).lastRequestedPermission)
+        val saved = Bundle()
+        firstController.saveInstanceState(saved).pause().stop().destroy()
+
+        val second = Robolectric.buildActivity(MainActivity::class.java)
+            .create(saved).start().resume().get()
+        second.onOperationStateChanged(OperationState.Running)
+
+        assertNull(shadowOf(second).lastRequestedPermission)
     }
 
     @Test
