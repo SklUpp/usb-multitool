@@ -13,7 +13,9 @@ val sfBridgeDir = layout.projectDirectory.dir("src/main/rust/sf-bridge")
 val sfBridgeLib = layout.buildDirectory.file("rust/$sfBridgeTarget/release/libsf_bridge.a")
 val sfBridgeX86Lib = layout.buildDirectory.file("rust/$sfBridgeX86Target/release/libsf_bridge.a")
 // Emulator CI installs on an x86_64 AVD; ordinary debug/release APKs stay arm64-only.
-val emulatorX86Abi = providers.gradleProperty("emulatorX86Abi").orNull == "true"
+// `emulatorX86Only` builds only the emulator ABI for connected tests (skip arm64 Rust/CMake).
+val emulatorX86Only = providers.gradleProperty("emulatorX86Only").orNull == "true"
+val emulatorX86Abi = emulatorX86Only || providers.gradleProperty("emulatorX86Abi").orNull == "true"
 
 fun registerSfBridgeBuild(target: String, output: Provider<RegularFile>, suffix: String) =
     tasks.register<Exec>("buildSfBridge$suffix") {
@@ -30,7 +32,12 @@ fun registerSfBridgeBuild(target: String, output: Provider<RegularFile>, suffix:
         outputs.file(output)
     }
 
-val buildSfBridge = registerSfBridgeBuild(sfBridgeTarget, sfBridgeLib, "")
+val buildSfBridge =
+    if (emulatorX86Only) {
+        null
+    } else {
+        registerSfBridgeBuild(sfBridgeTarget, sfBridgeLib, "")
+    }
 val buildSfBridgeX86 =
     if (emulatorX86Abi) {
         registerSfBridgeBuild(sfBridgeX86Target, sfBridgeX86Lib, "X86")
@@ -40,7 +47,7 @@ val buildSfBridgeX86 =
 
 tasks.matching { it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake") }
     .configureEach {
-        dependsOn(buildSfBridge)
+        buildSfBridge?.let { dependsOn(it) }
         buildSfBridgeX86?.let { dependsOn(it) }
     }
 
@@ -65,10 +72,10 @@ android {
         versionName = releaseVersionName?.takeIf { it.isNotBlank() } ?: "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters += if (emulatorX86Abi) {
-                listOf("arm64-v8a", "x86_64")
-            } else {
-                listOf("arm64-v8a")
+            abiFilters += when {
+                emulatorX86Only -> listOf("x86_64")
+                emulatorX86Abi -> listOf("arm64-v8a", "x86_64")
+                else -> listOf("arm64-v8a")
             }
         }
         externalNativeBuild {

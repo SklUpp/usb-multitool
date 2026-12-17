@@ -75,20 +75,19 @@ FUSE и root не нужны. F3 host test собирает
 Workflow `.github/workflows/android-debug.yml`, ветка
 `feature/android-usb-multitool` и `workflow_dispatch`, без pull_request.
 
-- `fatfs-host`: checkout → `fetch-third-party.sh` → `make test` в
-  `native-tests/fatfs`.
 - `unit-tests` (без NDK/Rust/third_party): JDK 21, `setup-gradle`, кэш
   `platforms;android-36` + `build-tools;36.0.0`, затем
   `:app:testDebugUnitTest`. Отчёты загружаются только при failure.
-- `verify`:
-  1. fetch + Rust cache (`Cargo.lock`) + Rust 1.99.1 + `cargo test` для sf-bridge;
-  2. JDK 21, `setup-gradle`, кэш NDK/CMake/SDK по `libs.versions.toml`;
-  3. SDK install (platform-tools, android-36, build-tools, NDK, CMake);
-  4. exFAT fsck host, F3 probe host, NTFS host, EXT host, FAT streaming, usb_block host;
-  5. `:app:assembleDebug`;
-  6. `check-16kb-alignment.sh`;
-  7. `:app:lintDebug`;
-  8. `:app:compileDebugKotlin`.
+- `verify` (параллельно с `unit-tests` и `emulator-tests`):
+  1. кэш `third_party` по `fetch-third-party.sh`/`scripts/patches` + fetch;
+  2. Rust cache (`Cargo.lock`) + Rust 1.99.1 + `cargo test` для sf-bridge;
+  3. JDK 21, `setup-gradle`, кэш NDK/CMake/SDK по `libs.versions.toml`,
+     условный SDK install только при отсутствии пакетов;
+  4. USB bulk URB, F3, exFAT fsck, NTFS, EXT, FAT streaming, usb_block и FatFs host
+     (`make test` в `native-tests/fatfs`, без отдельного job);
+  5. один Gradle-вызов `:app:assembleDebug :app:lintDebug` (lint и сборка не
+     перезапускают Gradle отдельно; `compileDebugKotlin` покрыт `assembleDebug`);
+  6. `check-16kb-alignment.sh` и проверка debug-подписи.
 
 Кэши без `restore-keys` и без секретов. Action SHA pinned. GitHub уже
 аннотирует Node.js 20 deprecation: текущие v4 actions принудительно работают на
@@ -96,7 +95,8 @@ Node 24; обновление majors/SHA отслеживается в `moderniz
 
 Artifacts:
 - `app-debug-apk` — debug APK (`verify`, always);
-- `unit-test-reports` — JVM test reports/results (`unit-tests`, on failure).
+- `unit-test-reports` — JVM test reports/results (`unit-tests`, on failure);
+- `android-instrumentation-reports` — отчёты emulator-тестов (`emulator-tests`, on failure).
 
 ## Release
 
@@ -147,11 +147,13 @@ Fallback версии — `defaultConfig` в `app/build.gradle.kts` (`versionCod
 - usb_block host: slot ownership `-EBUSY`, dispatch/range checks, unregister with
   concurrent reader.
 
-- `emulator-tests` (needs `verify`): Android 34 `google_apis` x86_64 AVD,
-  `./gradlew :app:connectedDebugAndroidTest -PemulatorX86Abi=true`; проверяет
-  Compose-предупреждение о перезапуске и запуск `MainActivity` на эмуляторе.
-  Собирает дополнительный x86_64 вариант `libusb_native.so` только для этого job;
-  публикуемый debug APK остаётся arm64-v8a.
+- `emulator-tests` (без `needs`, параллельно `verify`; публикация ждёт все три
+  job): Android 34 `google_apis` x86_64 AVD,
+  `./gradlew :app:connectedDebugAndroidTest -PemulatorX86Only=true`; проверяет
+  Compose-предупреждение о перезапуске и запуск/пересоздание `MainActivity`.
+  `-PemulatorX86Only=true` собирает только x86_64 ABI (без arm64 Rust/CMake),
+  поэтому emulator job не тратит время на лишний ABI; публикуемый debug APK
+  остаётся arm64-v8a.
 
 ## Не покрыто
 

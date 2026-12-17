@@ -14,23 +14,6 @@ permissions:
   contents: read
 
 jobs:
-  fatfs-host:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Build and run USB bulk URB host tests
-        run: ./scripts/run-usb-urb-host-test.sh
-
-      - name: Fetch pinned engines
-        run: ./scripts/fetch-third-party.sh
-
-      - name: Build and run FatFs host image tests
-        working-directory: native-tests/fatfs
-        run: make test
-
   unit-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -86,6 +69,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Cache pinned third-party engines
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: third_party
+          key: third-party-${{ hashFiles('scripts/fetch-third-party.sh', 'scripts/patches/**') }}
+
       - name: Fetch pinned engines
         run: ./scripts/fetch-third-party.sh
 
@@ -133,13 +122,18 @@ jobs:
 
       - name: Install SDK packages
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;29.0.14206865" \
-            "cmake;3.22.1"
+          if [ ! -d "$ANDROID_HOME/ndk/29.0.14206865" ] ||
+            [ ! -d "$ANDROID_HOME/cmake/3.22.1" ] ||
+            [ ! -d "$ANDROID_HOME/platforms/android-36" ] ||
+            [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+              "platform-tools" \
+              "platforms;android-36" \
+              "build-tools;36.0.0" \
+              "ndk;29.0.14206865" \
+              "cmake;3.22.1"
+          fi
 
       - name: Host exFAT fsck repair test
         run: ./scripts/run-exfat-fsck-host-test.sh
@@ -156,8 +150,12 @@ jobs:
       - name: Host usb_block registry test
         run: ./scripts/run-usb-block-host-test.sh
 
-      - name: Assemble debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+      - name: Build and run FatFs host image tests
+        working-directory: native-tests/fatfs
+        run: make test
+
+      - name: Assemble debug APK and lint
+        run: ./gradlew :app:assembleDebug :app:lintDebug --no-daemon
 
       - name: Verify 16 KB page-size alignment
         run: ./scripts/check-16kb-alignment.sh app/build/outputs/apk/debug/*.apk
@@ -173,12 +171,6 @@ jobs:
           actual=$(printf '%s\n' "$certs" | awk -F': ' '/SHA-256 digest/ {print $2; exit}' | tr -d ':' | tr 'a-f' 'A-F')
           test "$actual" = "$expected"
 
-      - name: Lint debug
-        run: ./gradlew :app:lintDebug --no-daemon
-
-      - name: Compile debug Kotlin
-        run: ./gradlew :app:compileDebugKotlin --no-daemon
-
       - name: Upload debug APK
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -188,7 +180,6 @@ jobs:
           if-no-files-found: warn
 
   emulator-tests:
-    needs: [verify]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -196,6 +187,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Cache pinned third-party engines
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: third_party
+          key: third-party-${{ hashFiles('scripts/fetch-third-party.sh', 'scripts/patches/**') }}
 
       - name: Fetch pinned engines
         run: ./scripts/fetch-third-party.sh
@@ -212,7 +209,7 @@ jobs:
       - name: Set up Rust 1.99.1 for the rescue engine
         run: |
           rustup toolchain install 1.99.1 --profile minimal
-          rustup target add --toolchain 1.99.1 aarch64-linux-android x86_64-linux-android
+          rustup target add --toolchain 1.99.1 x86_64-linux-android
 
       - name: Set up Java 21
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -235,13 +232,18 @@ jobs:
 
       - name: Install SDK packages
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;29.0.14206865" \
-            "cmake;3.22.1"
+          if [ ! -d "$ANDROID_HOME/ndk/29.0.14206865" ] ||
+            [ ! -d "$ANDROID_HOME/cmake/3.22.1" ] ||
+            [ ! -d "$ANDROID_HOME/platforms/android-36" ] ||
+            [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+              "platform-tools" \
+              "platforms;android-36" \
+              "build-tools;36.0.0" \
+              "ndk;29.0.14206865" \
+              "cmake;3.22.1"
+          fi
 
       - name: Enable KVM
         run: |
@@ -261,7 +263,7 @@ jobs:
           emulator-options: >-
             -no-snapshot-save -no-window -gpu swiftshader_indirect
             -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Abi=true
+          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true
 
       - name: Upload instrumentation reports
         if: failure()
@@ -275,7 +277,7 @@ jobs:
           if-no-files-found: warn
 
   publish-debug-release:
-    needs: [fatfs-host, unit-tests, verify, emulator-tests]
+    needs: [unit-tests, verify, emulator-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
