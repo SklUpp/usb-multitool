@@ -497,7 +497,9 @@ class SafCheckpointStore(
         folder.readText(Uri.parse(document), maxChars)
 
     override fun delete(document: String) {
-        folder.deleteDocument(Uri.parse(document))
+        if (!folder.deleteDocument(Uri.parse(document))) {
+            throw java.io.IOException("SAF provider did not delete checkpoint $document")
+        }
     }
 }
 

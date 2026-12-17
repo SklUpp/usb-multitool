@@ -224,6 +224,43 @@ class RawWriterTest {
         awaitFreshBudget()
     }
 
+    @Test fun quickVerifyComparesChunkThatStraddlesTailBoundary() {
+        awaitFreshBudget()
+        val sectorSize = 512
+        // 512 bytes past 20 MiB puts quickTailStart in the middle of a 64 KiB chunk.
+        val payload = ByteArray(20 * 1024 * 1024 + sectorSize) { (it * 17 + 3).toByte() }
+        val expected = payload.size.toLong()
+        val tailStartLba = ((expected - 4L * 1024 * 1024) / sectorSize).toULong()
+        val disk =
+            object : RecordingDisk(
+                sectorCount = (payload.size / sectorSize).toULong(),
+                sectorSize = sectorSize,
+            ) {
+                override fun read(lba: ULong, destination: ByteBuffer) {
+                    val at = destination.position()
+                    super.read(lba, destination)
+                    if (lba == tailStartLba) {
+                        destination.put(at, (destination.get(at).toInt() xor 0x5A).toByte())
+                    }
+                }
+            }
+        val result =
+            RawWriter.write(
+                rawSource(payload),
+                disk,
+                identity,
+                conf(disk),
+                overwrite = true,
+                range = wholeDisk(disk),
+                verifyMode = RawVerifyMode.Quick,
+            )
+        assertEquals(RawWriteStatus.Partial, result.state)
+        val mismatch = result.readback
+        assertTrue("expected mismatch near tail boundary", mismatch is ReadbackVerdict.Mismatch)
+        assertEquals(tailStartLba, (mismatch as ReadbackVerdict.Mismatch).firstMismatchLba)
+        awaitFreshBudget()
+    }
+
     @Test fun sourceBeyondConfirmedSizeDoesNotReachSecondSector() {
         awaitFreshBudget()
         val disk = RecordingDisk(sectorCount = 2UL, sectorSize = 512)

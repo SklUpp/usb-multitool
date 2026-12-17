@@ -675,9 +675,10 @@ object RawWriter {
     /**
      * Re-open [source] and compare against the disk starting at absolute [startLba].
      * [RawVerifyMode.Full] compares every decoded byte; [RawVerifyMode.Quick] compares
-     * only the first [QUICK_HEAD_BYTES] and the last [QUICK_TAIL_BYTES] (sector aligned)
-     * while still decoding the source once — skipped source chunks are validated for
-     * length and discarded, never re-opened in a second pass. The zero pad of a final
+     * the first [QUICK_HEAD_BYTES] and the last [QUICK_TAIL_BYTES] (sector aligned)
+     * using every chunk that overlaps either window, while still decoding the source
+     * once — skipped source chunks are validated for length and discarded, never
+     * re-opened in a second pass. The zero pad of a final
      * partial sector is compared too. Cancellation aborts between chunks. Mismatches are
      * counted, not thrown, so the caller can report how many compared sectors differ.
      */
@@ -793,8 +794,11 @@ object RawWriter {
                         source = srcChunk
                     }
                     // Quick mode samples head and tail; the source chunk is still
-                    // decoded and length-checked above, then discarded here.
-                    val compare = offset < quickHeadBytes || offset >= quickTailStart
+                    // decoded and length-checked above, then discarded here. A chunk that
+                    // straddles the tail boundary must be compared: offset-aligned selection
+                    // would skip bytes from tailStart to the next chunk boundary.
+                    val compare =
+                        offset < quickHeadBytes || offset + want > quickTailStart
                     if (compare) {
                         val lba = startLba + (offset / sectorSize).toULong()
                         disk.read(lba, ByteBuffer.wrap(diskChunk, 0, want))
@@ -899,7 +903,14 @@ object RawWriter {
                 )
             }, threadName)
         producer.isDaemon = true
-        producer.start()
+        try {
+            producer.start()
+        } catch (failure: Throwable) {
+            stop.set(true)
+            runCatching { closeInput() }.onFailure(failure::addSuppressed)
+            admission.release()
+            throw failure
+        }
         return SourceReader(
             queue,
             pool,

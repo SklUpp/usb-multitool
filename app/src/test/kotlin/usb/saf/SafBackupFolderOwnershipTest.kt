@@ -100,6 +100,22 @@ class SafBackupFolderOwnershipTest {
     }
 
     @Test
+    fun checkpointDeleteRefusedByProviderThrows() {
+        val provider = provider()
+        provider.deleteResult = false
+        val folder = SafBackupFolder(resolver, tree())
+        val store = SafCheckpointStore(folder, tree())
+        val failure = try {
+            store.delete("content://$AUTHORITY/document/map.1")
+            null
+        } catch (error: java.io.IOException) {
+            error
+        }
+        assertTrue(failure != null)
+        assertTrue(failure!!.message!!.contains("did not delete checkpoint"))
+    }
+
+    @Test
     fun positionalByteOffsetRejectsOverflowTable() {
         assertEquals(0L, positionalByteOffset(0UL, 512))
         assertEquals(512L, positionalByteOffset(1UL, 512))
@@ -152,6 +168,7 @@ class SafBackupFolderOwnershipTest {
 
     class OwnershipProvider : ContentProvider() {
         var created: Uri? = null
+        var deleteResult: Boolean = true
         val rows = mutableMapOf<Uri, Row>()
         val nullQueries = mutableSetOf<Uri>()
         val queryFailures = mutableSetOf<Uri>()
@@ -162,7 +179,9 @@ class SafBackupFolderOwnershipTest {
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
             if (method == "android:deleteDocument") {
                 extras?.getParcelable<Uri>("uri")?.let { deleted += it }
-                return Bundle()
+                return Bundle().apply {
+                    putBoolean(DocumentsContract.EXTRA_RESULT, deleteResult)
+                }
             }
             if (method != "android:createDocument") return null
             return Bundle().apply { putParcelable("uri", created) }

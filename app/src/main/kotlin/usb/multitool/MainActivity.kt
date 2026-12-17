@@ -1265,6 +1265,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // Receiver registration is bounded to the visible lifetime; onStart restarts it and
+        // probes the currently attached device before the UI resumes.
+        usbAttachController.stop()
         super.onStop()
     }
 
