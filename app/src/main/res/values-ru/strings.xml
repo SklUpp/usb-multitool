@@ -347,7 +347,7 @@
     <string name="ventoy_version_bundled">В пакете</string>
     <string name="ventoy_version_installed">На накопителе</string>
     <string name="ventoy_version_upstream">На сервере</string>
-    <string name="ventoy_version_na">n/a</string>
+    <string name="ventoy_version_na">Неизвестно</string>
     <string name="ventoy_version_error">ошибка чтения</string>
     <string name="confirm_ventoy_release">Релиз Ventoy: %1$s</string>
     <string name="confirm_ventoy_provenance">SHA-256 закреплённого архива: %1$s\nИсточник: %2$s.</string>

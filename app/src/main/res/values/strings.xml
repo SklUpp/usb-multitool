@@ -346,7 +346,7 @@
     <string name="ventoy_version_bundled">Bundled in app</string>
     <string name="ventoy_version_installed">On USB</string>
     <string name="ventoy_version_upstream">Server</string>
-    <string name="ventoy_version_na">n/a</string>
+    <string name="ventoy_version_na">Unknown</string>
     <string name="ventoy_version_error">read error</string>
     <string name="confirm_ventoy_release">Ventoy release: %1$s</string>
     <string name="confirm_ventoy_provenance">Pinned archive SHA-256: %1$s\nSource: %2$s.</string>

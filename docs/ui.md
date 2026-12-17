@@ -184,6 +184,11 @@ non-cancelable.
   форма из многих полей и списков — `AppFormDialog`: высота ограничена
   окном, заголовок и кнопки закреплены, тело прокручивается, учитывается IME;
   форма не должна обрезаться на малом экране или при fontScale 2.0.
+- Длинный каталог/список выбора — `AppListDialog`: закреплённые заголовок,
+  шапка и кнопки, ленивое тело (`LazyListScope`) забирает остаток высоты;
+  не вкладывать `LazyColumn` в прокручиваемую форму. Оболочки диалогов
+  (`AppAlertDialog`, `AppFormDialog`, `AppListDialog`, `TextInputDialog`)
+  живут в `AppDialogs.kt`, примитивы слотов — в `Md3Components.kt`.
 - Snackbar — `AppSnackbarHost` на тематической поверхности (`surfaceContainerHigh`),
   не на стандартной светлой inverse-плашке.
 
