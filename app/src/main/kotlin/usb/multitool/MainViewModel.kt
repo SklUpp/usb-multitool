@@ -2127,6 +2127,10 @@ class MainViewModel(
                 }
                 // Close succeeded and the device is live again: the latch has served its purpose.
                 onIntent(UiIntent.VolumeSyncConfirmed)
+                // Release the reconnect flight before the intentional re-probe; otherwise
+                // onUsbDeviceAttached treats this same-device probe as a duplicate.
+                reconnectInFlight = false
+                onIntent(UiIntent.ReconnectUsbFinished)
                 onUsbDeviceAttached(
                     device,
                     hasPermission = usbManager?.hasPermission(device) == true,

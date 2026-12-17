@@ -29,11 +29,21 @@ class FilesScreenWarningEmulatorTest {
 
     private fun assertRestartGuidance(message: String) {
         // Guard the intentional wording invariant, not only a resource self-comparison:
-        // reverting the string to "unplug and reconnect" must fail here.
-        val lower = message.lowercase()
-        assertTrue("warning must tell the user to fully close the app: $message", lower.contains("close"))
-        assertTrue("warning must tell the user to open the app again: $message", lower.contains("open"))
-        assertTrue("warning must forbid writing until restart: $message", lower.contains("writing"))
+        // reverting the string to "unplug and reconnect" must fail here. Both shipped
+        // locales are checked explicitly so the test works on ru/en emulators.
+        val language =
+            InstrumentationRegistry.getInstrumentation().targetContext
+                .resources.configuration.locales[0].language
+        if (language == "ru") {
+            assertTrue("warning must tell the user to close the app: $message", message.contains("полностью закройте"))
+            assertTrue("warning must tell the user to open the app again: $message", message.contains("откройте его заново"))
+            assertTrue("warning must forbid writing until restart: $message", message.contains("перед записью"))
+        } else {
+            val lower = message.lowercase()
+            assertTrue("warning must tell the user to fully close the app: $message", lower.contains("fully close"))
+            assertTrue("warning must tell the user to open the app again: $message", lower.contains("open it again"))
+            assertTrue("warning must forbid writing until restart: $message", lower.contains("before writing"))
+        }
     }
 
     @Test
