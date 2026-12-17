@@ -479,7 +479,7 @@
     <string name="msg_operation_in_progress">Операция уже выполняется</string>
     <string name="msg_self_test_starting">Запуск самотеста…</string>
     <string name="msg_smart_read_starting">Чтение SMART…</string>
-    <string name="msg_smart_result">SMART %1$s · модель %2$s · атрибуты %3$d · переназначенные %4$s · сумма %5$s.</string>
+    <string name="msg_smart_result">SMART %1$s, модель %2$s, атрибутов %3$d, переназначено %4$s, сумма %5$s.</string>
 
     <string name="msg_invalid_folder_name">Имя не должно быть пустым, начинаться или заканчиваться пробелом, содержать / или \\ и быть «.» или «..»</string>
     <string name="msg_select_entry_to_delete">Выберите элемент для удаления</string>
@@ -603,7 +603,7 @@
     <string name="raw_map_object_partition">Раздел %1$d</string>
     <string name="raw_map_object_boot">Загрузочная область</string>
     <string name="raw_map_object_table">Служебная область таблицы</string>
-    <string name="raw_map_overlap_line">Пересекает: %1$s · LBA %2$d–%3$d · %4$d сект.</string>
+    <string name="raw_map_overlap_line">Пересекает: %1$s, LBA %2$d–%3$d, %4$d сект.</string>
     <string name="raw_map_scheme_untrusted">Разметка не распознана. Защита границ отключена.</string>
     <string name="raw_map_summary">Запись: LBA %1$d, %2$d сект. Пересечений: %3$d.</string>
     <string name="partition_role_efi">системный раздел EFI</string>

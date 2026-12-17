@@ -478,7 +478,7 @@
     <string name="msg_operation_in_progress">An operation is already running</string>
     <string name="msg_self_test_starting">Running self-test…</string>
     <string name="msg_smart_read_starting">Reading SMART…</string>
-    <string name="msg_smart_result">SMART %1$s · model %2$s · attrs %3$d · realloc %4$s · checksum %5$s.</string>
+    <string name="msg_smart_result">SMART %1$s, model %2$s, attrs %3$d, realloc %4$s, checksum %5$s.</string>
 
     <string name="msg_invalid_folder_name">Enter a non-empty name without leading or trailing spaces, / or \\, and not . or ..</string>
     <string name="msg_select_entry_to_delete">Select an item to delete</string>
@@ -602,7 +602,7 @@
     <string name="raw_map_object_partition">Partition %1$d</string>
     <string name="raw_map_object_boot">Boot area</string>
     <string name="raw_map_object_table">Table metadata</string>
-    <string name="raw_map_overlap_line">Overlaps %1$s · LBA %2$d–%3$d · %4$d sectors</string>
+    <string name="raw_map_overlap_line">Overlaps %1$s, LBA %2$d–%3$d, %4$d sectors</string>
     <string name="raw_map_scheme_untrusted">Unknown layout. Boundary protection disabled.</string>
     <string name="raw_map_summary">Write: LBA %1$d, %2$d sectors. Intersections: %3$d.</string>
     <string name="partition_role_efi">EFI system partition</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Create partition: visible free space, field basis and presets. -->
-    <string name="partitions_create_free_line">Free: %1$s (%2$s MiB) · LBA %3$s–%4$s</string>
+    <string name="partitions_create_free_line">Free: %1$s (%2$s MiB), LBA %3$s–%4$s</string>
     <string name="partitions_create_basis_hint">Start/End values count from LBA %1$s (the region base).</string>
     <string name="partitions_create_start_basis">Start, MiB from region base</string>
     <string name="partitions_create_end_basis">End, MiB from region base</string>
@@ -9,7 +9,7 @@
     <string name="partitions_create_abs_start">Absolute LBA %1$s.</string>
     <string name="partitions_create_abs_end">Absolute LBA %1$s (inclusive).</string>
     <string name="partitions_create_abs_range">Absolute LBA %1$s–%2$s.</string>
-    <string name="partitions_create_preset_size">%1$s · %2$s</string>
+    <string name="partitions_create_preset_size">%1$s, %2$s</string>
     <string name="partitions_create_preset_gib">%1$d GiB</string>
     <string name="partitions_create_reason_no_space">No free space with at least 1 MiB. Shrink or delete a partition first.</string>
     <string name="partitions_create_reason_table">The partition table cannot be read; creating a partition is locked.</string>

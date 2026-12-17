@@ -7,9 +7,9 @@
     <string name="partitions_raw_redesign_replace">Заменить образ</string>
     <string name="partitions_raw_redesign_target_selected_named">Выбранный раздел (%1$s)</string>
     <string name="partitions_raw_redesign_target_free">Свободное место</string>
-    <!-- Однострочная сводка назначения: LBA начало–конец · секторов · размер записи. -->
-    <string name="partitions_raw_redesign_range">LBA %1$s–%2$s · секторов: %3$s · %4$s</string>
-    <string name="partitions_raw_redesign_range_no_size">LBA %1$s–%2$s · секторов: %3$s</string>
+    <!-- Однострочная сводка назначения: LBA начало–конец, секторов, размер записи. -->
+    <string name="partitions_raw_redesign_range">LBA %1$s–%2$s, секторов: %3$s, %4$s</string>
+    <string name="partitions_raw_redesign_range_no_size">LBA %1$s–%2$s, секторов: %3$s</string>
     <string name="partitions_raw_redesign_action">Записать образ</string>
     <string name="partitions_raw_redesign_help">О прямой записи</string>
     <string name="raw_map_legend_service">Служебная область</string>

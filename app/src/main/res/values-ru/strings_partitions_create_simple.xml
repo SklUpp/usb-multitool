@@ -4,7 +4,7 @@
     <string name="partitions_strip_legend_selected">Выбранный</string>
     <string name="partitions_volume_label_ext_format_only">Метка EXT4 задаётся только при форматировании.</string>
     <string name="partitions_create_size_input">Размер (МиБ)</string>
-    <string name="partitions_create_size_summary">%1$s (%2$d МиБ) · LBA %3$d–%4$d</string>
+    <string name="partitions_create_size_summary">%1$s (%2$d МиБ), LBA %3$d–%4$d</string>
     <string name="partitions_create_preset_max">Весь</string>
     <string name="partitions_create_preset_half">50%</string>
     <string name="partitions_create_preset_quarter">25%</string>
