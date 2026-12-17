@@ -1203,7 +1203,7 @@ class FilesPickUiTest {
                 UiIntent.ClearFilesPickSelection(FilesPickPurpose.VentoyConfig),
             ).state
         assertNull(cleared.filesPickSelection(FilesPickPurpose.VentoyConfig))
-        assertNull(cleared.filesPickSelection(FilesPickPurpose.WindowsImage))
+        assertNotNull(cleared.filesPickSelection(FilesPickPurpose.WindowsImage))
     }
 
     @Test
