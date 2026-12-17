@@ -4,4 +4,5 @@
     <string name="polish6_not_selected">Не выбран</string>
     <string name="polish6_no_theme">Без темы</string>
     <string name="filesystem_usage_size_only">Размер тома %1$s</string>
+    <string name="polish6_copy_actions">Копировать</string>
 </resources>
