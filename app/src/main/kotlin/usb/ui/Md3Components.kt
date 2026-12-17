@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -188,7 +189,11 @@ internal fun ValueChoiceChip(
                 AppIcon(
                     glyph = AppGlyph.Check,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = if (enabled) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    },
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -209,10 +214,10 @@ internal fun ValueChoiceChip(
         ),
         border = BorderStroke(
             width = if (selected) 2.dp else 1.dp,
-            color = if (selected) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.outline
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.outlineVariant
+                selected -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.outline
             },
         ),
         modifier = modifier.heightIn(min = 48.dp),
@@ -234,7 +239,8 @@ internal fun <T> ExposedChoiceDropdown(
     label: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = options.firstOrNull { it.first == selected }?.second ?: "—"
+    val selectedLabel = options.firstOrNull { it.first == selected }?.second
+        ?: stringResource(R.string.polish6_not_selected)
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { if (enabled) expanded = it },

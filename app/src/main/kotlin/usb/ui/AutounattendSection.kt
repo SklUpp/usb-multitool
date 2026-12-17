@@ -2127,6 +2127,11 @@ private fun EditablePairRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         val keyFieldLabel = stringResource(R.string.settings_key_label)
+                        val keyFieldA11y = stringResource(
+                            R.string.ui_polish7_key_field_a11y,
+                            keyFieldLabel,
+                            row.key,
+                        )
                         if (keyReadOnly) {
                             Text(
                                 text = row.key,
@@ -2138,7 +2143,7 @@ private fun EditablePairRow(
                                 modifier = Modifier
                                     .weight(1f)
                                     .semantics {
-                                        contentDescription = "$keyFieldLabel: ${row.key}"
+                                        contentDescription = keyFieldA11y
                                     },
                             )
                         } else {
@@ -2667,7 +2672,11 @@ private fun VentoyFileSettingsPreview(entries: List<VentoySetting>) {
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = "${index + 1}. ${setting.key}",
+                                text = stringResource(
+                                    R.string.ui_polish7_numbered_item,
+                                    index + 1,
+                                    setting.key,
+                                ),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                 ),
@@ -3116,6 +3125,9 @@ private fun OfficialControlKeyRow(
     val expandLabel = stringResource(
         if (expanded) R.string.keys_polish4_collapse else R.string.keys_polish4_expand,
     )
+    val expandedState = stringResource(
+        if (expanded) R.string.section_expanded else R.string.section_collapsed,
+    )
     val selectLabel = stringResource(R.string.keys_polish4_select, def.key)
     val shape = MaterialTheme.shapes.medium
     Surface(
@@ -3145,6 +3157,7 @@ private fun OfficialControlKeyRow(
                         onClickLabel = expandLabel,
                         onClick = { picker.toggleExpanded(def.key) },
                     )
+                    .semantics { stateDescription = expandedState }
                     .padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -3449,7 +3462,7 @@ internal fun LayoutConfirmDialog(
                             index + 1,
                             stringResource(roleText(partition.role)),
                             partition.sizeMb,
-                            partition.label ?: "—",
+                            partition.label ?: stringResource(R.string.ui_polish7_unknown),
                         ),
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -3851,11 +3864,18 @@ private fun GenerateDialog(
                     }
                 } else {
                     Text(
-                        text = if (localeOn && locale.isNotBlank()) "$language / $locale" else language,
+                        text = if (localeOn && locale.isNotBlank()) {
+                            stringResource(R.string.ui_polish7_locale_pair, language, locale)
+                        } else {
+                            language
+                        },
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                val advancedState = stringResource(
+                    if (advancedOpen) R.string.section_expanded else R.string.section_collapsed,
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -3865,7 +3885,8 @@ private fun GenerateDialog(
                             role = Role.Button,
                             onClickLabel = stringResource(R.string.vd_unattend_advanced),
                             onClick = { advancedOpen = !advancedOpen },
-                        ),
+                        )
+                        .semantics { stateDescription = advancedState },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

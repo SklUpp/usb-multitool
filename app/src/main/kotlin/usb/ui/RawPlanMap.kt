@@ -271,7 +271,7 @@ private fun RawMapTrack(
             allocateSegmentFractions(
                 spans = segments.map { it.sectorCount },
                 availableWidthDp = widthDpFloat,
-                minSegmentDp = RAW_MAP_MIN_SEGMENT_WIDTH_DP,
+                minSegmentDp = PARTITION_MIN_SEGMENT_WIDTH_DP,
             )
         }
         val startFractions = remember(fractions) {
@@ -581,8 +581,9 @@ private fun RawMapTrack(
                 val text = if (labelWidthDp >= RAW_MAP_LABEL_WIDE_WIDTH_DP && name != null) {
                     name
                 } else {
-                    if (ordinal > 0) ordinal.toString() else name?.take(1) ?: "•"
+                    if (ordinal > 0) ordinal.toString() else name?.take(1).orEmpty()
                 }
+                if (text.isEmpty()) return@forEachIndexed
                 Box(
                     modifier = Modifier
                         .offset(x = startsDp[index].dp, y = TRACK_LABEL_TOP_DP.dp)
@@ -887,7 +888,7 @@ private const val TRACK_LABEL_TOP_DP = 56
 private const val TRACK_LABEL_HEIGHT_DP = 20
 private const val THUMB_RADIUS_DP = 9.5f
 private const val SNAP_DISTANCE_DP = 10
-private const val RAW_MAP_MIN_SEGMENT_WIDTH_DP = 22f
+internal const val PARTITION_MIN_SEGMENT_WIDTH_DP = 36f
 private const val RAW_MAP_LABEL_MIN_WIDTH_DP = 20f
 private const val RAW_MAP_LABEL_WIDE_WIDTH_DP = 48f
 private const val RAW_MAP_GRID_MAX_TICKS = 24

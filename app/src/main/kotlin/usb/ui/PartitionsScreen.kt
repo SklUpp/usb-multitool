@@ -109,7 +109,7 @@ import usb.multitool.R
 private const val MAGNET_THRESHOLD_MIB = 0.8f
 
 /** Minimum visual width of a nonzero map segment, capped by width/segment count. */
-private const val MIN_SEGMENT_WIDTH_DP = 36f
+private const val SEGMENT_MIN_WIDTH_DP = PARTITION_MIN_SEGMENT_WIDTH_DP
 
 /** Segments at least this wide draw their own short name inside the map. */
 private const val SEGMENT_LABEL_MIN_WIDTH_DP = 48f
@@ -383,9 +383,10 @@ fun PartitionsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (creatableRegions.isNotEmpty()) {
+                        val unknownRange = stringResource(R.string.ui_polish7_unknown)
                         CompactChoice(
                             options = creatableRegions.map { (candidate, candidateStart, candidateSectors) ->
-                                candidate to (lbaRangeLabel(candidateStart, candidateSectors) ?: "—")
+                                candidate to (lbaRangeLabel(candidateStart, candidateSectors) ?: unknownRange)
                             },
                             selected = region,
                             onSelect = { chosen ->
@@ -1771,15 +1772,17 @@ private fun SelectedPartitionCard(
         selected.startLba,
         selected.sectorCount,
     ) { mutableStateOf(false) }
-    val filesystem = selected.filesystemLabel.ifEmpty { "—" }
-    val size = partitionSizeText(state, selected) ?: "—"
+    val unknown = stringResource(R.string.ui_polish7_unknown)
+    val filesystem = selected.filesystemLabel.ifEmpty { unknown }
+    val size = partitionSizeText(state, selected)
+        ?: stringResource(R.string.ui_polish7_size_unknown)
     val usage = state.filesystemSpace(selected)?.let { space ->
         stringResource(
             R.string.partitions_redesign_usage,
             DeviceIdentity.formatCapacity(space.freeBytes, state.numberLocale),
             DeviceIdentity.formatCapacity(space.usedBytes, state.numberLocale),
         )
-    } ?: partitionUsageLabel(state, selected).takeIf { it != "—" }
+    } ?: partitionUsageLabel(state, selected)
     val cardShape = MaterialTheme.shapes.medium
     Surface(
         shape = cardShape,
@@ -1910,9 +1913,10 @@ private fun SelectedPartitionCard(
                     modifier = Modifier.padding(end = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
+                    val unknownLabel = stringResource(R.string.ui_polish7_unknown)
                     FactRow(
                         label = stringResource(R.string.partitions_volume_label_label),
-                        value = selected.volumeLabel?.ifBlank { "—" } ?: "—",
+                        value = selected.volumeLabel?.ifBlank { unknownLabel } ?: unknownLabel,
                     )
                     if (selected.filesystemId == FilesystemId.EXT) {
                         Text(
@@ -1977,8 +1981,10 @@ private fun PartitionListRow(
     }
     val content = MaterialTheme.colorScheme.onSurface
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val filesystem = partition.filesystemLabel.ifEmpty { "—" }
-    val size = partitionSizeText(state, partition) ?: "—"
+    val unknown = stringResource(R.string.ui_polish7_unknown)
+    val filesystem = partition.filesystemLabel.ifEmpty { unknown }
+    val size = partitionSizeText(state, partition)
+        ?: stringResource(R.string.ui_polish7_size_unknown)
     Surface(
         shape = shape,
         color = container,
@@ -2451,7 +2457,7 @@ private fun RawWriteSection(
                             state.stagedRawImageSizeBytes!!.toULong(),
                             numberLocale,
                         )
-                    else -> "—"
+                    else -> stringResource(R.string.ui_polish7_size_unknown)
                 }
                 val sectorSize = state.diskSectorSize.coerceAtLeast(1)
                 val sourceSectors = sourceBytes?.takeIf { it > 0L }?.let {
@@ -3441,7 +3447,7 @@ private data class StripGeometry(
 /** Compact identification for narrow strip slices: first two characters, upper-cased. */
 private fun stripCompactLabel(primary: String, fallback: String): String {
     val source = primary.trim().ifEmpty { fallback.trim() }
-    if (source.isEmpty()) return "•"
+    if (source.isEmpty()) return ""
     return source.take(2).uppercase(java.util.Locale.ROOT)
 }
 
@@ -3657,7 +3663,7 @@ private fun PartitionSelectStrip(
             allocateSegmentFractions(
                 spans = visibleSegments.map(::segmentSpan),
                 availableWidthDp = stripWidth.value,
-                minSegmentDp = MIN_SEGMENT_WIDTH_DP,
+                minSegmentDp = SEGMENT_MIN_WIDTH_DP,
             )
         }
         val startFractions = remember(fractions) {
@@ -3716,7 +3722,7 @@ private fun PartitionSelectStrip(
                 // An actionable free span keeps a plus cue even when too narrow for text.
                 if (free != null && !isSelected) {
                     val creatable = canCreateFree(free)
-                    if (creatable && width >= MIN_SEGMENT_WIDTH_DP.dp.toPx()) {
+                    if (creatable && width >= SEGMENT_MIN_WIDTH_DP.dp.toPx()) {
                         val cx = start + width / 2f
                         val cy = size.height / 2f
                         val arm = 4.dp.toPx()
@@ -4014,7 +4020,7 @@ private fun partitionUsageLabel(state: AppUiState, partition: PartitionTab): Str
         snapshot = state.partitionUsageSnapshot(partition),
         phase = state.partitionUsagePhase(partition),
         totalBytes = partitionSizeBytes(state, partition),
-    ) ?: "—"
+    ) ?: stringResource(R.string.ui_polish7_unknown)
 
 /**
  * "LBA start–end · count sectors" (or another [templateId] shape) for one exact range, or

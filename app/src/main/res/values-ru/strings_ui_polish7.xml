@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Неизвестные значения и шаблоны форматирования, общие для UI-полировки. -->
+<resources>
+    <string name="ui_polish7_unknown">Неизвестно</string>
+    <string name="ui_polish7_size_unknown">Размер неизвестен</string>
+    <string name="ui_polish7_key_field_a11y">%1$s: %2$s</string>
+    <string name="ui_polish7_numbered_item">%1$d. %2$s</string>
+    <string name="ui_polish7_locale_pair">%1$s / %2$s</string>
+</resources>
