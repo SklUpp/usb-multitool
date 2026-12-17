@@ -119,11 +119,44 @@ class MainActivity : ComponentActivity() {
 
     private enum class BackupTargetCheck { Attached, Changed, Unverifiable }
 
+    /** A system picker is still outstanding; the receiver must stay live across onStop. */
+    private fun hasOutstandingPicker(): Boolean =
+        safPicks.hasPending() ||
+            backupFolderLaunches.pending != null ||
+            batchDownloadPicker.pending != null ||
+            batchUploadPicker.pending != null ||
+            windowsImportCoordinator.pending != null ||
+            windowsImportLaunchOutstanding
+
+    /** A disk operation owns the stick; keep detach delivery active while backgrounded. */
+    private fun hasActiveOperation(): Boolean {
+        val operationState = viewModel.state.operation?.state
+        return operationState == OperationState.Running ||
+            operationState == OperationState.Queued
+    }
+
+    /** Drop batch targets bound to the previous attachment; called with onSelectionCleared. */
+    private fun clearSelectionDependentPickers() {
+        batchDownloadPicker.clear()
+        batchUploadPicker.clear()
+        safPicks.cancel(SafPickKind.BatchDownload)
+        safPicks.cancel(SafPickKind.BatchUploadDocuments)
+        safPicks.cancel(SafPickKind.BatchUploadFolder)
+    }
+
     /**
-     * The receiver is unregistered between onStop/onStart, so state.device may predate the
-     * picker. Enumerate the live device and require the pinned key, identity, serial and the
-     * current state generation before anything is persisted or dispatched. Without a serial
-     * a same-key replug is unobservable, so that target is rejected as unverifiable.
+     * True only when onStop actually unregistered the receiver while a device was live.
+     * onStart then forces one detach/probe cycle so a same-key replug, UAS-only replacement
+     * or detach that happened in the background is observed instead of reusing stale state.
+     */
+    private var reconcileAttachmentOnStart = false
+
+    /**
+     * The receiver is unregistered between onStop/onStart when no picker/operation is
+     * outstanding, so state.device may predate the picker. Enumerate the live device and
+     * require the pinned key, identity, serial and the current state generation before
+     * anything is persisted or dispatched. Without a serial a same-key replug is
+     * unobservable, so that target is rejected as unverifiable.
      */
     private fun checkBackupTarget(pending: PendingBackupFolderAction): BackupTargetCheck {
         if (pending.action == BackupFolderAction.ChangeFolder) {
@@ -681,11 +714,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     override fun onSelectionCleared() {
-                        batchDownloadPicker.clear()
-                        batchUploadPicker.clear()
-                        safPicks.cancel(SafPickKind.BatchDownload)
-                        safPicks.cancel(SafPickKind.BatchUploadDocuments)
-                        safPicks.cancel(SafPickKind.BatchUploadFolder)
+                        clearSelectionDependentPickers()
                     }
 
                     override fun onUasOnlyAttached(device: UsbDevice) {
@@ -979,6 +1008,8 @@ class MainActivity : ComponentActivity() {
         // Restored so a configuration change during a running operation does not prompt again.
         notificationPermissionRequested =
             savedInstanceState?.getBoolean(STATE_NOTIFICATION_PERMISSION_REQUESTED, false) ?: false
+        reconcileAttachmentOnStart =
+            savedInstanceState?.getBoolean(STATE_RECONCILE_ATTACHMENT_ON_START, false) ?: false
         // A re-delivered CreateDocument result arrives after the activity is recreated
         // (rotation/process death); without this it would find no pending name and drop it.
         if (viewModel.safPicker.restore(savedInstanceState)) {
@@ -1256,12 +1287,27 @@ class MainActivity : ComponentActivity() {
         viewModel.safPicker.save(outState)
         backupFolderLaunches.saveState(outState)
         outState.putBoolean(STATE_NOTIFICATION_PERMISSION_REQUESTED, notificationPermissionRequested)
+        outState.putBoolean(
+            STATE_RECONCILE_ATTACHMENT_ON_START,
+            !hasOutstandingPicker() &&
+                !hasActiveOperation() &&
+                viewModel.attachmentSnapshot().device != null,
+        )
         safPicks.save(outState)
     }
 
     override fun onStart() {
         super.onStart()
         usbAttachController.start()
+        if (reconcileAttachmentOnStart) {
+            reconcileAttachmentOnStart = false
+            // The background interval had no receiver: drop the stale attachment and any
+            // picker target bound to it before probing what is attached now. On a picker
+            // return the receiver stayed registered, so this block is skipped and the
+            // cached partition/files state is preserved for the delivered result.
+            viewModel.onUsbDeviceDetached()
+            clearSelectionDependentPickers()
+        }
         if (!usbAttachController.probeAttachedDevice(intent)) {
             viewModel.onUsbDeviceDetached()
             viewModel.onIntent(UiIntent.DeviceChanged(DevicePresence.Absent))
@@ -1269,9 +1315,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // Receiver registration is bounded to the visible lifetime; onStart restarts it and
-        // probes the currently attached device before the UI resumes.
-        usbAttachController.stop()
+        // Keep the receiver registered while a system picker or disk operation still needs
+        // detach/replug events. In the ordinary background case, stop it and reconcile the
+        // attachment on the next onStart so same-key replugs never reuse stale geometry.
+        if (!hasOutstandingPicker() && !hasActiveOperation()) {
+            reconcileAttachmentOnStart = viewModel.attachmentSnapshot().device != null
+            usbAttachController.stop()
+        }
         super.onStop()
     }
 
@@ -1299,6 +1349,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val STATE_NOTIFICATION_PERMISSION_REQUESTED =
             "usb.multitool.NOTIFICATION_PERMISSION_REQUESTED"
+        private const val STATE_RECONCILE_ATTACHMENT_ON_START =
+            "usb.multitool.RECONCILE_ATTACHMENT_ON_START"
         private const val STATE_WINDOWS_IMPORT_LAUNCH_CODE =
             "usb.multitool.WINDOWS_IMPORT_LAUNCH_CODE"
         private const val STATE_WINDOWS_IMPORT_OUTSTANDING =

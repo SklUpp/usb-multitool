@@ -556,8 +556,8 @@
     <string name="msg_deleted_path">Удалено: %1$s</string>
     <string name="msg_uploaded_file">Загружено %1$s в %2$s</string>
     <string name="msg_cannot_open_usb">Не удалось открыть USB-устройство</string>
-    <string name="msg_volume_sync_unconfirmed">Синхронизация тома не подтверждена: %1$s. Отключите диск, подождите несколько секунд и подключите снова перед записью.</string>
-    <string name="msg_volume_sync_unconfirmed_no_cause">Синхронизация тома не подтверждена. Отключите диск, подождите несколько секунд и подключите снова перед записью.</string>
+    <string name="msg_volume_sync_unconfirmed">Синхронизация тома не подтверждена: %1$s. Отключите диск, полностью закройте приложение и откройте его заново перед записью.</string>
+    <string name="msg_volume_sync_unconfirmed_no_cause">Синхронизация тома не подтверждена. Отключите диск, полностью закройте приложение и откройте его заново перед записью.</string>
     <string name="msg_delete_staging_failed">Не удалось удалить неиспользуемый файл подготовки: %1$s.</string>
     <string name="msg_success">Готово</string>
     <string name="msg_read_scan_result">Скан: %1$s/%2$s сект., битых: %3$s (%4$d блок.), ср. скорость %5$s.</string>

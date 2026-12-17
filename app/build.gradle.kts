@@ -8,26 +8,41 @@ plugins {
 // cargo and linked into libusb_native.so (see src/main/cpp/CMakeLists.txt).
 val sfRustToolchain = "1.99.1"
 val sfBridgeTarget = "aarch64-linux-android"
+val sfBridgeX86Target = "x86_64-linux-android"
 val sfBridgeDir = layout.projectDirectory.dir("src/main/rust/sf-bridge")
 val sfBridgeLib = layout.buildDirectory.file("rust/$sfBridgeTarget/release/libsf_bridge.a")
+val sfBridgeX86Lib = layout.buildDirectory.file("rust/$sfBridgeX86Target/release/libsf_bridge.a")
+// Emulator CI installs on an x86_64 AVD; ordinary debug/release APKs stay arm64-only.
+val emulatorX86Abi = providers.gradleProperty("emulatorX86Abi").orNull == "true"
 
-val buildSfBridge =
-    tasks.register<Exec>("buildSfBridge") {
+fun registerSfBridgeBuild(target: String, output: Provider<RegularFile>, suffix: String) =
+    tasks.register<Exec>("buildSfBridge$suffix") {
         group = "build"
-        description = "Builds the SectorForge sf-core rescue bridge (Rust static library)"
+        description = "Builds the SectorForge sf-core rescue bridge for $target"
         workingDir = sfBridgeDir.asFile
         environment("CARGO_TARGET_DIR", layout.buildDirectory.dir("rust").get().asFile.absolutePath)
-        commandLine("cargo", "+$sfRustToolchain", "build", "--locked", "--release", "--target", sfBridgeTarget)
+        commandLine("cargo", "+$sfRustToolchain", "build", "--locked", "--release", "--target", target)
         inputs.dir(sfBridgeDir)
         inputs.dir(layout.projectDirectory.dir("../third_party/sectorforge/crates/sf-core/src"))
         inputs.file(layout.projectDirectory.file("../third_party/sectorforge/crates/sf-core/Cargo.toml"))
         inputs.file(layout.projectDirectory.file("../scripts/patches/sectorforge-progress-map.patch"))
         inputs.file(layout.projectDirectory.file("../third_party/sectorforge/Cargo.toml"))
-        outputs.file(sfBridgeLib)
+        outputs.file(output)
+    }
+
+val buildSfBridge = registerSfBridgeBuild(sfBridgeTarget, sfBridgeLib, "")
+val buildSfBridgeX86 =
+    if (emulatorX86Abi) {
+        registerSfBridgeBuild(sfBridgeX86Target, sfBridgeX86Lib, "X86")
+    } else {
+        null
     }
 
 tasks.matching { it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake") }
-    .configureEach { dependsOn(buildSfBridge) }
+    .configureEach {
+        dependsOn(buildSfBridge)
+        buildSfBridgeX86?.let { dependsOn(it) }
+    }
 
 android {
     namespace = "usb.multitool"
@@ -50,12 +65,17 @@ android {
         versionName = releaseVersionName?.takeIf { it.isNotBlank() } ?: "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += if (emulatorX86Abi) {
+                listOf("arm64-v8a", "x86_64")
+            } else {
+                listOf("arm64-v8a")
+            }
         }
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
                 arguments += listOf("-DSF_BRIDGE_LIB=${sfBridgeLib.get().asFile.absolutePath}")
+                arguments += listOf("-DSF_BRIDGE_LIB_X86_64=${sfBridgeX86Lib.get().asFile.absolutePath}")
                 fun flag(prop: String, cmake: String) {
                     if (project.findProperty(prop) == "true") {
                         arguments += "-D$cmake=ON"
@@ -218,6 +238,12 @@ dependencies {
         // Termux/Android must load the AAR payload, not the desktop jar.
         artifact { type = "aar" }
     }
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    debugImplementation(libs.compose.ui.test.manifest)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

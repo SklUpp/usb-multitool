@@ -181,6 +181,10 @@ set(USB_NATIVE_DEFS
 )
 set(USB_NATIVE_LIBS "")
 
+if(ANDROID_ABI STREQUAL "x86_64" AND DEFINED SF_BRIDGE_LIB_X86_64)
+    set(SF_BRIDGE_LIB "${SF_BRIDGE_LIB_X86_64}")
+endif()
+
 # SectorForge sf-core rescue engine: the Rust bridge is built by cargo (Gradle task
 # buildSfBridge) and linked in; without it the Kotlin side reports "engine
 # unavailable" instead of falling back to a different implementation.

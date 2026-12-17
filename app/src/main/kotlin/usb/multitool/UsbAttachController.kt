@@ -182,6 +182,9 @@ class UsbAttachController(
         // does not overwrite the status with a generic "absent".
         val uasOnly = currentDevices.values.firstOrNull { isUasOnly(it) }
         if (uasOnly != null) {
+            // Probe saw no BOT interface: any cached BOT attachment is stale (for example
+            // a same-key stick replaced by a UAS-only one while the receiver was stopped).
+            listener.onDetached(null)
             listener.onUasOnlyAttached(uasOnly)
             clearSelectionFromProbe()
             return true

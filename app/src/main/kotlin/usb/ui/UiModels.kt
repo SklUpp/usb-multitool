@@ -1036,6 +1036,8 @@ data class AppUiState(
      * different attachment, so writes stay blocked while the close is unconfirmed.
      */
     val volumeSyncUnconfirmed: String? = null,
+    /** True while an explicit reconnect close/session release is running on IO. */
+    val reconnectInFlight: Boolean = false,
     /**
      * Successful eject marker: owned caches flushed and closed for this attachment.
      * No automatic reopen or probe may clear it; only explicit rescan or a new
@@ -1404,11 +1406,12 @@ data class AppUiState(
     val deviceReady: Boolean
         get() = presence == DevicePresence.Ready && !ejectInFlight && !ejected
 
-    /** One serialized disk operation owns the attachment; local UI work stays allowed. */
+    /** One serialized disk operation/reconnect owns the attachment; local UI work stays allowed. */
     val deviceBusy: Boolean
         get() =
             operation?.state == OperationState.Running ||
-                operation?.state == OperationState.Queued
+                operation?.state == OperationState.Queued ||
+                reconnectInFlight
 
     /** True while any modal decision owns the screen and must be answered first. */
     val hasPendingDecision: Boolean

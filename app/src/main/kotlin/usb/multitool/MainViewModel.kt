@@ -2072,10 +2072,6 @@ class MainViewModel(
      * surfaced, never silently cleared, and an absent device is reported as NoDevice.
      */
     private fun reconnectUsbVolume() {
-        if (state.deviceBusy) {
-            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.DeviceBusy)))
-            return
-        }
         if (reconnectInFlight) {
             onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.WaitForOperation)))
             return
@@ -2132,6 +2128,7 @@ class MainViewModel(
                 )
             } finally {
                 reconnectInFlight = false
+                onIntent(UiIntent.ReconnectUsbFinished)
             }
         }
     }

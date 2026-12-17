@@ -555,8 +555,8 @@
     <string name="msg_deleted_path">Deleted %1$s</string>
     <string name="msg_uploaded_file">Uploaded %1$s to %2$s</string>
     <string name="msg_cannot_open_usb">Cannot open USB device</string>
-    <string name="msg_volume_sync_unconfirmed">Volume sync was not confirmed: %1$s. Unplug the drive, wait a few seconds, then reconnect it before writing again.</string>
-    <string name="msg_volume_sync_unconfirmed_no_cause">Volume sync was not confirmed. Unplug the drive, wait a few seconds, then reconnect it before writing again.</string>
+    <string name="msg_volume_sync_unconfirmed">Volume sync was not confirmed: %1$s. Unplug the drive, fully close the app, and open it again before writing.</string>
+    <string name="msg_volume_sync_unconfirmed_no_cause">Volume sync was not confirmed. Unplug the drive, fully close the app, and open it again before writing.</string>
     <string name="msg_delete_staging_failed">Could not delete unused staging file: %1$s.</string>
     <string name="msg_success">Done</string>
     <string name="msg_read_scan_result">Scan: %1$s/%2$s sectors, bad: %3$s (%4$d blocks), avg %5$s.</string>

@@ -238,6 +238,9 @@ internal class SafPickerFunnel(caller: ActivityResultCaller) {
         return true
     }
 
+    /** True while any SAF picker request/result lane is still outstanding. */
+    fun hasPending(): Boolean = pending.isNotEmpty()
+
     /** Drop void lanes; only call when a pending system result can no longer arrive. */
     fun releaseRetired() {
         pending.entries.removeAll { it.value.request == null }

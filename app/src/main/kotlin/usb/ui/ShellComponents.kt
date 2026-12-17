@@ -469,6 +469,7 @@ internal fun UsbEmptyState(
     ejected: Boolean = false,
     onRescan: () -> Unit = {},
     onReconnect: () -> Unit = {},
+    reconnectEnabled: Boolean = true,
 ) {
     Column(
         modifier = modifier.padding(vertical = 8.dp),
@@ -550,6 +551,7 @@ internal fun UsbEmptyState(
             // Re-plugging is not always possible; the host can release the claim now.
             Button(
                 onClick = onReconnect,
+                enabled = reconnectEnabled,
                 modifier = Modifier.padding(top = 12.dp),
             ) {
                 Text(stringResource(R.string.files_reconnect_usb))
@@ -587,6 +589,7 @@ internal fun DetachedUsbScaffold(
     ejected: Boolean = false,
     onRescan: () -> Unit = {},
     onReconnect: () -> Unit = {},
+    reconnectEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val body: @Composable () -> Unit = {
@@ -608,6 +611,7 @@ internal fun DetachedUsbScaffold(
                     ejected = ejected,
                     onRescan = onRescan,
                     onReconnect = onReconnect,
+                    reconnectEnabled = reconnectEnabled,
                 )
                 content()
             }

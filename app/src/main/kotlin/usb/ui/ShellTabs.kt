@@ -179,6 +179,7 @@ internal fun ShellTabs(
                             ejected = state.ejected,
                             onRescan = { onIntent(UiIntent.RequestEjectRescan) },
                             onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
+                            reconnectEnabled = !state.reconnectInFlight,
                         )
                     } else {
                         tabStateHolder.SaveableStateProvider(target.name) {

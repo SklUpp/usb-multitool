@@ -406,6 +406,7 @@ fun VentoyScreen(
                 ejected = state.ejected,
                 onRescan = { onIntent(UiIntent.RequestEjectRescan) },
                 onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
+                reconnectEnabled = !state.reconnectInFlight,
             )
         }
     }

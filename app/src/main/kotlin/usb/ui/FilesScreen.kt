@@ -119,11 +119,10 @@ internal fun volumeSyncUnconfirmedWarning(state: AppUiState): UiMessage? {
         ?.takeIf { it.key == UiMessageKey.VolumeSyncUnconfirmed }
 }
 
-/** One warning surface for an unconfirmed close/sync, with the explicit reconnect path. */
+/** One warning surface for an unconfirmed close/sync; recovery requires an app restart. */
 @Composable
 private fun VolumeSyncUnconfirmedCard(
     message: UiMessage,
-    onReconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -140,12 +139,6 @@ private fun VolumeSyncUnconfirmedCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
-            Button(
-                onClick = onReconnect,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.files_reconnect_usb))
-            }
         }
     }
 }
@@ -261,7 +254,7 @@ fun FilesScreen(
     val volumeWritable = selected != null && !selected.wholeDisk &&
         writeAccess != PartitionWriteAccess.ReadOnly &&
         writeAccess != PartitionWriteAccess.DriverReadOnly
-    // An unconfirmed close/sync stays read-only until the volume is reconnected.
+    // An unconfirmed close/sync stays read-only until a fresh app session reopens the volume.
     val syncWarning = volumeSyncUnconfirmedWarning(state)
     val canWrite = canAct && volumeWritable && syncWarning == null
     // Upload uses the same volume-level fact as rename/delete: the usage probe mounts
@@ -305,7 +298,6 @@ fun FilesScreen(
             syncWarning != null -> {
                 VolumeSyncUnconfirmedCard(
                     message = syncWarning,
-                    onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
                     modifier = modifier,
                 )
                 return
@@ -416,12 +408,9 @@ fun FilesScreen(
                         OperationAction(state = state, onIntent = onIntent)
                     }
                     // Partitions can be retained while the volume refuses to remount; show
-                    // the same warning and reconnect path as the empty-partitions branch.
+                    // the same restart warning as the empty-partitions branch.
                     syncWarning?.let { warning ->
-                        VolumeSyncUnconfirmedCard(
-                            message = warning,
-                            onReconnect = { onIntent(UiIntent.ReconnectUsbVolume) },
-                        )
+                        VolumeSyncUnconfirmedCard(message = warning)
                     }
                 }
             }
