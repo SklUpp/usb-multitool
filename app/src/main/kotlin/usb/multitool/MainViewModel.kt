@@ -203,6 +203,9 @@ class MainViewModel(
     /** Latched when a Ventoy volume/disk close could not be confirmed; never auto-cleared. */
     @Volatile private var unconfirmedVentoyClose: Throwable? = null
 
+    /** Main-thread gate so repeated reconnect taps cannot launch overlapping closes. */
+    @Volatile private var reconnectInFlight: Boolean = false
+
     /**
      * Mirror [state].operation] into [progressFlow] without ever rolling live bytes back:
      * same token/state/title only republishes when the reducer sample is newer than the
@@ -2044,29 +2047,23 @@ class MainViewModel(
      */
     private fun rescanAfterEject(ejectGeneration: Long) {
         val pin = currentAttachmentPin()
-        scope.launch {
-            val cleared = withContext(Dispatchers.IO) {
-                filesSession.withLock { filesSession.consumeEjectedForRescan(pin) }
-            }
-            if (!cleared) {
-                val live = attachment.snapshot()
-                onIntent(
-                    UiIntent.EjectResulted(
-                        ejectGeneration = ejectGeneration,
-                        identity = state.device?.identity,
-                        attachGeneration = live.generation,
-                        succeeded = false,
-                    ),
-                )
-                return@launch
-            }
-            val device = attachment.snapshot().device
-            if (device == null) {
-                onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.NoDevice)))
-                return@launch
-            }
-            onUsbDeviceAttached(device, hasPermission = usbManager?.hasPermission(device) == true)
+        val live = attachment.snapshot()
+        val cleared = filesSession.withLock { filesSession.consumeEjectedForRescan(pin) }
+        if (!cleared) {
+            onIntent(UiIntent.EjectResulted(
+                ejectGeneration = ejectGeneration,
+                identity = state.device?.identity,
+                attachGeneration = live.generation,
+                succeeded = false,
+            ))
+            return
         }
+        val device = live.device
+        if (device == null) {
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.NoDevice)))
+            return
+        }
+        onUsbDeviceAttached(device, hasPermission = usbManager?.hasPermission(device) == true)
     }
 
     /**
@@ -2079,39 +2076,83 @@ class MainViewModel(
             onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.DeviceBusy)))
             return
         }
-        val pin = currentAttachmentPin()
-        scope.launch {
-            val closeErr = withContext(Dispatchers.IO) {
-                closeFilesVolume() ?: unconfirmedVentoyClose
-            }
-            if (closeErr != null) {
-                val device = attachment.snapshot().device
-                onIntent(
-                    UiIntent.Status(
-                        UiMessage.Key(
-                            if (device != null) UiMessageKey.VolumeSyncUnconfirmed else UiMessageKey.NoDevice,
-                        ),
-                    ),
-                )
-                return@launch
-            }
-            withContext(Dispatchers.IO) {
-                // Ordinary non-eject release: consume the marker but do not require it to be set.
-                filesSession.withLock { filesSession.consumeEjectedForRescan(pin) }
-            }
-            val device = attachment.snapshot().device
-            if (device == null) {
-                onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.NoDevice)))
-                return@launch
-            }
-            // Close succeeded and the device is live again: the latch has served its purpose.
-            onIntent(UiIntent.VolumeSyncConfirmed)
-            onUsbDeviceAttached(
-                device,
-                hasPermission = usbManager?.hasPermission(device) == true,
-                manager = usbManager,
-            )
+        if (reconnectInFlight) {
+            onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.WaitForOperation)))
+            return
         }
+        val pin = currentAttachmentPin()
+        // Fence the close to mounts that existed when the user asked to reconnect, so a
+        // new attach or operation that mounts while close runs is never torn down.
+        val fence = filesSession.mountFence()
+        reconnectInFlight = true
+        scope.launch {
+            try {
+                val closeResult = withContext(Dispatchers.IO) {
+                    closeFilesVolumeAtFence(fence)
+                }
+                if (closeResult is CloseEpochResult.NotOwned) return@launch
+                val closeErr =
+                    (closeResult as? CloseEpochResult.ClosedFailed)?.error ?: unconfirmedVentoyClose
+                if (closeErr != null) {
+                    if (currentAttachmentPin() == pin) {
+                        val device = attachment.snapshot().device
+                        onIntent(
+                            UiIntent.Status(
+                                UiMessage.Key(
+                                    if (device != null) {
+                                        UiMessageKey.VolumeSyncUnconfirmed
+                                    } else {
+                                        UiMessageKey.NoDevice
+                                    },
+                                ),
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+                // Attachment changed while closing: its own attach/detach handling owns
+                // the new state; never confirm or re-probe the previous stick.
+                if (currentAttachmentPin() != pin) return@launch
+                withContext(Dispatchers.IO) {
+                    // Ordinary non-eject release: consume the marker but do not require it to be set.
+                    filesSession.withLock { filesSession.consumeEjectedForRescan(pin) }
+                }
+                if (currentAttachmentPin() != pin) return@launch
+                val device = attachment.snapshot().device
+                if (device == null) {
+                    onIntent(UiIntent.Status(UiMessage.Key(UiMessageKey.NoDevice)))
+                    return@launch
+                }
+                // Close succeeded and the device is live again: the latch has served its purpose.
+                onIntent(UiIntent.VolumeSyncConfirmed)
+                onUsbDeviceAttached(
+                    device,
+                    hasPermission = usbManager?.hasPermission(device) == true,
+                    manager = usbManager,
+                )
+            } finally {
+                reconnectInFlight = false
+            }
+        }
+    }
+
+    /**
+     * Close the live files mount only if it was allocated at or before [fence], while
+     * still surfacing an already latched close failure when no mount remains. Runs under
+     * the session lock so a concurrent mount cannot slip between the epoch check and close.
+     */
+    private fun closeFilesVolumeAtFence(fence: Long): CloseEpochResult {
+        val result =
+            filesSession.withLock {
+                if (filesSession.mountEpochLocked() == null) {
+                    filesSession.close()?.let { CloseEpochResult.ClosedFailed(it) }
+                        ?: CloseEpochResult.ClosedOk
+                } else {
+                    filesSession.closeIfEpochAtMostLocked(fence)
+                }
+            }
+        trace.log("volume.close.fence", "fence" to fence, "result" to result)
+        return result
     }
 
     /** Drop the mounted volume (and its USB claim) without blocking user code. */

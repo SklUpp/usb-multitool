@@ -165,7 +165,11 @@ class UsbAttachController(
                     MassStorageDiscovery.findBotInterface(it) != null
                 }
         if (device != null) {
+            val previousKey = selectedUsbDeviceKey
             selectUsbDevice(device)
+            if (previousKey != null && previousKey != selectedUsbDeviceKey) {
+                listener.onSelectionCleared()
+            }
             val hasPerm = usbManager.hasPermission(device)
             listener.onAttached(device, hasPerm, usbManager)
             if (!hasPerm) {
@@ -179,11 +183,18 @@ class UsbAttachController(
         val uasOnly = currentDevices.values.firstOrNull { isUasOnly(it) }
         if (uasOnly != null) {
             listener.onUasOnlyAttached(uasOnly)
-            forgetSelection()
+            clearSelectionFromProbe()
             return true
         }
-        forgetSelection()
+        clearSelectionFromProbe()
         return false
+    }
+
+    /** Probe-side detach equivalent: clearing/replacing selection drops bound batch picks. */
+    private fun clearSelectionFromProbe() {
+        val hadSelection = selectedUsbDeviceKey != null
+        forgetSelection()
+        if (hadSelection) listener.onSelectionCleared()
     }
 
     /**
@@ -196,7 +207,11 @@ class UsbAttachController(
         val device = usbManager.deviceList.values.firstOrNull {
             MassStorageDiscovery.findBotInterface(it) != null
         } ?: return
+        val previousKey = selectedUsbDeviceKey
         selectUsbDevice(device, resetPermission = true)
+        if (previousKey != null && previousKey != selectedUsbDeviceKey) {
+            listener.onSelectionCleared()
+        }
         val hasPerm = usbManager.hasPermission(device)
         listener.onAttached(device, hasPerm, usbManager)
         if (!hasPerm) requestUsbPermission(usbManager, device)

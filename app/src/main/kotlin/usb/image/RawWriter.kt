@@ -907,7 +907,9 @@ object RawWriter {
             producer.start()
         } catch (failure: Throwable) {
             stop.set(true)
-            runCatching { closeInput() }.onFailure(failure::addSuppressed)
+            runCatching { closeInput() }
+                .onSuccess { closeFailure -> closeFailure?.let(failure::addSuppressed) }
+                .onFailure(failure::addSuppressed)
             admission.release()
             throw failure
         }
