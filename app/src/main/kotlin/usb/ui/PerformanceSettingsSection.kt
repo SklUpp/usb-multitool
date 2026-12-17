@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +42,7 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
     val context = LocalContext.current
     val prefs = remember { PerformancePreferences.prefs(context) }
     val haptic = LocalHapticFeedback.current
-    var scsiChunkKib by remember {
+    var scsiChunkKib by rememberSaveable {
         mutableStateOf(
             prefs.getInt(
                 PerformancePreferences.KEY_SCSI_CHUNK_KIB,
@@ -49,7 +50,7 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
             ).coerceIn(TransferTuning.MIN_SCSI_CHUNK_KIB, TransferTuning.MAX_SCSI_CHUNK_KIB),
         )
     }
-    var jniCapKib by remember {
+    var jniCapKib by rememberSaveable {
         mutableStateOf(
             prefs.getInt(
                 PerformancePreferences.KEY_JNI_CAP_KIB,
@@ -57,7 +58,7 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
             ).coerceIn(TransferTuning.MIN_JNI_CAP_KIB, TransferTuning.MAX_JNI_CAP_KIB),
         )
     }
-    var rescueCheckpointMib by remember {
+    var rescueCheckpointMib by rememberSaveable {
         mutableStateOf(
             prefs.getInt(
                 PerformancePreferences.KEY_RESCUE_CHECKPOINT_MIB,
@@ -189,8 +190,13 @@ private fun PerfSlider(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    // Value Text carries "$title: $valueLabel"; title stays visual-only.
+                    // Value Text carries the localized "title: value" pair; title stays visual-only.
                     modifier = Modifier.clearAndSetSemantics { },
+                )
+                val valueA11y = stringResource(
+                    R.string.settings_perf_value_a11y,
+                    title,
+                    valueLabel,
                 )
                 // Value sits under the title so long titles and units never collide.
                 Text(
@@ -199,7 +205,7 @@ private fun PerfSlider(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.semantics {
-                        contentDescription = "$title: $valueLabel"
+                        contentDescription = valueA11y
                     },
                 )
             }

@@ -62,7 +62,7 @@
 Queued/Running и `cancelable`, отменяет точный `OperationToken`.
 
 Размещён:
-- в постоянном status block (доступен на всех вкладках);
+- в `StatusDialog` и в активной operation bar (доступны на всех вкладках);
 - рядом с установкой/обновлением Ventoy;
 - рядом с проверками Diagnostics и raw write;
 - рядом с partition list и Files actions.
@@ -197,9 +197,14 @@ non-cancelable.
   `n/a`, `—`-заглушки и `•` как текст не используются; для списков-чеклистов
   применяется тематическая иконка (`Glyph.Check`), а не текстовая пуля.
 - Форматные шаблоны для пользовательских строк (пары locale, нумерованные
-  пункты, a11y-пары label/value) также лежат в `R.string`
+  пункты, a11y-пары label/value, прогресс операций) также лежат в `R.string`
   (`ui_polish7_locale_pair`, `ui_polish7_numbered_item`,
-  `ui_polish7_key_field_a11y`), а не собираются конкатенацией в Compose.
+  `ui_polish7_key_field_a11y`, `op_progress_title_state`,
+  `op_progress_amount`, `op_progress_percent`, `settings_perf_value_a11y`),
+  а не собираются конкатенацией в Compose.
+- Показатели SMART-таблицы отдают в UI структурированные `current`/`worst`/
+  `threshold`/`note`, чтобы подписи «худшее» и «порог» локализовались; готовый
+  `value` остаётся для TXT/JSON/CSV-экспорта.
 
 ## Кнопки, иконки и диалоги
 

@@ -774,6 +774,11 @@ data class SmartAttributeRow(
     val value: String,
     val raw: String? = null,
     val status: String? = null,
+    /** Structured values for localized rendering; [value] stays the export form. */
+    val current: Int? = null,
+    val worst: Int? = null,
+    val threshold: Int? = null,
+    val note: String? = null,
 )
 
 /**
@@ -1310,12 +1315,12 @@ data class AppUiState(
     val bundledVentoyRelease: String? = null,
     /**
      * `VENTOY_VERSION` read back from the attached stick's VTOYEFI partition. Null means
-     * "not detected" and renders as n/a. Cleared when the attachment changes.
+     * "not detected" and renders as unknown. Cleared when the attachment changes.
      */
     val installedVentoyRelease: String? = null,
     /**
      * FAT/IO failure while reading the installed marker. Distinct from an absent marker
-     * ([installedVentoyRelease] == null with this null), which renders as n/a.
+     * ([installedVentoyRelease] == null with this null), which renders as unknown.
      */
     val installedVentoyReadError: String? = null,
     /**
@@ -1675,9 +1680,13 @@ fun SmartOutcome.attributeRows(
             SmartAttributeRow(
                 id = detail.idHex,
                 name = detail.label,
-                value = "${detail.current} (worst ${detail.worst}$threshold) · ${detail.parsedNote}",
+                value = "${detail.current} (worst ${detail.worst}$threshold), ${detail.parsedNote}",
                 raw = detail.rawValue.toString(),
                 status = detail.healthStatus.name,
+                current = detail.current,
+                worst = detail.worst,
+                threshold = detail.threshold,
+                note = detail.parsedNote,
             ),
         )
     }

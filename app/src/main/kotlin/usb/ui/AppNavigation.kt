@@ -351,11 +351,18 @@ internal fun SmartDetailsRoute(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = row.value,
+                                    text = smartAttributeValue(row),
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontFamily = FontFamily.Monospace,
                                     ),
                                 )
+                                row.note?.takeIf { it.isNotBlank() }?.let { note ->
+                                    Text(
+                                        text = note,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 row.status?.let {
                                     Text(
                                         text = smartStatusLabel(it),
@@ -1429,6 +1436,18 @@ private fun PluginDiscardConfirmDialog(
             )
         },
     )
+}
+
+@Composable
+private fun smartAttributeValue(row: SmartAttributeRow): String {
+    val current = row.current ?: return row.value
+    val worst = row.worst ?: current
+    val threshold = row.threshold
+    return if (threshold != null) {
+        stringResource(R.string.smart_attr_value_threshold, current, worst, threshold)
+    } else {
+        stringResource(R.string.smart_attr_value, current, worst)
+    }
 }
 
 /** Localized label for the fixed SMART summary rows; raw ATA rows keep the catalog label. */

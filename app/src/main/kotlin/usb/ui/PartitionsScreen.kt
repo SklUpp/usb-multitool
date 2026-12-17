@@ -4023,7 +4023,7 @@ private fun partitionUsageLabel(state: AppUiState, partition: PartitionTab): Str
     ) ?: stringResource(R.string.ui_polish7_unknown)
 
 /**
- * "LBA start–end · count sectors" (or another [templateId] shape) for one exact range, or
+ * "LBA start–end, count sectors" (or another [templateId] shape) for one exact range, or
  * null when the geometry is unknown or the end LBA would overflow. The end is
  * start + count - 1, never a guess. [templateId] is a string resource id.
  */

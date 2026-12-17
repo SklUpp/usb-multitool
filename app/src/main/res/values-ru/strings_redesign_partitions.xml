@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Компактная строка: ёмкость · схема, файловая система · размер. -->
+    <!-- Компактная строка: ёмкость, схема; файловая система, размер. -->
     <string name="partitions_redesign_pair">%1$s, %2$s</string>
     <!-- Свёрнутый подраздел схемы на вкладке «Разметка». -->
     <string name="partitions_redesign_advanced">Дополнительно</string>

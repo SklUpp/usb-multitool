@@ -275,7 +275,11 @@ fun OperationInfo(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            text = "${OperationPresentation.label(operation.title)}: ${OperationPresentation.stateLabel(operation.state, operation.phase)}",
+            text = stringResource(
+                R.string.op_progress_title_state,
+                OperationPresentation.label(operation.title),
+                OperationPresentation.stateLabel(operation.state, operation.phase),
+            ),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
@@ -287,8 +291,16 @@ fun OperationInfo(
                     .fillMaxWidth()
                     .heightIn(min = 4.dp),
             )
+            val written = DeviceIdentity.formatCapacity(
+                operation.bytesDone.coerceAtLeast(0L).toULong(),
+                LocalAppNumberLocale.current,
+            )
+            val total = DeviceIdentity.formatCapacity(
+                operation.bytesTotal.toULong(),
+                LocalAppNumberLocale.current,
+            )
             Text(
-                text = "${DeviceIdentity.formatCapacity(operation.bytesDone.coerceAtLeast(0L).toULong(), LocalAppNumberLocale.current)} / ${DeviceIdentity.formatCapacity(operation.bytesTotal.toULong(), LocalAppNumberLocale.current)}",
+                text = stringResource(R.string.op_progress_amount, written, total),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -299,7 +311,10 @@ fun OperationInfo(
                         R.string.op_batch_current_file_pct,
                         (operation.fraction * 100).toInt(),
                     )
-                else -> "${(operation.fraction * 100).toInt()}%"
+                else -> stringResource(
+                    R.string.op_progress_percent,
+                    (operation.fraction * 100).toInt(),
+                )
             }
             val active = operation.state == OperationState.Running ||
                 operation.state == OperationState.Queued

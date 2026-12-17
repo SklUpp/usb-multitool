@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Compact pair line: capacity · scheme, filesystem · size. -->
+    <!-- Compact pair line: capacity, scheme; filesystem, size. -->
     <string name="partitions_redesign_pair">%1$s, %2$s</string>
     <!-- Collapsed scheme details subsection on the Partitions tab. -->
     <string name="partitions_redesign_advanced">Advanced</string>

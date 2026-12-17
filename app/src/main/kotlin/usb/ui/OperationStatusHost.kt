@@ -79,7 +79,7 @@ internal data class OperationStatusFacts(
     val tone: StatusTone,
 ) {
     /** Compact one-line summary; the progress/result details stay separate. */
-    val summary: String get() = listOfNotNull(name, state).joinToString(" — ")
+    val summary: String get() = if (state.isBlank()) name else "$name: $state"
 }
 
 internal fun newerStandaloneStatusMessage(
@@ -189,7 +189,10 @@ private fun computeOperationStatusFacts(
     val metric = when {
         op.bytesTotal > 0L && op.title.reportsCurrentFileBytes() ->
             resources.getString(R.string.op_batch_current_file_pct, (op.fraction * 100).toInt())
-        op.bytesTotal > 0L -> "${(op.fraction * 100).toInt()}%"
+        op.bytesTotal > 0L -> resources.getString(
+            R.string.op_progress_percent,
+            (op.fraction * 100).toInt(),
+        )
         op.bytesDone > 0L -> DeviceIdentity.formatCapacity(op.bytesDone.toULong(), numberLocale)
         else -> null
     }

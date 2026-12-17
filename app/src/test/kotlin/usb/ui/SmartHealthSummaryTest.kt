@@ -1,7 +1,9 @@
 package usb.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import usb.device.SmartAttribute
 import usb.device.SmartAvailability
@@ -55,6 +57,18 @@ class SmartHealthSummaryTest {
         assertEquals(5, summary.remainingLifePercent)
         assertEquals(2, summary.warningCount)
         assertEquals(1, summary.criticalCount)
+    }
+
+    @Test
+    fun attributeRowsExposeStructuredFieldsForLocalizedUi() {
+        val rows = outcome(attribute(0xC2, current = 39, raw = 39L)).attributeRows()
+        val temp = rows.firstOrNull { it.name == "Temperature" }
+        assertNotNull(temp)
+        assertEquals(39, temp!!.current)
+        assertEquals(39, temp.worst)
+        assertNull(temp.threshold)
+        assertEquals("39 °C", temp.note)
+        assertTrue(temp.value.contains("worst 39"))
     }
 
     @Test
