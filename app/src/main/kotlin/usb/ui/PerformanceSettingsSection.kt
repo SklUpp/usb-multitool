@@ -7,10 +7,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,7 +69,6 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
         )
     }
 
-    val resetDescription = stringResource(R.string.diagnostics_reset_default)
     fun saveValues() = PerformancePreferences.save(
         context,
         scsiChunkKib = scsiChunkKib,
@@ -91,7 +90,6 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
             step = TransferTuning.SCSI_CHUNK_STEP_KIB,
             valueLabel = stringResource(R.string.diagnostics_perf_value_kib, scsiChunkKib),
             defaultValue = TransferTuning.DEFAULT_SCSI_CHUNK_KIB,
-            resetDescription = resetDescription,
             enabled = enabled,
             onValueChange = { scsiChunkKib = it },
             onValueChangeFinished = { saveValues() },
@@ -114,7 +112,6 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
             step = TransferTuning.JNI_CAP_STEP_KIB,
             valueLabel = stringResource(R.string.diagnostics_perf_value_kib, jniCapKib),
             defaultValue = TransferTuning.DEFAULT_JNI_CAP_KIB,
-            resetDescription = resetDescription,
             enabled = enabled,
             onValueChange = { jniCapKib = it },
             onValueChangeFinished = { saveValues() },
@@ -138,7 +135,6 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
             step = TransferTuning.RESCUE_CHECKPOINT_STEP_MIB,
             valueLabel = stringResource(R.string.diagnostics_perf_value_mib, rescueCheckpointMib),
             defaultValue = TransferTuning.DEFAULT_RESCUE_CHECKPOINT_MIB,
-            resetDescription = resetDescription,
             enabled = enabled,
             onValueChange = { rescueCheckpointMib = it },
             onValueChangeFinished = { saveValues() },
@@ -162,7 +158,6 @@ private fun PerfSlider(
     step: Int,
     valueLabel: String,
     defaultValue: Int,
-    resetDescription: String,
     enabled: Boolean,
     onValueChange: (Int) -> Unit,
     onValueChangeFinished: () -> Unit,
@@ -208,6 +203,25 @@ private fun PerfSlider(
                     },
                 )
             }
+            if (value != defaultValue) {
+                IconButton(
+                    onClick = onReset,
+                    enabled = enabled,
+                    modifier = Modifier.semantics {
+                        contentDescription = resetContentDescription
+                    },
+                ) {
+                    GlyphIcon(
+                        glyph = Glyph.Refresh,
+                        size = 20.dp,
+                        tint = if (enabled) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        },
+                    )
+                }
+            }
             InfoHelpButton(infoTitle = title, infoText = hint)
         }
         Slider(
@@ -228,17 +242,5 @@ private fun PerfSlider(
                 .fillMaxWidth()
                 .semantics { contentDescription = title },
         )
-        if (value != defaultValue) {
-            TextButton(
-                onClick = onReset,
-                enabled = enabled,
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .heightIn(min = 48.dp)
-                    .semantics { contentDescription = resetContentDescription },
-            ) {
-                Text(resetDescription)
-            }
-        }
     }
 }

@@ -45,6 +45,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -2530,8 +2531,7 @@ internal fun filesystemUsageText(
         )
         null -> filesystemUsagePhaseText(phase) ?: totalBytes?.let {
             stringResource(
-                R.string.filesystem_usage_known,
-                "—",
+                R.string.filesystem_usage_size_only,
                 DeviceIdentity.formatCapacity(it, LocalAppNumberLocale.current),
             )
         }
@@ -2658,31 +2658,36 @@ private fun FilePreviewSheet(
                 )
             }
             item(key = "preview-actions") {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    TextButton(
-                        onClick = {
-                            copyToClipboard(preview.name, previewPath)
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                var copyMenuOpen by remember { mutableStateOf(false) }
+                val copyActionsLabel = stringResource(R.string.polish6_copy_actions)
+                Box {
+                    FilledTonalIconButton(
+                        onClick = { copyMenuOpen = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = copyActionsLabel },
                     ) {
-                        GlyphIcon(Glyph.Copy, size = 18.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.files_preview_copy_path))
+                        GlyphIcon(glyph = Glyph.Copy, size = 20.dp)
                     }
-                    if (copyableText != null) {
-                        TextButton(
+                    DropdownMenu(
+                        expanded = copyMenuOpen,
+                        onDismissRequest = { copyMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.files_preview_copy_path)) },
                             onClick = {
-                                copyToClipboard(preview.name, copyableText)
+                                copyMenuOpen = false
+                                copyToClipboard(preview.name, previewPath)
                             },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            GlyphIcon(Glyph.Copy, size = 18.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.files_preview_copy_text))
+                        )
+                        if (copyableText != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.files_preview_copy_text)) },
+                                onClick = {
+                                    copyMenuOpen = false
+                                    copyToClipboard(preview.name, copyableText)
+                                },
+                            )
                         }
                     }
                 }
@@ -2806,10 +2811,12 @@ private fun FilesSelectionBar(
                 },
             )
             // Five actions overflow one row at 320 dp or a large font scale; wrap them
-            // instead of clipping the destructive Delete action off screen.
+            // instead of clipping the destructive Delete action off screen. Done is a
+            // check icon: the count/title line already states the selection outcome.
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.Center,
             ) {
                 TextButton(onClick = onSelectAll, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.files_select_all))
@@ -2838,8 +2845,12 @@ private fun FilesSelectionBar(
                 ) {
                     Text(stringResource(R.string.files_delete_selected))
                 }
-                TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.files_redesign_done))
+                val doneLabel = stringResource(R.string.files_redesign_done)
+                IconButton(
+                    onClick = onDone,
+                    modifier = Modifier.semantics { contentDescription = doneLabel },
+                ) {
+                    GlyphIcon(glyph = Glyph.Check, size = 20.dp)
                 }
             }
         }

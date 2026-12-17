@@ -8,7 +8,7 @@
     <string name="redesign_ventoy_plugins_hint">Тема, меню загрузки и внедрение файлов</string>
     <string name="redesign_ventoy_mok_hint">Как добавить ключ Secure Boot</string>
     <string name="redesign_ventoy_persistence_title">Данные Persistence (.dat)</string>
-    <string name="redesign_ventoy_persistence_step">Шаг %1$d из 3 · %2$s</string>
+    <string name="redesign_ventoy_persistence_step">Шаг %1$d из 3: %2$s</string>
     <string name="redesign_ventoy_persistence_step_iso">Выбор ISO</string>
     <string name="redesign_ventoy_persistence_step_config">Профиль и размер</string>
     <string name="redesign_ventoy_persistence_step_review">Проверка</string>

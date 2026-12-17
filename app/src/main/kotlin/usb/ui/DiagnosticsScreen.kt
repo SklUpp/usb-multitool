@@ -168,21 +168,29 @@ private fun BackupActionCard(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    FilledTonalButton(
+    Surface(
         onClick = onClick,
         enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (enabled) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        },
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     ) {
         val contentColor = LocalContentColor.current
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            GlyphIcon(glyph = glyph, size = 20.dp)
+            GlyphIcon(glyph = glyph, size = 20.dp, tint = contentColor)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -429,7 +437,7 @@ fun DiagnosticsScreen(
                     Text(
                         text = stringResource(R.string.diagnostics_exfat_no_partition),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     if (selectionResetNotice) {
@@ -1103,20 +1111,13 @@ private fun RestoreContent(
             modifier = Modifier.weight(1f),
         )
         if (!restoreFromGpt) {
-            TextButton(
+            FilledTonalIconButton(
                 onClick = onPickRescueFolder,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .size(48.dp)
                     .semantics { contentDescription = restoreFolderLabel },
             ) {
-                GlyphIcon(glyph = Glyph.Folder, size = 18.dp)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.diagnostics_restore_pick_folder_button),
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                )
+                GlyphIcon(glyph = Glyph.Folder, size = 20.dp)
             }
         }
         IconButton(

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Полировка микротекста и иерархии, проход 6. Паритет с values 1:1. -->
+<resources>
+    <string name="polish6_not_selected">Не выбран</string>
+    <string name="polish6_no_theme">Без темы</string>
+    <string name="filesystem_usage_size_only">Размер тома %1$s</string>
+</resources>

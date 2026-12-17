@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Компактная шапка резервной копии и восстановления. Паритет с values 1:1. -->
-<resources>
-    <string name="diagnostics_restore_pick_folder_button">Выбрать папку</string>
-</resources>

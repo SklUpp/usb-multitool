@@ -117,7 +117,7 @@ internal fun ShellHeader(
                         .size(48.dp)
                         .focusRequester(logButtonFocus)
                         .semantics { contentDescription = logLabel },
-                ) { AppIcon(AppGlyph.List, contentDescription = null) }
+                ) { AppIcon(AppGlyph.File, contentDescription = null) }
                 Box {
                     IconButton(
                         onClick = { moreOpen = true },

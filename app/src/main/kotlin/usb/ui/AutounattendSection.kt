@@ -67,7 +67,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -1151,10 +1150,12 @@ internal fun GlobalSettingsCard(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp),
             ) {
+                GlyphIcon(glyph = Glyph.Pencil, size = 18.dp)
                 Text(
-                    stringResource(R.string.redesign_ventoy_editor_open),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = stringResource(R.string.redesign_ventoy_editor_open),
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
             if (!editorEnabled) {
@@ -1422,7 +1423,6 @@ private fun GlobalSettingsEditorDialog(
         R.string.redesign_ventoy_settings_apply_count,
         changedCount,
     )
-    val listState = rememberLazyListState()
     val officialKeySet = remember(state.ventoyControlKeyCatalog) {
         state.ventoyControlKeyCatalog?.keys?.map { it.key }?.toSet().orEmpty()
     }
@@ -2776,64 +2776,6 @@ private fun ConfigFileStatusRow(
     }
 }
 
-/** Picker input kept outside the list so typing a value never recomposes key rows. */
-@Stable
-private class OfficialPickerState {
-    var query by mutableStateOf("")
-    var searchOpen by mutableStateOf(false)
-    var selectedCount by mutableStateOf(0)
-        private set
-    private val expanded = mutableStateMapOf<String, Boolean>()
-    private val selected = mutableStateMapOf<String, Boolean>()
-    private val values = mutableStateMapOf<String, String>()
-    private val problems = mutableStateMapOf<String, String>()
-
-    fun isExpanded(key: String): Boolean = expanded[key] == true
-
-    fun isSelected(key: String): Boolean = selected[key] == true
-
-    fun valueFor(key: String): String = values[key].orEmpty()
-
-    fun problemFor(key: String): String? = problems[key]
-
-    fun toggleExpanded(key: String) {
-        if (isExpanded(key)) expanded.remove(key) else expanded[key] = true
-    }
-
-    fun expand(key: String) {
-        expanded[key] = true
-    }
-
-    fun setSelected(key: String, checked: Boolean) {
-        if (checked) selected[key] = true else selected.remove(key)
-        selectedCount = selected.count { it.value }
-    }
-
-    fun setValue(key: String, value: String) {
-        values[key] = value
-        problems.remove(key)
-        if (value.isNotEmpty() && !isSelected(key)) setSelected(key, true)
-    }
-
-    fun setProblem(key: String, problem: String?) {
-        if (problem == null) problems.remove(key) else problems[key] = problem
-    }
-
-    /** Drop keys that no longer exist in the refreshed catalog. */
-    fun prune(keys: Set<String>) {
-        expanded.keys.toList().filterNot { it in keys }.forEach(expanded::remove)
-        selected.keys.toList().filterNot { it in keys }.forEach(selected::remove)
-        values.keys.toList().filterNot { it in keys }.forEach(values::remove)
-        problems.keys.toList().filterNot { it in keys }.forEach(problems::remove)
-        selectedCount = selected.count { it.value }
-    }
-
-    fun clearQuery() {
-        query = ""
-        problems.clear()
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun OfficialControlKeyPickerDialog(
@@ -2849,7 +2791,6 @@ private fun OfficialControlKeyPickerDialog(
     val picker = remember { OfficialPickerState() }
     val resources = LocalContext.current.resources
     val focusManager = LocalFocusManager.current
-    val listState = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
     // Search collapses to a header icon so the catalog keeps the dialog height.
     LaunchedEffect(picker.searchOpen) {
@@ -2872,19 +2813,13 @@ private fun OfficialControlKeyPickerDialog(
     LaunchedEffect(defs) {
         picker.prune(defs.mapTo(mutableSetOf()) { it.key })
     }
-    AppAlertDialog(
+    AppListDialog(
         onDismissRequest = onDismiss,
-        tonalElevation = 6.dp,
-        modifier = Modifier.imePadding(),
-        title = { Text(stringResource(R.string.polish3_catalog_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 560.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
+        title = {
+            AppDialogTitle(stringResource(R.string.polish3_catalog_title))
+        },
+        header = {
+            Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3084,34 +3019,16 @@ private fun OfficialControlKeyPickerDialog(
                         },
                     )
                 }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(
-                        items = filteredDefs,
-                        key = { it.key },
-                        contentType = { "control-key" },
-                    ) { def ->
-                        OfficialControlKeyRow(
-                            def = def,
-                            picker = picker,
-                            alreadySet = def.key in existingKeys,
-                            standard = def.key in standardKeys,
-                            actionsEnabled = state.actionsEnabled,
-                            onDone = { focusManager.clearFocus() },
-                        )
-                    }
-                }
-            }
         },
         confirmButton = {
             val selectedCount = picker.selectedCount
-            TextButton(
+            AppDialogActionButton(
+                text = if (selectedCount > 0) {
+                    stringResource(R.string.keys_polish4_add_count, selectedCount)
+                } else {
+                    stringResource(R.string.wave4_add_param_confirm)
+                },
+                enabled = state.actionsEnabled && selectedCount > 0,
                 onClick = {
                     var problemFound = false
                     val pairs = mutableListOf<Pair<String, String>>()
@@ -3151,27 +3068,30 @@ private fun OfficialControlKeyPickerDialog(
                         pairs.forEach { (key, value) -> onAdd(key, value) }
                     }
                 },
-                enabled = state.actionsEnabled && selectedCount > 0,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(
-                    if (selectedCount > 0) {
-                        stringResource(R.string.keys_polish4_add_count, selectedCount)
-                    } else {
-                        stringResource(R.string.wave4_add_param_confirm)
-                    },
-                )
-            }
+            )
         },
         dismissButton = {
-            TextButton(
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
                 onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            )
         },
-    )
+    ) {
+        items(
+            items = filteredDefs,
+            key = { it.key },
+            contentType = { "control-key" },
+        ) { def ->
+            OfficialControlKeyRow(
+                def = def,
+                picker = picker,
+                alreadySet = def.key in existingKeys,
+                standard = def.key in standardKeys,
+                actionsEnabled = state.actionsEnabled,
+                onDone = { focusManager.clearFocus() },
+            )
+        }
+    }
 }
 
 /**
@@ -3737,30 +3657,117 @@ private fun GenerateDialog(
         else -> null
     }
 
-    AppAlertDialog(
+    val targetDirectory = template.substringBeforeLast('/', "/").trimEnd('/')
+    val targetPath = if (targetDirectory.isEmpty()) "/$xmlName" else "$targetDirectory/$xmlName"
+    AppFormDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.params_title)) },
-        text = {
-            // Up to ten fields plus an unbounded layout list: the form scrolls instead of
-            // being clipped by the M3 dialog text slot, so the acknowledgement and the last
-            // fields stay reachable on short screens.
+        title = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .imePadding()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                val targetDirectory = template.substringBeforeLast('/', "/").trimEnd('/')
-                val targetPath = if (targetDirectory.isEmpty()) "/$xmlName" else "$targetDirectory/$xmlName"
+                AppDialogTitle(stringResource(R.string.params_title))
                 Text(
                     text = targetPath,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace,
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
+            }
+        },
+        confirmButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.unattend_generate),
+                enabled = canGenerate,
+                destructive = markers.isNotEmpty(),
+                onClick = {
+                    if (xmlName.isBlank() || !xmlName.endsWith(".xml", true) || '/' in xmlName || ".." in xmlName) return@AppDialogActionButton
+                    val accountValue = if (accountOn) {
+                        val existingValue = existingAccount
+                        val groupChanged = existingValue == null || accountAdmin != (existingValue.inAdministrators == true)
+                        LocalAccount(
+                            name = accountName.trim().ifBlank { null },
+                            password = accountPassword.ifEmpty { null },
+                            inAdministrators = accountAdmin,
+                            preservedGroup = if (groupChanged) null else existingValue?.preservedGroup,
+                            passwordIntent = if (accountPassword.isEmpty()) XmlFieldIntent.Preserve else XmlFieldIntent.Set,
+                            groupIntent = if (groupChanged) XmlFieldIntent.Set else XmlFieldIntent.Preserve,
+                        )
+                    } else null
+                    val accountIntent = when {
+                        !accountOn && existingAccount != null -> XmlFieldIntent.Remove
+                        !accountOn -> XmlFieldIntent.Preserve
+                        existingAccount == null -> XmlFieldIntent.Set
+                        accountName.trim().ifBlank { null } != existingAccount.name ||
+                            accountPassword.isNotEmpty() ||
+                            accountAdmin != (existingAccount.inAdministrators == true) -> XmlFieldIntent.Set
+                        else -> XmlFieldIntent.Preserve
+                    }
+                    val localeValue = locale.trim().ifBlank { null }
+                    val computerValue = computer.trim().ifBlank { null }
+                    val layoutChanged = existingLayout == null || draftLayout != existingLayout
+                    val layoutIntent = when {
+                        !layoutOn && existingLayout != null -> XmlFieldIntent.Remove
+                        !layoutOn -> XmlFieldIntent.Preserve
+                        existingLayout == null || layoutChanged -> XmlFieldIntent.Set
+                        else -> XmlFieldIntent.Preserve
+                    }
+                    val languageValue = language.trim().ifBlank { null }
+                    val languageIntent = when {
+                        document != null && existing?.languageTag == null && languageValue == "en-US" -> XmlFieldIntent.Preserve
+                        existing?.languageTag == languageValue -> XmlFieldIntent.Preserve
+                        else -> XmlFieldIntent.Set
+                    }
+                    val localeIntent = when {
+                        localeOn && existing?.localeId == localeValue -> XmlFieldIntent.Preserve
+                        localeOn -> XmlFieldIntent.Set
+                        existing?.localeId != null -> XmlFieldIntent.Remove
+                        else -> XmlFieldIntent.Preserve
+                    }
+                    val computerIntent = when {
+                        computerOn && existing?.computerName == computerValue -> XmlFieldIntent.Preserve
+                        computerOn -> XmlFieldIntent.Set
+                        existing?.computerName != null -> XmlFieldIntent.Remove
+                        else -> XmlFieldIntent.Preserve
+                    }
+                    onGenerate(
+                        AutounattendParams(
+                            languageTag = languageValue,
+                            localeId = localeValue,
+                            computerName = computerValue,
+                            localAccount = accountValue,
+                            diskLayout = if (layoutOn) draftLayout else null,
+                            intents = AutounattendIntents(
+                                language = languageIntent,
+                                locale = localeIntent,
+                                computerName = computerIntent,
+                                localAccount = accountIntent,
+                                diskLayout = layoutIntent,
+                            ),
+                            originalDiskLayout = existingLayout,
+                        ),
+                        markers.isNotEmpty() && destructiveAck,
+                        document?.templateSha256,
+                        xmlName,
+                    )
+                },
+            )
+        },
+        dismissButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    ) {
+            // Up to ten fields plus an unbounded layout list: the outer form shell scrolls
+            // the body while title, action bar and IME insets remain fixed and reachable.
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 if (generateDisabledReason != null) {
                     Text(
                         text = generateDisabledReason,
@@ -4158,98 +4165,7 @@ private fun GenerateDialog(
                     )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (xmlName.isBlank() || !xmlName.endsWith(".xml", true) || '/' in xmlName || ".." in xmlName) return@TextButton
-                    val accountValue = if (accountOn) {
-                        val existingValue = existingAccount
-                        val groupChanged = existingValue == null || accountAdmin != (existingValue.inAdministrators == true)
-                        LocalAccount(
-                            name = accountName.trim().ifBlank { null },
-                            password = accountPassword.ifEmpty { null },
-                            inAdministrators = accountAdmin,
-                            preservedGroup = if (groupChanged) null else existingValue?.preservedGroup,
-                            passwordIntent = if (accountPassword.isEmpty()) XmlFieldIntent.Preserve else XmlFieldIntent.Set,
-                            groupIntent = if (groupChanged) XmlFieldIntent.Set else XmlFieldIntent.Preserve,
-                        )
-                    } else null
-                    val accountIntent = when {
-                        !accountOn && existingAccount != null -> XmlFieldIntent.Remove
-                        !accountOn -> XmlFieldIntent.Preserve
-                        existingAccount == null -> XmlFieldIntent.Set
-                        accountName.trim().ifBlank { null } != existingAccount.name ||
-                            accountPassword.isNotEmpty() ||
-                            accountAdmin != (existingAccount.inAdministrators == true) -> XmlFieldIntent.Set
-                        else -> XmlFieldIntent.Preserve
-                    }
-                    val localeValue = locale.trim().ifBlank { null }
-                    val computerValue = computer.trim().ifBlank { null }
-                    val layoutChanged = existingLayout == null || draftLayout != existingLayout
-                    val layoutIntent = when {
-                        !layoutOn && existingLayout != null -> XmlFieldIntent.Remove
-                        !layoutOn -> XmlFieldIntent.Preserve
-                        existingLayout == null || layoutChanged -> XmlFieldIntent.Set
-                        else -> XmlFieldIntent.Preserve
-                    }
-                    val languageValue = language.trim().ifBlank { null }
-                    val languageIntent = when {
-                        document != null && existing?.languageTag == null && languageValue == "en-US" -> XmlFieldIntent.Preserve
-                        existing?.languageTag == languageValue -> XmlFieldIntent.Preserve
-                        else -> XmlFieldIntent.Set
-                    }
-                    val localeIntent = when {
-                        localeOn && existing?.localeId == localeValue -> XmlFieldIntent.Preserve
-                        localeOn -> XmlFieldIntent.Set
-                        existing?.localeId != null -> XmlFieldIntent.Remove
-                        else -> XmlFieldIntent.Preserve
-                    }
-                    val computerIntent = when {
-                        computerOn && existing?.computerName == computerValue -> XmlFieldIntent.Preserve
-                        computerOn -> XmlFieldIntent.Set
-                        existing?.computerName != null -> XmlFieldIntent.Remove
-                        else -> XmlFieldIntent.Preserve
-                    }
-                    onGenerate(
-                        AutounattendParams(
-                            languageTag = languageValue,
-                            localeId = localeValue,
-                            computerName = computerValue,
-                            localAccount = accountValue,
-                            diskLayout = if (layoutOn) draftLayout else null,
-                            intents = AutounattendIntents(
-                                language = languageIntent,
-                                locale = localeIntent,
-                                computerName = computerIntent,
-                                localAccount = accountIntent,
-                                diskLayout = layoutIntent,
-                            ),
-                            originalDiskLayout = existingLayout,
-                        ),
-                        markers.isNotEmpty() && destructiveAck,
-                        document?.templateSha256,
-                        xmlName,
-                    )
-                },
-                enabled = canGenerate,
-                colors = if (markers.isNotEmpty()) {
-                    ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    )
-                } else {
-                    ButtonDefaults.textButtonColors()
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.unattend_generate)) }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.action_cancel)) }
-        },
-    )
+    }
 }
 
 /** Locally editable partition text; conversion never hides an invalid size as a valid one. */

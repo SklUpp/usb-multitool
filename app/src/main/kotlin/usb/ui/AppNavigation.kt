@@ -550,7 +550,7 @@ internal fun DiagnosticsExportDialog(
                             glyph = AppGlyph.Warning,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.error,
+                            tint = MaterialTheme.colorScheme.tertiary,
                         )
                         Text(
                             text = warningText,
@@ -999,7 +999,8 @@ internal fun VentoyPluginsRoute(
                                     Text(
                                         text = stringResource(
                                             R.string.vd_plugins_existing,
-                                            sections.themeFile ?: "—",
+                                            sections.themeFile?.takeIf { it.isNotBlank() }
+                                                ?: stringResource(R.string.polish6_no_theme),
                                             sections.menuAlias.size,
                                             sections.autoMemdisk.size,
                                             sections.injection.size,

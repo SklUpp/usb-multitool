@@ -8,7 +8,7 @@
     <string name="redesign_ventoy_plugins_hint">Theme, boot menu aliases and file injection</string>
     <string name="redesign_ventoy_mok_hint">How to enroll a Secure Boot key</string>
     <string name="redesign_ventoy_persistence_title">Persistence data (.dat)</string>
-    <string name="redesign_ventoy_persistence_step">Step %1$d of 3 · %2$s</string>
+    <string name="redesign_ventoy_persistence_step">Step %1$d of 3: %2$s</string>
     <string name="redesign_ventoy_persistence_step_iso">Choose ISO</string>
     <string name="redesign_ventoy_persistence_step_config">Profile and size</string>
     <string name="redesign_ventoy_persistence_step_review">Review</string>

@@ -1060,11 +1060,6 @@ fun PartitionsScreen(
                 }
             }
             item(key = "layout-summary", contentType = "summary") {
-                val geometry = diskGeometry(state)
-                val capacityLabel = geometry?.sizeLabel
-                    ?: stringResource(R.string.partitions_capacity_unknown)
-                val schemeLabel = state.partitionScheme?.name
-                    ?: stringResource(R.string.partitions_scheme_unknown)
                 val partitionCount = pluralStringResource(
                     R.plurals.partitions_count_label,
                     state.partitions.size,
@@ -1111,7 +1106,7 @@ fun PartitionsScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.Top) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1121,15 +1116,6 @@ fun PartitionsScreen(
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.semantics { heading() },
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.partitions_redesign_pair,
-                                        capacityLabel,
-                                        schemeLabel,
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
                                     text = countLabel,

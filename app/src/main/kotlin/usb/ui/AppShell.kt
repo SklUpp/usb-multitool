@@ -12,6 +12,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -134,6 +136,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
@@ -1212,28 +1215,23 @@ private fun BatchConflictDecisionDialog(
             }
         },
         confirmButton = {
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            if (replaceEnabled) {
                 AppDialogActionButton(
-                    text = stringResource(R.string.action_skip),
+                    text = stringResource(R.string.import_overwrite_action),
                     onClick = {
-                        onIntent(UiIntent.ResolveDecision(FilesConflictDecision.Skip))
+                        onIntent(UiIntent.ResolveDecision(FilesConflictDecision.ReplaceFile))
                     },
+                    destructive = true,
                 )
-                if (replaceEnabled) {
-                    AppDialogActionButton(
-                        text = stringResource(R.string.import_overwrite_action),
-                        onClick = {
-                            onIntent(UiIntent.ResolveDecision(FilesConflictDecision.ReplaceFile))
-                        },
-                        destructive = true,
-                    )
-                }
             }
         },
         dismissButton = {
+            AppDialogActionButton(
+                text = stringResource(R.string.action_skip),
+                onClick = {
+                    onIntent(UiIntent.ResolveDecision(FilesConflictDecision.Skip))
+                },
+            )
             AppDialogActionButton(
                 text = stringResource(R.string.action_cancel),
                 onClick = { onIntent(UiIntent.DismissDecision) },
@@ -1482,51 +1480,42 @@ private fun StatusDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppDialogScrollBody(
-                    maxHeight = 280.dp,
-                    spacing = 8.dp,
-                ) {
-                    facts?.let { current ->
-                        if (running) {
-                            current.progress?.takeIf { it.isNotBlank() }?.let {
-                                Text(
-                                    text = it,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                        current.readback?.takeIf { it.isNotBlank() }?.let {
+            AppDialogScrollBody(
+                maxHeight = 280.dp,
+                spacing = 8.dp,
+            ) {
+                facts?.let { current ->
+                    if (running) {
+                        current.progress?.takeIf { it.isNotBlank() }?.let {
                             Text(
                                 text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = current.readbackTone.contentColor(),
-                            )
-                        }
-                        current.result?.takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = current.resultTone.contentColor(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
-                    if (!statusAlreadyShown && statusLine != null) {
+                    current.readback?.takeIf { it.isNotBlank() }?.let {
                         Text(
-                            text = statusLine,
+                            text = it,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = current.readbackTone.contentColor(),
+                        )
+                    }
+                    current.result?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = current.resultTone.contentColor(),
                         )
                     }
                 }
-                AppDialogActionButton(
-                    text = journalLabel,
-                    onClick = {
-                        closeAndRetire()
-                        onOpenJournal()
-                    },
-                )
+                if (!statusAlreadyShown && statusLine != null) {
+                    Text(
+                        text = statusLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -1539,6 +1528,13 @@ private fun StatusDialog(
             }
         },
         dismissButton = {
+            AppDialogActionButton(
+                text = journalLabel,
+                onClick = {
+                    closeAndRetire()
+                    onOpenJournal()
+                },
+            )
             AppDialogActionButton(
                 text = closeLabel,
                 onClick = closeAndRetire,
@@ -1639,6 +1635,143 @@ internal fun AppAlertDialog(
         confirmButton = confirmButton,
         dismissButton = dismissButton,
     )
+}
+
+/**
+ * Height-aware form dialog for long multi-field editors. Unlike the compact alert shell,
+ * it keeps its title and action bar fixed while the body scrolls inside the measured
+ * viewport: large font scales, IME and short screens cannot clip the title, labels or
+ * confirm/cancel buttons. The surface height wraps short forms and caps at 92% of the
+ * window for long ones.
+ */
+@Composable
+private fun DialogChrome(
+    onDismissRequest: () -> Unit,
+    dismissOnClickOutside: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            dismissOnClickOutside = dismissOnClickOutside,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .padding(horizontal = 16.dp, vertical = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val panelHeight = maxHeight * 0.92f
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .heightIn(max = panelHeight),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), content = content)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogFooter(
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)?,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        dismissButton?.invoke()
+        confirmButton()
+    }
+}
+
+@Composable
+internal fun AppFormDialog(
+    onDismissRequest: () -> Unit,
+    title: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    dismissOnClickOutside: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    DialogChrome(
+        onDismissRequest = onDismissRequest,
+        dismissOnClickOutside = dismissOnClickOutside,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) { title() }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
+        DialogFooter(confirmButton = confirmButton, dismissButton = dismissButton)
+    }
+}
+
+/**
+ * Bounded list dialog for long scrolling choice views: fixed title/header and action
+ * bar, a lazy body that owns the remaining height and scroll state within the same
+ * measured 92% window cap as [AppFormDialog]. Keeps long catalogs virtualized instead
+ * of nesting a LazyColumn inside a scrolling column.
+ */
+@Composable
+internal fun AppListDialog(
+    onDismissRequest: () -> Unit,
+    title: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    dismissOnClickOutside: Boolean = false,
+    header: (@Composable ColumnScope.() -> Unit)? = null,
+    content: LazyListScope.() -> Unit,
+) {
+    DialogChrome(
+        onDismissRequest = onDismissRequest,
+        dismissOnClickOutside = dismissOnClickOutside,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            title()
+            header?.invoke(this)
+        }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
+        DialogFooter(confirmButton = confirmButton, dismissButton = dismissButton)
+    }
 }
 
 /**
@@ -2424,10 +2557,22 @@ internal fun UsbEmptyState(
                     R.string.usb_empty_checklist_power,
                     R.string.usb_empty_checklist_android,
                 ).forEach { line ->
-                    Text(
-                        text = "• " + stringResource(line),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clearAndSetSemantics { },
+                        )
+                        Text(
+                            text = stringResource(line),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
                 Text(
                     text = stringResource(R.string.usb_empty_filesystems),

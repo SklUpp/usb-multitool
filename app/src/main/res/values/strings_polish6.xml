@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pass 6 microcopy and hierarchy polish. Keep values-ru 1:1. -->
+<resources>
+    <string name="polish6_not_selected">Not selected</string>
+    <string name="polish6_no_theme">No theme</string>
+    <string name="filesystem_usage_size_only">Volume size %1$s</string>
+</resources>

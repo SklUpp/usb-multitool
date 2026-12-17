@@ -1382,7 +1382,7 @@ private fun PersistenceIsoStep(
         }
     PersistencePathRow(
         label = stringResource(R.string.ventoy_persistence_iso),
-        value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
+        value = isoPath.ifBlank { stringResource(R.string.polish6_not_selected) },
         action = stringResource(R.string.action_choose),
         enabled = state.actionsEnabled,
         onClick = {
@@ -1596,11 +1596,13 @@ private fun PersistenceIsoStep(
         ) {
             Text(stringResource(R.string.redesign_ventoy_persistence_next))
         }
-        blockingReason?.let { reason ->
+        if (blockingReason != null &&
+            (isoPath.isNotBlank() || isoCandidates.isNotEmpty())
+        ) {
             Text(
-                text = reason,
+                text = blockingReason,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (state.actionsEnabled) {
+                color = if (state.actionsEnabled && isoPath.isNotBlank()) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -1813,9 +1815,10 @@ private fun PersistenceReviewStep(
         } else {
             null
         }
+    val notSelected = stringResource(R.string.polish6_not_selected)
     PersistenceSummaryRow(
         label = stringResource(R.string.ventoy_persistence_iso),
-        value = isoPath.ifBlank { stringResource(R.string.ventoy_version_na) },
+        value = isoPath.ifBlank { notSelected },
     )
     PersistenceSummaryRow(
         label = stringResource(R.string.redesign_ventoy_persistence_profile),
@@ -1823,17 +1826,17 @@ private fun PersistenceReviewStep(
     )
     PersistenceSummaryRow(
         label = stringResource(R.string.ventoy_persistence_label),
-        value = label.ifBlank { stringResource(R.string.ventoy_version_na) },
+        value = label.ifBlank { notSelected },
     )
     PersistenceSummaryRow(
         label = stringResource(R.string.ventoy_persistence_size),
         value = size?.let {
             stringResource(R.string.redesign_ventoy_persistence_size_value, it)
-        } ?: stringResource(R.string.ventoy_version_na),
+        } ?: notSelected,
     )
     PersistencePathRow(
         label = stringResource(R.string.ventoy_persistence_dat),
-        value = datPath.ifBlank { stringResource(R.string.ventoy_version_na) },
+        value = datPath.ifBlank { notSelected },
         action = stringResource(R.string.action_change),
         enabled = state.actionsEnabled,
         onClick = {
