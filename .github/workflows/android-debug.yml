@@ -263,15 +263,7 @@ jobs:
           emulator-options: >-
             -no-snapshot-save -no-window -gpu swiftshader_indirect
             -noaudio -no-boot-anim -camera-back none
-          script: >
-            main_rc=0; ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true || main_rc=$?;
-            shot_rc=0; ./gradlew :app:installDebug :app:installDebugAndroidTest --no-daemon || shot_rc=$?;
-            adb shell am instrument -w -e class usb.multitool.DemoScreenshotsTest usb.multitool.test/androidx.test.runner.AndroidJUnitRunner > shot.log 2>&1;
-            cat shot.log; grep -q '^OK' shot.log || shot_rc=1;
-            mkdir -p screenshots; adb pull /sdcard/Android/data/usb.multitool/files/screenshots screenshots || true;
-            find screenshots -type f | sort || true;
-            adb uninstall usb.multitool.test || true; adb uninstall usb.multitool || true;
-            if [ "$main_rc" -ne 0 ]; then exit "$main_rc"; fi; exit "$shot_rc"
+          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true
 
       - name: Upload instrumentation reports
         if: failure()
@@ -284,13 +276,6 @@ jobs:
             app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
 
-      - name: Upload UI screenshots
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ui-screenshots
-          path: screenshots/
-          if-no-files-found: warn
 
   publish-debug-release:
     needs: [unit-tests, verify, emulator-tests]
@@ -316,10 +301,6 @@ jobs:
           out="dist/usb-multitool-debug.apk"
           cp "$apk" "$out"
           (cd dist && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
-          gh run download "$RUN_ID" -n ui-screenshots -D screenshots-raw || true
-          if find screenshots-raw -name '*.png' -type f 2>/dev/null | grep -q .; then
-            (cd screenshots-raw && zip -qr ../dist/ui-screenshots.zip . -i '*.png')
-          fi
 
       - name: Publish debug prerelease
         env:
@@ -334,7 +315,6 @@ jobs:
             "$GITHUB_REF_NAME" "$GITHUB_SHA" "$sha256" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "$GITHUB_RUN_ID")
           title="Debug Latest ($short)"
           assets=(dist/usb-multitool-debug.apk dist/usb-multitool-debug.apk.sha256)
-          if [ -f dist/ui-screenshots.zip ]; then assets+=(dist/ui-screenshots.zip); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
               -f "sha=${GITHUB_SHA}" -F force=true >/dev/null
