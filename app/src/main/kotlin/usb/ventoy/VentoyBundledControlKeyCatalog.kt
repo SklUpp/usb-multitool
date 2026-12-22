@@ -5,12 +5,13 @@ package usb.ventoy
  * is useful offline. This is a display hint only: [VentoyControlCatalog] remains the write
  * validator. The manual refresh replaces it with the exact page parsed from upstream.
  *
- * Source: ventoy/Ventoy v1.1.18 Plugson/www/plugson_control.html (78,595 bytes), SHA-256
- * bb5f1f9ce4a05983557de431024578cf854dfea141d6209f674fb76976c66920.
+ * Source: ventoy/Ventoy v1.1.19 Plugson/www/plugson_control.html (78,595 bytes), SHA-256
+ * bb5f1f9ce4a05983557de431024578cf854dfea141d6209f674fb76976c66920 (identical page to
+ * v1.1.18, verified byte-for-byte).
  */
 object VentoyBundledControlKeyCatalog {
     /** Kept local so this pure catalog does not pull in Android asset code. */
-    private const val PINNED_RELEASE = "1.1.18"
+    private const val PINNED_RELEASE = "1.1.19"
 
     private fun flag(key: String) =
         VentoyControlKeyDef(key, VentoyControlKeyKind.FLAG, listOf("0", "1"))

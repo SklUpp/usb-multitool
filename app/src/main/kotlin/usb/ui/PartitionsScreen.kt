@@ -299,15 +299,6 @@ fun PartitionsScreen(
         val parsedEndMib = endMibInput.toULongOrNull()
         val parsedSizeMib = sizeMibInput.toULongOrNull()
         val maxSizeMib = if (availableMib > sliderStart) availableMib - sliderStart else 0UL
-        // Presets are always offered: a preset tap restores a coherent range after a
-        // half-typed custom value, so the shortcut row must not depend on slider state.
-        val createPresets = createSizePresets(
-            availableMib = availableMib,
-            maxSizeMib = maxSizeMib,
-        )
-        val selectedPresetSize = createPresets
-            .firstOrNull { it.sizeMib == parsedSizeMib && startOffsetSectors != null }
-            ?.sizeMib
         val startMibProblem = when {
             startMibInput.isNotBlank() && parsedStartMib == null ->
                 stringResource(R.string.partitions_create_error_out_of_bounds, availableMib.toLong())
@@ -540,14 +531,6 @@ fun PartitionsScreen(
                             if (startMib + sizeMib > availableMib) return
                             applyRangeMib(startMib, startMib + sizeMib)
                         }
-                        fun applyPresetSize(sizeMib: ULong) {
-                            val range = applyCreateSizePreset(
-                                availableMib = availableMib,
-                                currentStartMib = startOffsetSectors?.div(mibSectors),
-                                requestedSizeMib = sizeMib,
-                            ) ?: return
-                            applyRangeMib(range.startMib, range.endMib)
-                        }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (sliderVisible) {
                             CreateRangePreviewStrip(
@@ -779,53 +762,6 @@ fun PartitionsScreen(
                                             if (message != null) Text(message)
                                         },
                                     )
-                                }
-                            }
-                            if (createPresets.isNotEmpty()) {
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    createPresets.forEach { preset ->
-                                        val presetLabel = when (preset.kind) {
-                                            CreateSizePresetKind.Max -> stringResource(
-                                                R.string.partitions_create_preset_max,
-                                            )
-                                            CreateSizePresetKind.Half -> stringResource(
-                                                R.string.partitions_create_preset_half,
-                                            )
-                                            CreateSizePresetKind.Quarter -> stringResource(
-                                                R.string.partitions_create_preset_quarter,
-                                            )
-                                            CreateSizePresetKind.Gib -> stringResource(
-                                                R.string.partitions_create_preset_gib,
-                                                (preset.sizeMib / 1024UL).toInt(),
-                                            )
-                                        }
-                                        // Max/50%/25% show the resulting size; a GiB chip is
-                                        // already the size, so a second label would repeat it.
-                                        val presetText = if (preset.kind == CreateSizePresetKind.Gib) {
-                                            presetLabel
-                                        } else {
-                                            stringResource(
-                                                R.string.partitions_create_preset_size,
-                                                presetLabel,
-                                                formatMibSize(
-                                                    preset.sizeMib,
-                                                    mibSectors,
-                                                    state.diskSectorSize,
-                                                    state.numberLocale,
-                                                ),
-                                            )
-                                        }
-                                        ValueChoiceChip(
-                                            label = presetText,
-                                            selected = selectedPresetSize == preset.sizeMib,
-                                            enabled = state.actionsEnabled,
-                                            onClick = { applyPresetSize(preset.sizeMib) },
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -2767,6 +2703,56 @@ private fun RawWriteSection(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.partitions_raw_start_units),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.width(172.dp)) {
+                        SegmentedButton(
+                            selected = rawUnit == RawStartUnit.Lba,
+                            onClick = {
+                                if (rawUnit != RawStartUnit.Lba) {
+                                    val effective = alignedCustomStart ?: typedCustomStart
+                                    rawUnitName = RawStartUnit.Lba.name
+                                    if (effective != null) {
+                                        setRawStart(effective)
+                                    } else {
+                                        customStart = ""
+                                        customStartMib = ""
+                                    }
+                                }
+                            },
+                            enabled = state.actionsEnabled,
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            label = { Text(stringResource(R.string.partitions_raw_unit_lba)) },
+                        )
+                        SegmentedButton(
+                            selected = rawUnit == RawStartUnit.Mib,
+                            onClick = {
+                                if (rawUnit != RawStartUnit.Mib) {
+                                    val effective = alignedCustomStart ?: typedCustomStart
+                                    rawUnitName = RawStartUnit.Mib.name
+                                    if (effective != null) {
+                                        setRawStart(effective)
+                                    } else {
+                                        customStart = ""
+                                        customStartMib = ""
+                                    }
+                                }
+                            },
+                            enabled = state.actionsEnabled && rawSectorSize != null,
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            label = { Text(stringResource(R.string.partitions_raw_unit_mib)) },
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = if (rawUnit == RawStartUnit.Lba) customStart else customStartMib,
                     onValueChange = { text ->
@@ -2844,56 +2830,6 @@ private fun RawWriteSection(
                     enabled = state.actionsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.partitions_raw_start_units),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.width(172.dp)) {
-                        SegmentedButton(
-                            selected = rawUnit == RawStartUnit.Lba,
-                            onClick = {
-                                if (rawUnit != RawStartUnit.Lba) {
-                                    val effective = alignedCustomStart ?: typedCustomStart
-                                    rawUnitName = RawStartUnit.Lba.name
-                                    if (effective != null) {
-                                        setRawStart(effective)
-                                    } else {
-                                        customStart = ""
-                                        customStartMib = ""
-                                    }
-                                }
-                            },
-                            enabled = state.actionsEnabled,
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                            label = { Text(stringResource(R.string.partitions_raw_unit_lba)) },
-                        )
-                        SegmentedButton(
-                            selected = rawUnit == RawStartUnit.Mib,
-                            onClick = {
-                                if (rawUnit != RawStartUnit.Mib) {
-                                    val effective = alignedCustomStart ?: typedCustomStart
-                                    rawUnitName = RawStartUnit.Mib.name
-                                    if (effective != null) {
-                                        setRawStart(effective)
-                                    } else {
-                                        customStart = ""
-                                        customStartMib = ""
-                                    }
-                                }
-                            },
-                            enabled = state.actionsEnabled && rawSectorSize != null,
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                            label = { Text(stringResource(R.string.partitions_raw_unit_mib)) },
-                        )
-                    }
-                }
                 geometry?.let { liveGeometry ->
                     RawPlanMap(
                         geometry = liveGeometry,

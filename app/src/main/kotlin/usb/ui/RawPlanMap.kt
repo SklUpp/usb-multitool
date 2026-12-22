@@ -188,7 +188,6 @@ internal fun RawPlanMap(
                                 label,
                                 target.startLba.toLong(),
                                 (target.startLba + target.sectorCount - 1UL).toLong(),
-                                overlap.overlapSectors.toLong(),
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
@@ -387,6 +386,8 @@ private fun RawMapTrack(
                 val endX = endLbaExclusive?.let { endLba ->
                     rawMapLbaToX(endLba, size.width, segments, fractions)
                 }
+                val clampedStartX = startX.coerceIn(0f, size.width)
+                val clampedEndX = endX?.coerceIn(0f, size.width)
                 clipPath(trackPath) {
                     drawRect(
                         color = trackColor,
@@ -428,11 +429,11 @@ private fun RawMapTrack(
                             )
                         }
                     }
-                    if (endX != null && endX > startX) {
+                    if (clampedEndX != null && clampedEndX > clampedStartX) {
                         drawRect(
                             color = rangeColor.copy(alpha = 0.30f),
-                            topLeft = Offset(startX, trackTop),
-                            size = Size(endX - startX, trackHeight),
+                            topLeft = Offset(clampedStartX, trackTop),
+                            size = Size(clampedEndX - clampedStartX, trackHeight),
                         )
                     }
                     // 1 MiB grid ticks (coarsened when the disk would be too dense),
@@ -462,18 +463,18 @@ private fun RawMapTrack(
                             )
                         }
                     }
-                    if (endX != null && endX > startX) {
+                    if (clampedEndX != null && clampedEndX > clampedStartX) {
                         drawLine(
                             color = rangeColor.copy(alpha = 0.85f),
-                            start = Offset(endX, trackTop + 3.dp.toPx()),
-                            end = Offset(endX, trackBottom - 3.dp.toPx()),
+                            start = Offset(clampedEndX, trackTop + 3.dp.toPx()),
+                            end = Offset(clampedEndX, trackBottom - 3.dp.toPx()),
                             strokeWidth = 2.dp.toPx(),
                         )
                     }
                     drawLine(
                         color = rangeColor,
-                        start = Offset(startX, trackTop),
-                        end = Offset(startX, trackBottom),
+                        start = Offset(clampedStartX, trackTop),
+                        end = Offset(clampedStartX, trackBottom),
                         strokeWidth = 2.5.dp.toPx(),
                     )
                 }
@@ -488,10 +489,9 @@ private fun RawMapTrack(
                         strokeWidth = 1.dp.toPx(),
                     )
                 }
-                val activeSnap = snapPoints.minByOrNull { point ->
-                    val pointX = rawMapLbaToX(point, size.width, segments, fractions)
-                    kotlin.math.abs(pointX - startX)
-                }
+                // Lit only on an exact boundary hit: a nearest-point highlight would
+                // jump to a new target on every swipe and read as "restarting".
+                val activeSnap = snapPoints.firstOrNull { it == startClampedLba }
                 if (activeSnap != null) {
                     val ax = rawMapLbaToX(activeSnap, size.width, segments, fractions)
                     drawLine(
@@ -887,7 +887,7 @@ private const val TRACK_HEIGHT_DP = 36
 private const val TRACK_LABEL_TOP_DP = 56
 private const val TRACK_LABEL_HEIGHT_DP = 20
 private const val THUMB_RADIUS_DP = 9.5f
-private const val SNAP_DISTANCE_DP = 10
+private const val SNAP_DISTANCE_DP = 16
 internal const val PARTITION_MIN_SEGMENT_WIDTH_DP = 36f
 private const val RAW_MAP_LABEL_MIN_WIDTH_DP = 20f
 private const val RAW_MAP_LABEL_WIDE_WIDTH_DP = 48f

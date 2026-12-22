@@ -49,11 +49,18 @@ object VentoyDownloader {
                 memberHashes = VentoyAssets.RELEASE_1_1_05_HASHES,
             ),
             ReleaseSource(
-                release = VentoyAssets.PINNED_RELEASE,
-                commit = VentoyAssets.PINNED_COMMIT,
+                release = VentoyAssets.RELEASE_1_1_18,
+                commit = "6116894ab8abdf3ef8d43411a6732d34ee19214e",
                 urls = listOf("$DEFAULT_BASE_URL/v1.1.18/ventoy-1.1.18-linux.tar.gz"),
                 archiveSha256 = RELEASE_1_1_18_ARCHIVE_SHA256,
                 memberHashes = VentoyAssets.RELEASE_1_1_18_HASHES,
+            ),
+            ReleaseSource(
+                release = VentoyAssets.PINNED_RELEASE,
+                commit = VentoyAssets.PINNED_COMMIT,
+                urls = listOf("$DEFAULT_BASE_URL/v1.1.19/ventoy-1.1.19-linux.tar.gz"),
+                archiveSha256 = RELEASE_1_1_19_ARCHIVE_SHA256,
+                memberHashes = VentoyAssets.RELEASE_1_1_19_HASHES,
             ),
         )
 
@@ -646,6 +653,10 @@ object VentoyDownloader {
     /** Official `ventoy-1.1.18-linux.tar.gz` digest (20,320,548 bytes). */
     const val RELEASE_1_1_18_ARCHIVE_SHA256 =
         "d86ff9de63d94c8b8f1f6b14d23c55af4b88e8207bf2893890892a6a97b1ad54"
+
+    /** Official `ventoy-1.1.19-linux.tar.gz` digest (20,287,824 bytes). */
+    const val RELEASE_1_1_19_ARCHIVE_SHA256 =
+        "7eaa775fc5ecaef75ee81b5f0e98c976560db8e1d4032190ea8d70144da1e4a9"
 }
 
 /** The official Ventoy release files the installer needs are absent or unverifiable. */

@@ -3,7 +3,7 @@ package usb.ventoy
 import java.security.MessageDigest
 
 /**
- * Pinned official release assets and checksum contracts for Ventoy v1.1.18.
+ * Pinned official release assets and checksum contracts for Ventoy v1.1.19.
  */
 data class VentoyAssets(
     val release: String = PINNED_RELEASE,
@@ -70,9 +70,11 @@ data class VentoyAssets(
     }
 
     companion object {
-        const val PINNED_RELEASE = "1.1.18"
-        const val PINNED_COMMIT = "6116894ab8abdf3ef8d43411a6732d34ee19214e"
+        const val PINNED_RELEASE = "1.1.19"
+        const val PINNED_COMMIT = "ddea24e438671d4ce84e2223ae050ad9f5e0766c"
         const val RELEASE_1_1_05 = "1.1.05"
+        const val RELEASE_1_1_18 = "1.1.18"
+        const val RELEASE_1_1_19 = "1.1.19"
 
         /**
          * Official `ventoy-1.1.05-linux.tar.gz` member digests (boot/boot.img,
@@ -85,6 +87,12 @@ data class VentoyAssets(
         )
 
         val RELEASE_1_1_18_HASHES: Map<String, String> = mapOf(
+            "boot.img" to "85b4b080765738ca96620c32d8182edddbaf6a36149162946d12aa1f9802bc44",
+            "core.img.xz" to "97d70bf738a6e8d72fae6eb1a8993ceb4ac8bcd9aef3723431",
+            "ventoy.disk.img.xz" to "19174f133c4df8acda4423b1bc40ae69961773ef54e286ffd8c42fefaf6f174f",
+        )
+
+        val RELEASE_1_1_19_HASHES: Map<String, String> = mapOf(
             "boot.img" to OFFICIAL_BOOT_IMG_SHA256,
             "core.img.xz" to OFFICIAL_CORE_IMG_SHA256,
             "ventoy.disk.img.xz" to OFFICIAL_DISK_IMG_SHA256,
@@ -92,11 +100,11 @@ data class VentoyAssets(
 
 
         const val OFFICIAL_BOOT_IMG_SHA256 =
-            "85b4b080765738ca96620c32d8182edddbaf6a36149162946d12aa1f9802bc44"
+            "b57001cea0d773ecafbb81c6f96d1ff81b5c93da3eb10f1b28f52195a382da2d"
         const val OFFICIAL_CORE_IMG_SHA256 =
-            "97d70bf738a6e8d72fae6eb1a8993ceb4ac8bdc92570f2ff87bcd9aef3723431"
+            "3c60a84b69b42b9bf2e66a41787eae9e60054a9f444e7a564dd5a4e7476c32af"
         const val OFFICIAL_DISK_IMG_SHA256 =
-            "19174f133c4df8acda4423b1bc40ae69961773ef54e286ffd8c42fefaf6f174f"
+            "f05478fa2419bfd6dff63d734a631d0478e336fd037cea085f46b6ffb3d6c783"
 
         /**
          * Version actually bundled with this APK: assets/ventoy/version when shipped,

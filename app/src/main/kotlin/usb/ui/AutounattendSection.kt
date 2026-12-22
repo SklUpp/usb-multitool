@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -90,6 +92,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -1457,16 +1461,14 @@ private fun GlobalSettingsEditorDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 24.dp)
-                .fillMaxSize(),
-            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier.fillMaxSize(),
+            shape = RectangleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Scaffold(
                 topBar = {
+                    Column {
                     TopAppBar(
                         expandedHeight = adaptiveTopAppBarHeight(),
                         title = {
@@ -1495,13 +1497,21 @@ private fun GlobalSettingsEditorDialog(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ),
                     )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
                 },
             ) { inner ->
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(inner)
-                        .imePadding()
+                        .imePadding(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .widthIn(max = 840.dp)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -1768,6 +1778,7 @@ private fun GlobalSettingsEditorDialog(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -1913,16 +1924,14 @@ private fun AutounattendRawEditorDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 24.dp)
-                .fillMaxSize(),
-            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier.fillMaxSize(),
+            shape = RectangleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Scaffold(
                 topBar = {
+                    Column {
                     TopAppBar(
                         expandedHeight = adaptiveTopAppBarHeight(),
                         title = {
@@ -1951,14 +1960,22 @@ private fun AutounattendRawEditorDialog(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ),
                     )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
                 },
             ) { inner ->
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(inner)
-                        .padding(16.dp)
                         .imePadding(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .widthIn(max = 840.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
@@ -2042,6 +2059,7 @@ private fun AutounattendRawEditorDialog(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
                 }
             }
         }
@@ -2397,11 +2415,16 @@ private fun KnownControlRow(
             )
         }
         if (expanded) {
-            Column(
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = known.key,
@@ -2457,6 +2480,7 @@ private fun KnownControlRow(
                         }
                     }
                 }
+            }
             }
         }
         val problem = (onDisk?.status as? SettingStatus.Known)?.takeIf { !it.valid }
@@ -2862,6 +2886,9 @@ private fun OfficialControlKeyPickerDialog(
     LaunchedEffect(defs) {
         picker.prune(defs.mapTo(mutableSetOf()) { it.key })
     }
+    // Stable across recompositions so LazyColumn rows can skip when only
+    // unrelated picker state (query, other keys) changed.
+    val rowOnDone = remember(focusManager) { { focusManager.clearFocus() } }
     AppListDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -3137,16 +3164,16 @@ private fun OfficialControlKeyPickerDialog(
                 alreadySet = def.key in existingKeys,
                 standard = def.key in standardKeys,
                 actionsEnabled = state.actionsEnabled,
-                onDone = { focusManager.clearFocus() },
+                onDone = rowOnDone,
             )
         }
     }
 }
 
 /**
- * One official key row: tapping expands its inline value editor, the checkbox selects
- * it for a batch add. Value reads happen inside the collapsed/expanded item scope so
- * typing never recomposes sibling rows.
+ * One official key row: tapping the row toggles selection in place (selected styling,
+ * no expansion); only the chevron button expands the inline value editor, so ticking
+ * keys never reflows the list. Typing a value also marks the key as selected.
  */
 @Composable
 private fun OfficialControlKeyRow(
@@ -3170,14 +3197,14 @@ private fun OfficialControlKeyRow(
     val shape = MaterialTheme.shapes.medium
     Surface(
         shape = shape,
-        color = if (expanded) {
+        color = if (checked) {
             MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
         border = BorderStroke(
             1.dp,
-            if (expanded) {
+            if (checked) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
             } else {
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
@@ -3191,24 +3218,35 @@ private fun OfficialControlKeyRow(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .clickable(
-                        role = Role.Button,
-                        onClickLabel = expandLabel,
-                        onClick = { picker.toggleExpanded(def.key) },
+                        role = Role.Checkbox,
+                        onClick = {
+                            if (canSelect) picker.setSelected(def.key, !checked)
+                        },
                     )
-                    .semantics { stateDescription = expandedState }
-                    .padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    .semantics {
+                        selected = checked
+                        contentDescription = selectLabel
+                    }
+                    .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(
-                    checked = checked,
-                    onCheckedChange = { next -> picker.setSelected(def.key, next) },
-                    enabled = canSelect,
-                    modifier = Modifier.semantics { contentDescription = selectLabel },
-                )
+                // Fixed slot: the check appears/disappears without reflowing the row.
+                Box(
+                    modifier = Modifier.size(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (checked) {
+                        GlyphIcon(
+                            glyph = Glyph.Check,
+                            size = 18.dp,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 2.dp, end = 8.dp),
+                        .padding(start = 4.dp, end = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
@@ -3246,15 +3284,25 @@ private fun OfficialControlKeyRow(
                         maxLines = 1,
                     )
                 }
-                GlyphIcon(
-                    glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
-                    size = 20.dp,
-                    tint = if (expanded) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
+                IconButton(
+                    onClick = { picker.toggleExpanded(def.key) },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics {
+                            contentDescription = expandLabel
+                            stateDescription = expandedState
+                        },
+                ) {
+                    GlyphIcon(
+                        glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
+                        size = 20.dp,
+                        tint = if (expanded) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
             }
             if (expanded) {
                 Box(

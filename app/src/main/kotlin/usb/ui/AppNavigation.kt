@@ -232,6 +232,7 @@ internal fun RouteTopAppBar(
         title = {
             Text(
                 text = title,
+                style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() },
             )
         },
@@ -695,12 +696,13 @@ internal fun VentoyMokGuideRoute(
                                 )
                             }
                         }
+                        val mokPathClipLabel = stringResource(R.string.settings_routes_mok_path_label)
                         IconButton(
                             onClick = {
                                 context.getSystemService(ClipboardManager::class.java)
                                     ?.setPrimaryClip(
                                         ClipData.newPlainText(
-                                            "mok-cert-path",
+                                            mokPathClipLabel,
                                             VentoyMokCertPath,
                                         ),
                                     )

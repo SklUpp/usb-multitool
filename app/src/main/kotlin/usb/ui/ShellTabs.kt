@@ -201,7 +201,6 @@ internal fun ShellTabs(
                                 modifier = Modifier.fillMaxSize(),
                                 section = ventoySection,
                                 onSectionChange = onVentoySectionChange,
-                                progressFlow = progressFlow,
                                 onPickWindowsFile = onPickWindowsFile,
                                 onPickVentoySettingsFile = onPickVentoySettingsFile,
                                 onRequestUsbPermission = onRequestUsbPermission,

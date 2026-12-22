@@ -21,7 +21,7 @@ class VentoyControlKeyCatalogTest {
         val catalog = VentoyBundledControlKeyCatalog.catalog
         assertEquals(VentoyAssets.PINNED_RELEASE, catalog.ventoyRelease)
         assertEquals(
-            "ventoy/Ventoy@v1.1.18:Plugson/www/plugson_control.html",
+            "ventoy/Ventoy@v${VentoyAssets.PINNED_RELEASE}:Plugson/www/plugson_control.html",
             catalog.upstreamRef,
         )
         assertEquals(
@@ -221,7 +221,7 @@ class VentoyControlKeyCatalogTest {
     @Test
     fun catalogUrlIsPinnedHttpsRawGithub() {
         assertEquals(
-            "https://raw.githubusercontent.com/ventoy/Ventoy/v1.1.18/Plugson/www/plugson_control.html",
+            "https://raw.githubusercontent.com/ventoy/Ventoy/v${VentoyAssets.PINNED_RELEASE}/Plugson/www/plugson_control.html",
             VentoyControlKeyCatalogClient.catalogUrl(VentoyAssets.PINNED_RELEASE),
         )
         assertThrows(IllegalArgumentException::class.java) {

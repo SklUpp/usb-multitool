@@ -504,6 +504,7 @@
     <string name="msg_xml_overwrite_required">unattend.xml существует. Подтвердите замену.</string>
     <string name="msg_confirm_xml_overwrite">Подтвердите замену существующего unattend XML на флешке.</string>
     <string name="msg_log_copied">Журнал скопирован в буфер обмена</string>
+    <string name="clipboard_log_label">Журнал</string>
     <string name="msg_settings_source_invalid">Выбранный путь к файлу настроек недопустим.</string>
     <string name="msg_settings_source_stale">Файл прошлой сессии. Выберите заново.</string>
     <string name="msg_settings_source_unavailable">Файл повреждён (ошибка JSON).</string>
@@ -604,7 +605,7 @@
     <string name="raw_map_object_partition">Раздел %1$d</string>
     <string name="raw_map_object_boot">Загрузочная область</string>
     <string name="raw_map_object_table">Служебная область таблицы</string>
-    <string name="raw_map_overlap_line">Пересекает: %1$s, LBA %2$d–%3$d, %4$d сект.</string>
+    <string name="raw_map_overlap_line">%1$s — LBA %2$d–%3$d</string>
     <string name="raw_map_scheme_untrusted">Разметка не распознана. Защита границ отключена.</string>
     <string name="raw_map_summary">Запись: LBA %1$d, %2$d сект. Пересечений: %3$d.</string>
     <string name="partition_role_efi">системный раздел EFI</string>

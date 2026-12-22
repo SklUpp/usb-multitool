@@ -9,8 +9,6 @@
     <string name="partitions_create_abs_start">Абсолютный LBA %1$s.</string>
     <string name="partitions_create_abs_end">Абсолютный LBA %1$s (включительно).</string>
     <string name="partitions_create_abs_range">Абсолютный LBA %1$s–%2$s.</string>
-    <string name="partitions_create_preset_size">%1$s, %2$s</string>
-    <string name="partitions_create_preset_gib">%1$d ГиБ</string>
     <string name="partitions_create_reason_no_space">Нет свободного места размером от 1 МиБ. Сначала уменьшите или удалите раздел.</string>
     <string name="partitions_create_reason_table">Таблица разделов не читается; создание раздела заблокировано.</string>
     <string name="partitions_create_reason_damaged">Сначала восстановите повреждённую таблицу разделов.</string>

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,7 +45,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -56,7 +57,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,7 +87,6 @@ import usb.formatBinarySize
 import usb.fs.FilesystemUsage
 import usb.image.Sha256CompareResult
 import usb.image.Sha256Matcher
-import kotlinx.coroutines.flow.StateFlow
 
 private enum class DownloadPrompt {
     Generic,
@@ -106,8 +105,6 @@ fun VentoyScreen(
     modifier: Modifier = Modifier,
     section: VentoySection = VentoySection.Install,
     onSectionChange: (VentoySection) -> Unit = {},
-    /** High-frequency operation ticker, so download bytes do not rebuild the shell. */
-    progressFlow: StateFlow<OperationProgress?>? = null,
     onPickWindowsFile: (WindowsImportKind, String?) -> Unit = { _, _ -> },
     onPickVentoySettingsFile: () -> Unit = {},
     onRequestUsbPermission: () -> Unit = {},
@@ -310,7 +307,6 @@ fun VentoyScreen(
                                     onIntent = onIntent,
                                     releaseActionEnabled = releaseActionEnabled,
                                     showDeviceActions = !usbUnavailable,
-                                    progressFlow = progressFlow,
                                 )
                                 // The centered empty state already names the missing device; only Busy
                                 // still needs the per-card hint. A confirmation already owns the screen,
@@ -479,58 +475,6 @@ private fun VentoyToolRow(
     }
 }
 
-/** Live download sample from the shared ticker, or null when another op owns the slot. */
-@Composable
-private fun rememberDownloadOperation(
-    fallback: OperationProgress?,
-    progressFlow: StateFlow<OperationProgress?>?,
-): OperationProgress? {
-    val live =
-        if (progressFlow != null) {
-            progressFlow.collectAsStateWithLifecycle().value ?: fallback
-        } else {
-            fallback
-        }
-    return live?.takeIf { it.title is OperationTitle.DownloadVentoyRelease }
-}
-
-/**
- * Download progress isolated from [VentoyVersionRow]: the 120 ms ticker collected
- * here recomposes only this block, not the whole version card.
- */
-@Composable
-private fun VentoyDownloadProgress(
-    fallback: OperationProgress?,
-    progressFlow: StateFlow<OperationProgress?>?,
-) {
-    rememberDownloadOperation(fallback, progressFlow)?.let { download ->
-        OperationInfo(
-            operation = download,
-            showDetails = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (download.bytesTotal <= 0L &&
-            (download.state == OperationState.Queued ||
-                download.state == OperationState.Running)
-        ) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 4.dp),
-            )
-            if (download.bytesDone > 0L) {
-                Text(
-                    text = DeviceIdentity.formatCapacity(
-                        download.bytesDone.coerceAtLeast(0L).toULong(),
-                        LocalAppNumberLocale.current,
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
 
 /**
  * Compact Ventoy version card body: installed / bundled / server key-value rows,
@@ -543,7 +487,6 @@ private fun VentoyVersionRow(
     onIntent: (UiIntent) -> Unit,
     releaseActionEnabled: Boolean,
     showDeviceActions: Boolean,
-    progressFlow: StateFlow<OperationProgress?>?,
 ) {
     val naText = stringResource(R.string.ventoy_version_na)
     val errorText = stringResource(R.string.ventoy_version_error)
@@ -570,14 +513,9 @@ private fun VentoyVersionRow(
         bundled = state.bundledVentoyRelease,
         downloaded = state.downloadedVentoyRelease?.release,
     )
-    // Update may download a checked newer upstream before writing, so its label names
-    // that effective target; Install always writes the local bundled/downloaded payload.
-    val updateTargetRelease = ventoyUpdateTargetRelease(
-        bundled = state.bundledVentoyRelease,
-        downloaded = state.downloadedVentoyRelease?.release,
-        upstream = state.upstreamVentoyRelease,
-        upstreamPinned = state.upstreamVentoyPinned,
-    )
+    // Update always writes the local bundled/downloaded payload; downloading a newer
+    // upstream is offered separately by the check action below, never by Update.
+    val updateTargetRelease = localTargetRelease
     val installedRelease = state.installedVentoyRelease
     val updateActionLabel = when {
         installedRelease != null && updateTargetRelease != null &&
@@ -612,11 +550,13 @@ private fun VentoyVersionRow(
         }
 
 
-    // Download offer for Update: uses a checked upstream fact only. Refresh never opens this.
+    // Download offer opened only by the manual check action (see its effect below),
+    // or by the corrupt-store recovery button. Update never opens this.
     var downloadPrompt by remember { mutableStateOf<DownloadPrompt?>(null) }
     var promptRelease by remember { mutableStateOf<String?>(null) }
     var promptPinned by remember { mutableStateOf<Boolean?>(null) }
     var promptRequest by remember { mutableStateOf<Long?>(null) }
+    var checkRequested by remember { mutableStateOf(false) }
     LaunchedEffect(
         state.device?.identity,
         state.device?.attachGeneration,
@@ -625,6 +565,7 @@ private fun VentoyVersionRow(
         promptRelease = null
         promptPinned = null
         promptRequest = null
+        checkRequested = false
     }
     // Drop a stale prompt if a newer manual check replaced the bound upstream request.
     LaunchedEffect(state.ventoyUpstreamRequest) {
@@ -633,6 +574,32 @@ private fun VentoyVersionRow(
             promptRelease = null
             promptPinned = null
             promptRequest = null
+        }
+    }
+    // A manual check that lands with a newer upstream offers the download once;
+    // no newer version (or a failed check) stays silent.
+    LaunchedEffect(state.ventoyUpstreamRequest) {
+        if (!checkRequested) return@LaunchedEffect
+        checkRequested = false
+        val upstream = state.upstreamVentoyRelease
+        val pinned = state.upstreamVentoyPinned
+        val target = ventoyUpdateTargetRelease(
+            bundled = state.bundledVentoyRelease,
+            downloaded = state.downloadedVentoyRelease?.release,
+            upstream = upstream,
+            upstreamPinned = pinned,
+        )
+        if (upstream != null && pinned != null &&
+            target != null && target != localTargetRelease
+        ) {
+            downloadPrompt = if (pinned == false) {
+                DownloadPrompt.Unpinned
+            } else {
+                DownloadPrompt.Generic
+            }
+            promptRelease = upstream
+            promptPinned = pinned
+            promptRequest = state.ventoyUpstreamRequest
         }
     }
 
@@ -741,17 +708,19 @@ private fun VentoyVersionRow(
             )
             // Not merged: a mergeDescendants row would swallow this button's own node and
             // leave the refresh unreachable for a screen reader.
-            IconButton(
+            TextButton(
                 // A manual check must reach the network, not echo the cached tag.
-                onClick = { onIntent(UiIntent.CheckVentoyUpstream(force = true)) },
+                // Landing with a newer version opens the download offer once.
+                onClick = {
+                    checkRequested = true
+                    onIntent(UiIntent.CheckVentoyUpstream(force = true))
+                },
                 enabled = !serverBusy,
-                modifier = Modifier
-                    .size(48.dp)
-                    .semantics {
-                        contentDescription = if (serverBusy) upstreamBusyLabel else checkLabel
-                    },
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 RefreshingIcon(busy = serverBusy)
+                Spacer(Modifier.width(8.dp))
+                Text(if (serverBusy) upstreamBusyLabel else checkLabel)
             }
         }
         if (serverBusy) {
@@ -765,9 +734,6 @@ private fun VentoyVersionRow(
             )
         }
 
-        // The foreground service owns the bytes, but the card renders the shared operation
-        // surface so Activity recreation and tab switches cannot hide progress or cancel.
-        VentoyDownloadProgress(state.operation, progressFlow)
 
         if (showDeviceActions) {
             Row(
@@ -778,38 +744,12 @@ private fun VentoyVersionRow(
             ) {
                 Button(
                     onClick = {
-                        val upstream = state.upstreamVentoyRelease
-                        val pinned = state.upstreamVentoyPinned
-                        val localTarget = ventoyTargetRelease(
-                            bundled = state.bundledVentoyRelease,
-                            downloaded = state.downloadedVentoyRelease?.release,
+                        onIntent(
+                            UiIntent.RequestDestructive(DestructiveAction.VENTOY_UPDATE),
                         )
-                        val target = ventoyUpdateTargetRelease(
-                            bundled = state.bundledVentoyRelease,
-                            downloaded = state.downloadedVentoyRelease?.release,
-                            upstream = upstream,
-                            upstreamPinned = pinned,
-                        )
-                        if (upstream != null && pinned != null &&
-                            target != null && target != localTarget
-                        ) {
-                            // The label named this newer upstream: download it first, then
-                            // the user gets the normal destructive confirmation.
-                            downloadPrompt = if (pinned == false) {
-                                DownloadPrompt.Unpinned
-                            } else {
-                                DownloadPrompt.Generic
-                            }
-                            promptRelease = upstream
-                            promptPinned = pinned
-                            promptRequest = state.ventoyUpstreamRequest
-                        } else {
-                            onIntent(
-                                UiIntent.RequestDestructive(DestructiveAction.VENTOY_UPDATE),
-                            )
-                        }
                     },
-                    enabled = releaseActionEnabled && !serverBusy && updateBlockedReason == null,
+                    enabled = releaseActionEnabled && !state.ventoyDownloadActive() &&
+                        updateBlockedReason == null,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()

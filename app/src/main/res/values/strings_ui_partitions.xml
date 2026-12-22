@@ -9,8 +9,6 @@
     <string name="partitions_create_abs_start">Absolute LBA %1$s.</string>
     <string name="partitions_create_abs_end">Absolute LBA %1$s (inclusive).</string>
     <string name="partitions_create_abs_range">Absolute LBA %1$s–%2$s.</string>
-    <string name="partitions_create_preset_size">%1$s, %2$s</string>
-    <string name="partitions_create_preset_gib">%1$d GiB</string>
     <string name="partitions_create_reason_no_space">No free space with at least 1 MiB. Shrink or delete a partition first.</string>
     <string name="partitions_create_reason_table">The partition table cannot be read; creating a partition is locked.</string>
     <string name="partitions_create_reason_damaged">Repair the damaged partition table before creating a partition.</string>

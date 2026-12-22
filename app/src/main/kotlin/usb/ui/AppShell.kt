@@ -40,7 +40,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
@@ -1640,8 +1639,7 @@ private fun AppSnackbarHost(
     SnackbarHost(hostState = hostState, modifier = modifier) { data ->
         Snackbar(
             snackbarData = data,
-            modifier = Modifier.padding(4.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = MaterialTheme.shapes.medium,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
             actionContentColor = MaterialTheme.colorScheme.primary,
@@ -1974,6 +1972,7 @@ private fun LogScreen(
                 }
             },
             confirmButton = {
+                val logClipLabel = stringResource(R.string.clipboard_log_label)
                 AppDialogActionButton(
                     text = stringResource(R.string.log_copy_confirm),
                     onClick = {
@@ -1981,7 +1980,7 @@ private fun LogScreen(
                         val clipboard =
                             context.getSystemService(ClipboardManager::class.java)
                         clipboard?.setPrimaryClip(
-                            ClipData.newPlainText("log", logClipboardText(lines)),
+                            ClipData.newPlainText(logClipLabel, logClipboardText(lines)),
                         )
                         snackbarScope.launch { snackbarHostState.showSnackbar(copySnackbar) }
                     },

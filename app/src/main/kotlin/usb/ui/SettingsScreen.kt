@@ -96,7 +96,6 @@ internal fun SettingsScreen(
                         text = versionName?.let { stringResource(R.string.app_version_label, it) }
                             ?: stringResource(R.string.app_version_unknown),
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = stringResource(R.string.about_license),

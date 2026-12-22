@@ -503,6 +503,7 @@
     <string name="msg_xml_overwrite_required">unattend.xml exists. Confirm overwrite.</string>
     <string name="msg_confirm_xml_overwrite">Confirm replacing the existing unattend XML on the stick.</string>
     <string name="msg_log_copied">Log copied to the clipboard</string>
+    <string name="clipboard_log_label">Log</string>
     <string name="msg_settings_source_invalid">The chosen settings path is not valid.</string>
     <string name="msg_settings_source_stale">Stale session file. Select again.</string>
     <string name="msg_settings_source_unavailable">Invalid JSON or file missing.</string>
@@ -603,7 +604,7 @@
     <string name="raw_map_object_partition">Partition %1$d</string>
     <string name="raw_map_object_boot">Boot area</string>
     <string name="raw_map_object_table">Table metadata</string>
-    <string name="raw_map_overlap_line">Overlaps %1$s, LBA %2$d–%3$d, %4$d sectors</string>
+    <string name="raw_map_overlap_line">%1$s — LBA %2$d–%3$d</string>
     <string name="raw_map_scheme_untrusted">Unknown layout. Boundary protection disabled.</string>
     <string name="raw_map_summary">Write: LBA %1$d, %2$d sectors. Intersections: %3$d.</string>
     <string name="partition_role_efi">EFI system partition</string>

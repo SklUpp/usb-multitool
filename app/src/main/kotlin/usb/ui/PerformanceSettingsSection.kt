@@ -189,7 +189,6 @@ private fun PerfSlider(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
                     // Value Text carries the localized "title: value" pair; title stays visual-only.
                     modifier = Modifier.clearAndSetSemantics { },
                 )
@@ -202,7 +201,6 @@ private fun PerfSlider(
                 Text(
                     text = valueLabel,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.semantics {
                         contentDescription = valueA11y

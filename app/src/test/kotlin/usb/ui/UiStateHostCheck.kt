@@ -154,34 +154,6 @@ object UiStateHostCheck {
             ) == null,
         )
 
-        val presets = createSizePresets(availableMib = 10_000UL, maxSizeMib = 10_000UL)
-        require(presets.first().kind == CreateSizePresetKind.Max) { "Max must lead the presets" }
-        require(presets.map { it.sizeMib } == listOf(10_000UL, 5_000UL, 2_500UL, 1_024UL, 4_096UL)) {
-            "unexpected preset sizes: ${presets.map { it.sizeMib }}"
-        }
-        require(
-            createSizePresets(availableMib = 10_000UL, maxSizeMib = 4_000UL)
-                .map { it.sizeMib } == listOf(4_000UL, 2_000UL, 1_000UL, 1_024UL),
-        ) { "presets must respect the room left after the start" }
-        require(createSizePresets(availableMib = 0UL, maxSizeMib = 0UL).isEmpty()) {
-            "a sub-MiB region must not offer presets"
-        }
-        require(createSizePresets(availableMib = 1UL, maxSizeMib = 1UL).single().sizeMib == 1UL) {
-            "the 1 MiB minimum must still be offered"
-        }
-        require(
-            applyCreateSizePreset(10_000UL, currentStartMib = 9_000UL, requestedSizeMib = 10_000UL) ==
-                CreateRangeMib(9_000UL, 10_000UL),
-        ) { "an oversized preset must clamp to the remaining room" }
-        require(
-            applyCreateSizePreset(10_000UL, currentStartMib = 20_000UL, requestedSizeMib = 512UL) ==
-                CreateRangeMib(0UL, 512UL),
-        ) { "a stale start must fall back to the region base" }
-        require(
-            applyCreateSizePreset(10_000UL, currentStartMib = 0UL, requestedSizeMib = 0UL) ==
-                CreateRangeMib(0UL, 1UL),
-        ) { "a preset must never fall below one MiB" }
-        require(applyCreateSizePreset(0UL, currentStartMib = 0UL, requestedSizeMib = 1UL) == null)
 
         val withFree = ready.copy(freeRegions = listOf(FreeRegionUi(2048UL, 4096UL), FreeRegionUi(16384UL, 4096UL)))
         val create = UiReducer.reduce(withFree, UiIntent.RequestCreatePartition(16384UL, 1024UL)).state.confirmation()
