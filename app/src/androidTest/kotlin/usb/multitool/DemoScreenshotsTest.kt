@@ -83,7 +83,12 @@ class DemoScreenshotsTest {
     }
 
     private fun clickText(label: String) {
-        composeRule.onAllNodes(hasText(label) and hasClickAction())[0].performClick()
+        val node = composeRule.onAllNodes(hasText(label) and hasClickAction())[0]
+        // Lazy-list items can exist in semantics while still off-screen; touch
+        // injection needs the node brought into view first.
+        runCatching { node.performScrollTo() }
+        composeRule.waitForIdle()
+        node.performClick()
         composeRule.waitForIdle()
     }
 
