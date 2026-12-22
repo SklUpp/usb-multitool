@@ -263,16 +263,15 @@ jobs:
           emulator-options: >-
             -no-snapshot-save -no-window -gpu swiftshader_indirect
             -noaudio -no-boot-anim -camera-back none
-          script: |
-            main_rc=0
-            ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true || main_rc=$?
-            shot_rc=0
-            ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true -Pandroid.testInstrumentationRunnerArguments.class=usb.multitool.DemoScreenshotsTest || shot_rc=$?
-            mkdir -p screenshots
-            adb pull /sdcard/Android/data/usb.multitool/files/screenshots screenshots || true
-            find screenshots -type f | sort || true
-            if [ $main_rc -ne 0 ]; then exit $main_rc; fi
-            exit $shot_rc
+          script: >
+            main_rc=0; ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true || main_rc=$?;
+            shot_rc=0; ./gradlew :app:installDebug :app:installDebugAndroidTest --no-daemon || shot_rc=$?;
+            adb shell am instrument -w -e class usb.multitool.DemoScreenshotsTest usb.multitool.test/androidx.test.runner.AndroidJUnitRunner > shot.log 2>&1;
+            cat shot.log; grep -q '^OK' shot.log || shot_rc=1;
+            mkdir -p screenshots; adb pull /sdcard/Android/data/usb.multitool/files/screenshots screenshots || true;
+            find screenshots -type f | sort || true;
+            adb uninstall usb.multitool.test || true; adb uninstall usb.multitool || true;
+            if [ "$main_rc" -ne 0 ]; then exit "$main_rc"; fi; exit "$shot_rc"
 
       - name: Upload instrumentation reports
         if: failure()

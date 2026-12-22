@@ -83,23 +83,28 @@ class DemoScreenshotsTest {
     }
 
     private fun clickText(label: String) {
-        // Lazy-list items can exist in semantics while off-screen (touch injection
-        // then fails): swipe the list until the node reports as displayed.
-        repeat(14) {
-            val node = composeRule.onAllNodes(hasText(label) and hasClickAction())[0]
-            try {
-                node.assertIsDisplayed()
-                node.performClick()
+        // Lazy-list items can exist in semantics while partially off-screen: touch
+        // injection then lands outside the window. Swipe until fully visible.
+        repeat(16) {
+            val interaction = composeRule.onAllNodes(hasText(label) and hasClickAction())[0]
+            val node = interaction.fetchSemanticsNode()
+            if (node != null && isFullyVisible(node.boundsInRoot)) {
+                interaction.performClick()
                 composeRule.waitForIdle()
                 return
-            } catch (e: AssertionError) {
-                composeRule.onAllNodes(hasScrollAction())[0]
-                    .performTouchInput { swipeUp() }
-                composeRule.waitForIdle()
             }
+            composeRule.onAllNodes(hasScrollAction())[0]
+                .performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
         }
         composeRule.onAllNodes(hasText(label) and hasClickAction())[0].performClick()
         composeRule.waitForIdle()
+    }
+
+    private fun isFullyVisible(bounds: androidx.compose.ui.geometry.Rect): Boolean {
+        val root = composeRule.onRoot().fetchSemanticsNode()?.boundsInRoot ?: return false
+        return bounds.left >= root.left && bounds.top >= root.top &&
+            bounds.right <= root.right && bounds.bottom <= root.bottom
     }
 
     private fun openTab(labelRes: Int) {
