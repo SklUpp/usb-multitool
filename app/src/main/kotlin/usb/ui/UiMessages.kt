@@ -239,10 +239,14 @@ fun UiMessage.localized(): String =
             UiMessageKey.CannotOpenUsb ->
                 stringResource(R.string.msg_cannot_open_usb)
             UiMessageKey.VolumeSyncUnconfirmed ->
-                stringResource(
-                    R.string.msg_volume_sync_unconfirmed,
-                    safeArgs.firstOrNull()?.let { ": $it" }.orEmpty(),
-                )
+                if (safeArgs.isEmpty()) {
+                    stringResource(R.string.msg_volume_sync_unconfirmed_no_cause)
+                } else {
+                    stringResource(
+                        R.string.msg_volume_sync_unconfirmed,
+                        *safeArgs.toTypedArray(),
+                    )
+                }
             UiMessageKey.EjectSucceeded ->
                 stringResource(R.string.msg_eject_succeeded, *safeArgs.toTypedArray())
             UiMessageKey.EjectStarted -> stringResource(R.string.msg_eject_started)

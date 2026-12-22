@@ -142,13 +142,17 @@ class NavigationStateBehaviorTest {
     @Test
     fun selectionTracksFilesAndFolders() {
         val state = ready().copy(
+            selectedPartitionId = "1",
+            partitions = listOf(
+                PartitionTab("1", "VENTOY", readOnly = false, startLba = 0uL, sectorCount = 2048uL),
+            ),
             filesScreen = ready().filesScreen.copy(
                 files = listOf(
                     FileEntry("dir", true, 0uL),
                     FileEntry("one.iso", false, 1uL),
                     FileEntry("two.iso", false, 2uL),
                 ),
-            )
+            ),
         )
         val selected = UiReducer.reduce(state, UiIntent.ToggleFileSelection("one.iso")).state
         assertEquals(setOf("one.iso"), selected.filesScreen.selection.names)
