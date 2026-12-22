@@ -726,16 +726,14 @@ fun FilesScreen(
             },
             iconContentColor = MaterialTheme.colorScheme.error,
             tonalElevation = 6.dp,
-            title = { Text(stringResource(R.string.action_delete)) },
+            title = { AppDialogTitle(stringResource(R.string.action_delete)) },
             text = {
                 val summary = remember(pinnedEntries) {
                     pinnedEntries.joinToString("\n") { entry ->
                         entry.name + if (entry.isDirectory) "/" else ""
                     }
                 }
-                Column(
-                    modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
-                ) {
+                AppDialogScrollBody {
                     Text(confirmText)
                     if (summary.isNotEmpty()) {
                         Text(
@@ -747,7 +745,9 @@ fun FilesScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_delete),
+                    destructive = true,
                     onClick = {
                         val live = pinned.entries(state)
                         if (pinned.matches(state) &&
@@ -761,19 +761,16 @@ fun FilesScreen(
                         pendingDeleteSelection = null
                         pendingDeleteItems = null
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
+                )
             },
             dismissButton = {
-                TextButton(
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_cancel),
                     onClick = {
                         pendingDeleteSelection = null
                         pendingDeleteItems = null
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                )
             },
         )
     }
@@ -1631,13 +1628,6 @@ private fun FolderSubblock(
                         )
                     },
                     singleLine = true,
-                    placeholder = {
-                        Text(
-                            text = searchDescription,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
                     leadingIcon = {
                         GlyphIcon(Glyph.Search, size = 20.dp)
                     },

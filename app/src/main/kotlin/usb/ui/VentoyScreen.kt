@@ -465,12 +465,6 @@ private fun VentoyToolRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            GlyphIcon(
-                glyph = Glyph.ChevronLeft,
-                size = 18.dp,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
-                modifier = Modifier.rotate(180f),
-            )
         }
     }
 }
@@ -722,16 +716,6 @@ private fun VentoyVersionRow(
                 Spacer(Modifier.width(8.dp))
                 Text(if (serverBusy) upstreamBusyLabel else checkLabel)
             }
-        }
-        if (serverBusy) {
-            Text(
-                text = upstreamBusyLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics {
-                    liveRegion = LiveRegionMode.Polite
-                },
-            )
         }
 
 

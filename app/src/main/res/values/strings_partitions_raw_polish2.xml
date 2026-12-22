@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="partitions_raw_start_units">Start unit</string>
-    <string name="partitions_raw_target_custom">Custom</string>
 </resources>

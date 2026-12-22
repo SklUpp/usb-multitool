@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +38,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -51,6 +55,8 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ModalBottomSheet
@@ -65,6 +71,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Modifier
@@ -356,24 +364,80 @@ fun PartitionsScreen(
             else -> null
         }
 
-        AppAlertDialog(
+        BasicAlertDialog(
             onDismissRequest = { createRegion = null },
-            modifier = Modifier.imePadding(),
-            tonalElevation = 6.dp,
-            title = {
-                Text(
-                    stringResource(R.string.partitions_create_title),
-                    modifier = Modifier.semantics { heading() },
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 520.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (creatableRegions.isNotEmpty()) {
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = RectangleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+            ) {
+                Scaffold(
+                    topBar = {
+                        Column {
+                            val closeLabel = stringResource(R.string.action_cancel)
+                            TopAppBar(
+                                expandedHeight = adaptiveTopAppBarHeight(),
+                                title = {
+                                    Text(
+                                        text = stringResource(R.string.partitions_create_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.semantics { heading() },
+                                    )
+                                },
+                                navigationIcon = {
+                                    IconButton(
+                                        onClick = { createRegion = null },
+                                        modifier = Modifier.semantics {
+                                            contentDescription = closeLabel
+                                        },
+                                    ) { GlyphIcon(Glyph.Close) }
+                                },
+                                actions = {
+                                    TextButton(
+                                        enabled = valid && state.actionsEnabled,
+                                        onClick = {
+                                            onIntent(
+                                                UiIntent.RequestCreatePartition(
+                                                    startLba = parsedStart!!,
+                                                    sectorCount = parsedCount!!,
+                                                    name = createName.trim().takeIf { namesSupported && it.isNotEmpty() },
+                                                    formatId = createFormatId,
+                                                    volumeLabel = if (formatSupportsLabel) createLabel.trim() else "",
+                                                ),
+                                            )
+                                            createRegion = null
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) { Text(stringResource(R.string.partitions_create_action_confirm)) }
+                                },
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ),
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    },
+                ) { inner ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(inner)
+                            .imePadding(),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .widthIn(max = 840.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                    if (creatableRegions.size > 1) {
                         val unknownRange = stringResource(R.string.ui_polish7_unknown)
                         CompactChoice(
                             options = creatableRegions.map { (candidate, candidateStart, candidateSectors) ->
@@ -508,16 +572,6 @@ fun PartitionsScreen(
                             state.diskSectorSize,
                             state.numberLocale,
                         )
-                        val previewA11y = stringResource(
-                            R.string.partitions_create_preview_a11y,
-                            partitionSizeLabel,
-                            formatMibSize(
-                                availableMib,
-                                mibSectors,
-                                state.diskSectorSize,
-                                state.numberLocale,
-                            ),
-                        )
                         val sizeSummary = stringResource(
                             R.string.partitions_create_size_summary,
                             partitionSizeLabel,
@@ -533,16 +587,6 @@ fun PartitionsScreen(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (sliderVisible) {
-                            CreateRangePreviewStrip(
-                                beforeMib = sliderStart,
-                                partitionMib = rangeSizeMib,
-                                afterMib = if (availableMib > sliderEnd) {
-                                    availableMib - sliderEnd
-                                } else {
-                                    0UL
-                                },
-                                description = previewA11y,
-                            )
                             Text(
                                 text = sizeSummary,
                                 style = MaterialTheme.typography.labelMedium.copy(
@@ -838,34 +882,10 @@ fun PartitionsScreen(
                         )
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = valid && state.actionsEnabled,
-                    onClick = {
-                        onIntent(
-                            UiIntent.RequestCreatePartition(
-                                startLba = parsedStart!!,
-                                sectorCount = parsedCount!!,
-                                name = createName.trim().takeIf { namesSupported && it.isNotEmpty() },
-                                formatId = createFormatId,
-                                volumeLabel = if (formatSupportsLabel) createLabel.trim() else "",
-                            ),
-                        )
-                        createRegion = null
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.partitions_create_action_confirm)) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { createRegion = null },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.action_cancel))
+                    }
                 }
-            },
-        )
+            }
+        }
     }
 
     val renameTarget = renameBinding?.takeIf { it.matches(state) }
@@ -2618,21 +2638,6 @@ private fun RawWriteSection(
                     customStartMib = rawSectorSize?.let { formatMibInput(aligned, it) }.orEmpty()
                     if (syncTarget) rawTargetName = matchingTargetFor(aligned).name
                 }
-                fun chooseRawTarget(target: RawTarget) {
-                    rawTargetName = target.name
-                    when (target) {
-                        RawTarget.WholeDisk -> setRawStart(0UL, syncTarget = false)
-                        RawTarget.Selected -> setRawStart(
-                            selected?.startLba ?: 0UL,
-                            syncTarget = false,
-                        )
-                        RawTarget.Free -> setRawStart(
-                            state.freeRegions.firstOrNull { it.sectorCount > 0UL }?.startLba ?: 0UL,
-                            syncTarget = false,
-                        )
-                        RawTarget.Custom -> Unit
-                    }
-                }
                 val typedCustomStart = customStart.trim().toULongOrNull()
                 val alignedCustomStart = typedCustomStart?.let { value ->
                     PartitionRangeMath.alignUp(value, rawAlignSectors)
@@ -2653,47 +2658,6 @@ private fun RawWriteSection(
                     ((plan as? RawWritePlan.Rejected)?.problems ?: emptySet())
                         .filterNot { sourceBytes == null && it == RawRangeProblem.SourceSizeUnknown }
                         .toSet()
-                val selectedTargetName = selected
-                    ?.let { partition -> partition.name.ifBlank { partition.id } }
-                    ?.takeIf { it.isNotBlank() }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    ValueChoiceChip(
-                        label = stringResource(R.string.partitions_raw_target_whole_disk),
-                        selected = rawTarget == RawTarget.WholeDisk,
-                        enabled = state.actionsEnabled,
-                        onClick = { chooseRawTarget(RawTarget.WholeDisk) },
-                    )
-                    ValueChoiceChip(
-                        label = if (selectedTargetName != null) {
-                            stringResource(
-                                R.string.partitions_raw_redesign_target_selected_named,
-                                selectedTargetName,
-                            )
-                        } else {
-                            stringResource(R.string.partitions_raw_target_selected)
-                        },
-                        selected = rawTarget == RawTarget.Selected,
-                        enabled = state.actionsEnabled && selected?.startLba != null,
-                        onClick = { chooseRawTarget(RawTarget.Selected) },
-                    )
-                    ValueChoiceChip(
-                        label = stringResource(R.string.partitions_raw_redesign_target_free),
-                        selected = rawTarget == RawTarget.Free,
-                        enabled = state.actionsEnabled &&
-                            state.freeRegions.any { it.sectorCount > 0UL },
-                        onClick = { chooseRawTarget(RawTarget.Free) },
-                    )
-                    ValueChoiceChip(
-                        label = stringResource(R.string.partitions_raw_target_custom),
-                        selected = rawTarget == RawTarget.Custom,
-                        enabled = state.actionsEnabled,
-                        onClick = { rawTargetName = RawTarget.Custom.name },
-                    )
-                }
                 if ((rawTarget == RawTarget.WholeDisk || alignedCustomStart == 0UL) &&
                     planRange == null
                 ) {
@@ -3849,38 +3813,6 @@ private fun PartitionSelectStrip(
     }
 }
 
-@Composable
-private fun CreateRangePreviewStrip(
-    beforeMib: ULong,
-    partitionMib: ULong,
-    afterMib: ULong,
-    description: String,
-) {
-    val freeColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    val partitionColor = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(6.dp)
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(20.dp)
-            .clip(shape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .semantics { contentDescription = description },
-    ) {
-        val total = beforeMib.toDouble() + partitionMib.toDouble() + afterMib.toDouble()
-        if (total <= 0.0) return@Canvas
-        drawRect(color = freeColor, size = size)
-        if (partitionMib > 0UL) {
-            val startX = size.width * (beforeMib.toDouble() / total).toFloat()
-            val width = size.width * (partitionMib.toDouble() / total).toFloat()
-            drawRect(
-                color = partitionColor,
-                topLeft = Offset(startX, 0f),
-                size = Size(width.coerceAtLeast(0f), size.height),
-            )
-        }
-    }
-}
 
 @Composable
 private fun StripLegend(

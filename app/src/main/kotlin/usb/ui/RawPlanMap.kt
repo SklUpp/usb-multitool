@@ -28,6 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -305,6 +309,19 @@ private fun RawMapTrack(
                 fractions,
             ) / widthPx.coerceAtLeast(1f)
             ).coerceIn(0f, 1f)
+        // Same magnet feedback as the create-range slider: a tick on entering a
+        // boundary snap point, silent while dragging along it.
+        val magnetHaptic = LocalHapticFeedback.current
+        var snapHit by remember { mutableStateOf(false) }
+        fun applyDrag(x: Float) {
+            val value = snappedStartFor(x)
+            val hit = value in snapPoints
+            if (hit != snapHit) {
+                snapHit = hit
+                if (hit) magnetHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            currentOnStartChange(value)
+        }
         val gestureModifier = if (enabled) {
             Modifier.pointerInput(
                 disk,
@@ -318,11 +335,11 @@ private fun RawMapTrack(
             ) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    currentOnStartChange(snappedStartFor(down.position.x))
+                    applyDrag(down.position.x)
                     down.consume()
                     horizontalDrag(down.id) { change ->
                         change.consume()
-                        currentOnStartChange(snappedStartFor(change.position.x))
+                        applyDrag(change.position.x)
                     }
                 }
             }

@@ -436,7 +436,6 @@ fun DiagnosticsScreen(
                 ?: exfatPartitions.firstOrNull()
             SectionCard(
                 title = stringResource(R.string.diagnostics_exfat_title),
-                subtitle = stringResource(R.string.diagnostics_exfat_subtitle),
                 initiallyExpanded = false,
             ) {
                 Text(
@@ -603,7 +602,6 @@ fun DiagnosticsScreen(
             item(key = "f3", contentType = "card") {
             SectionCard(
                 title = stringResource(R.string.diagnostics_f3_title),
-                subtitle = stringResource(R.string.diagnostics_f3_subtitle),
                 initiallyExpanded = false,
             ) {
                 Text(
@@ -828,7 +826,6 @@ private fun BackupRestoreCard(
     val title = stringResource(R.string.diagnostics_backup_restore_title_compact)
     SectionCard(
         title = title,
-        subtitle = stringResource(R.string.diagnostics_backup_restore_subtitle_compact),
         trailing = {
             // One help entry for the whole card: where backups go, then both restore paths.
             InfoHelpButton(
@@ -1451,16 +1448,6 @@ private fun DiagTile(
                     },
                 )
                 Spacer(Modifier.weight(1f))
-                // Decorative "start now" hint; the whole tile stays the only click target.
-                GlyphIcon(
-                    glyph = Glyph.Play,
-                    size = 18.dp,
-                    tint = if (highlighted) {
-                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
             }
             Text(
                 text = title,

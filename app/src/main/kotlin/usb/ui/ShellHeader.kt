@@ -180,9 +180,6 @@ internal fun ShellHeader(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 },
-                                trailingIcon = {
-                                    AppIcon(AppGlyph.Copy, contentDescription = null)
-                                },
                                 onClick = {
                                     moreOpen = false
                                     clipboard?.setPrimaryClip(

@@ -5,8 +5,6 @@
     <string name="partitions_raw_redesign_source">Source</string>
     <string name="partitions_raw_redesign_destination">Destination</string>
     <string name="partitions_raw_redesign_replace">Replace image</string>
-    <string name="partitions_raw_redesign_target_selected_named">Selected partition (%1$s)</string>
-    <string name="partitions_raw_redesign_target_free">Free space</string>
     <!-- One-line target summary: LBA start–end, sectors, write size. -->
     <string name="partitions_raw_redesign_range">LBA %1$s–%2$s, %3$s sectors, %4$s</string>
     <string name="partitions_raw_redesign_range_no_size">LBA %1$s–%2$s, %3$s sectors</string>

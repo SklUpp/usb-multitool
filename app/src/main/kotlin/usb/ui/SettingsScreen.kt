@@ -68,12 +68,6 @@ internal fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        AppIcon(
-                            glyph = AppGlyph.Info,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         Text(
                             text = stringResource(R.string.settings_performance_busy_hint),
                             style = MaterialTheme.typography.bodySmall,
@@ -187,12 +181,6 @@ private fun AboutLinkRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
-            )
-            AppIcon(
-                glyph = AppGlyph.ChevronRight,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
