@@ -16,8 +16,6 @@
         <item quantity="many">%1$d спец.</item>
         <item quantity="other">%1$d спец.</item>
     </plurals>
-    <!-- Счётчик в подзаголовке: «N разделов (M спец.)». -->
-    <string name="partitions_layout_count_with_special">%1$s (%2$s)</string>
     <!-- Одна синхронизированная mono-строка диапазона. -->
     <!-- Фаза операции пока идут Write/Sync/Verify. -->
     <string name="op_phase_write">Запись</string>

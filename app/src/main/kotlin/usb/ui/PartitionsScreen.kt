@@ -464,10 +464,7 @@ fun PartitionsScreen(
                             } else {
                                 stringResource(R.string.partitions_create_no_aligned_space)
                             },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontFeatureSettings = "tnum",
-                            ),
+                            style = MaterialTheme.typography.bodySmall.monoTnum(),
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
@@ -501,10 +498,7 @@ fun PartitionsScreen(
                                 formatGroupedULong(regionBase),
                                 formatGroupedULong(freeEndInclusive),
                             ),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontFeatureSettings = "tnum",
-                            ),
+                            style = MaterialTheme.typography.labelMedium.monoTnum(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.semantics {
                                 liveRegion = LiveRegionMode.Polite
@@ -589,10 +583,7 @@ fun PartitionsScreen(
                             if (sliderVisible) {
                             Text(
                                 text = sizeSummary,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontFeatureSettings = "tnum",
-                                ),
+                                style = MaterialTheme.typography.labelMedium.monoTnum(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             RangeSlider(
@@ -859,14 +850,12 @@ fun PartitionsScreen(
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 isError = labelProblem != null,
-                                supportingText = {
-                                    Text(
-                                        if (labelProblem != null) {
-                                            stringResource(R.string.ui_partitions_label_invalid)
-                                        } else {
-                                            stringResource(R.string.partitions_volume_label_support)
-                                        },
-                                    )
+                                supportingText = if (labelProblem != null) {
+                                    {
+                                        Text(stringResource(R.string.ui_partitions_label_invalid))
+                                    }
+                                } else {
+                                    null
                                 },
                             )
                         }
@@ -1016,21 +1005,18 @@ fun PartitionsScreen(
                 }
             }
             item(key = "layout-summary", contentType = "summary") {
-                val partitionCount = pluralStringResource(
-                    R.plurals.partitions_count_label,
-                    state.partitions.size,
-                    state.partitions.size,
-                )
                 val specialCount = state.partitions.count { it.special }
-                val countLabel = stringResource(
-                    R.string.partitions_layout_count_with_special,
-                    partitionCount,
+                // Bare partition count lives in the list header below (heading);
+                // keep only the special-partition count here to avoid duplication.
+                val countLabel = if (specialCount > 0) {
                     pluralStringResource(
                         R.plurals.partitions_layout_special_count,
                         specialCount,
                         specialCount,
-                    ),
-                )
+                    )
+                } else {
+                    null
+                }
                 val schemeNeedsAttention = !state.partitionTableRecognized ||
                     state.partitionTableDamaged
                 val advancedExpanded = schemeNeedsAttention || schemeAdvancedExpanded
@@ -1073,11 +1059,13 @@ fun PartitionsScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.semantics { heading() },
                                 )
-                                Text(
-                                    text = countLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                countLabel?.let { label ->
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1770,10 +1758,7 @@ private fun SelectedPartitionCard(
                     usage?.let { text ->
                         Text(
                             text = text,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontFeatureSettings = "tnum",
-                            ),
+                            style = MaterialTheme.typography.labelSmall.monoTnum(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -2294,7 +2279,7 @@ private fun FactRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp)
+            .heightIn(min = 48.dp)
             .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2359,9 +2344,7 @@ private fun RawWriteSection(
             if (!hasImage) {
                 Text(
                     text = stringResource(R.string.wave4_file_not_selected),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
+                    style = MaterialTheme.typography.bodySmall.monoTnum(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Button(
@@ -2434,9 +2417,7 @@ private fun RawWriteSection(
                                     state.imageUri?.let { path ->
                                         Text(
                                             text = normalizedRestorePath(path),
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                            ),
+                                            style = MaterialTheme.typography.bodySmall.monoTnum(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
@@ -2456,10 +2437,7 @@ private fun RawWriteSection(
                                             )
                                         }
                                     },
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontFeatureSettings = "tnum",
-                                    ),
+                                    style = MaterialTheme.typography.labelSmall.monoTnum(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -2475,7 +2453,7 @@ private fun RawWriteSection(
                                 },
                                 enabled = state.operation?.state != OperationState.Running &&
                                     state.operation?.state != OperationState.Queued,
-                                modifier = Modifier.semantics { contentDescription = clearA11y },
+                                modifier = Modifier.size(48.dp).semantics { contentDescription = clearA11y },
                             ) {
                                 GlyphIcon(glyph = Glyph.Close)
                             }
@@ -2928,10 +2906,7 @@ private fun RawWriteSection(
                         val startLbaText = formatGroupedULong(range.startLba)
                         val endLbaText = formatGroupedULong(end)
                         val countText = formatGroupedULong(range.sectorCount)
-                        val monoFacts = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontFeatureSettings = "tnum",
-                        )
+                        val monoFacts = MaterialTheme.typography.labelSmall.monoTnum()
                         val sectorBytes = sectorSize.coerceAtLeast(1).toULong()
                         val sizeText = if (range.sectorCount <= ULong.MAX_VALUE / sectorBytes) {
                             val writeBytes = range.sectorCount * sectorBytes
@@ -3420,9 +3395,7 @@ private fun SchemeSwitchButton(
                     fromScheme,
                     targetName,
                 ),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = FontFamily.Monospace,
-                ),
+                style = MaterialTheme.typography.labelMedium.monoTnum(),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 softWrap = false,

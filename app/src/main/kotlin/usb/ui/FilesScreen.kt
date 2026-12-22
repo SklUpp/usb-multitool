@@ -933,9 +933,7 @@ private fun FilesPickActionBar(
                         text = selectedName?.let {
                             folderPathLabel(state.filesScreen.currentPath) + it
                         } ?: stringResource(R.string.wave4_file_not_selected),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
+                        style = MaterialTheme.typography.bodySmall.monoTnum(),
                         color = if (selectedName != null) {
                             MaterialTheme.colorScheme.onSurface
                         } else {
@@ -2023,10 +2021,7 @@ internal fun PartitionDropdown(
                     triggerUsageText?.let {
                         Text(
                             text = it,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontFeatureSettings = "tnum",
-                            ),
+                            style = MaterialTheme.typography.labelSmall.monoTnum(),
                             color = supportingColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -2222,10 +2217,7 @@ private fun PartitionSummaryRow(
             usage?.let {
                 Text(
                     text = it,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                    ),
+                    style = MaterialTheme.typography.labelSmall.monoTnum(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -2287,10 +2279,7 @@ private fun PartitionOptionRow(
             usage?.let {
                 Text(
                     text = it,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                    ),
+                    style = MaterialTheme.typography.labelSmall.monoTnum(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     softWrap = true,
                 )
@@ -2303,10 +2292,7 @@ private fun PartitionOptionRow(
                 )?.let {
                     Text(
                         text = it,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontFeatureSettings = "tnum",
-                        ),
+                        style = MaterialTheme.typography.labelSmall.monoTnum(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -2432,10 +2418,7 @@ private fun FileRow(
     val folderTypeLabel = stringResource(R.string.files_preview_type_folder)
     val bodySmall = MaterialTheme.typography.bodySmall
     val sizeTextStyle = remember(bodySmall) {
-        bodySmall.copy(
-            fontFamily = FontFamily.Monospace,
-            fontFeatureSettings = "tnum",
-        )
+        bodySmall.monoTnum()
     }
     val effectiveRowColors = rowColors ?: ListItemDefaults.colors().copy(
         containerColor = if (isSelected) {
@@ -2806,9 +2789,7 @@ private fun FilePreviewSheet(
                 ) { _, line ->
                     Text(
                         text = line,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
+                        style = MaterialTheme.typography.bodySmall.monoTnum(),
                     )
                 }
                 if (preview.truncated) {
@@ -2954,10 +2935,7 @@ private fun FileActionSheet(
                     Text(
                         DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontFeatureSettings = "tnum",
-                        ),
+                        style = MaterialTheme.typography.bodySmall.monoTnum(),
                     )
                 },
                 colors = ListItemDefaults.colors(

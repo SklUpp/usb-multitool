@@ -263,7 +263,12 @@ jobs:
           emulator-options: >-
             -no-snapshot-save -no-window -gpu swiftshader_indirect
             -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true
+            ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true -Pandroid.testInstrumentationRunnerArguments.class=usb.multitool.DemoScreenshotsTest
+            mkdir -p screenshots
+            adb pull /sdcard/Android/data/usb.multitool/files/screenshots screenshots || true
+            ls -la screenshots || true
 
       - name: Upload instrumentation reports
         if: failure()
@@ -274,6 +279,14 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn
+
+      - name: Upload UI screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ui-screenshots
+          path: screenshots/
           if-no-files-found: warn
 
   publish-debug-release:
@@ -300,6 +313,10 @@ jobs:
           out="dist/usb-multitool-debug.apk"
           cp "$apk" "$out"
           (cd dist && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
+          gh run download "$RUN_ID" -n ui-screenshots -D screenshots-raw || true
+          if find screenshots-raw -name '*.png' -type f 2>/dev/null | grep -q .; then
+            (cd screenshots-raw && zip -qr ../dist/ui-screenshots.zip . -i '*.png')
+          fi
 
       - name: Publish debug prerelease
         env:
@@ -314,6 +331,7 @@ jobs:
             "$GITHUB_REF_NAME" "$GITHUB_SHA" "$sha256" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "$GITHUB_RUN_ID")
           title="Debug Latest ($short)"
           assets=(dist/usb-multitool-debug.apk dist/usb-multitool-debug.apk.sha256)
+          if [ -f dist/ui-screenshots.zip ]; then assets+=(dist/ui-screenshots.zip); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
               -f "sha=${GITHUB_SHA}" -F force=true >/dev/null

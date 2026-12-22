@@ -904,9 +904,7 @@ private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
                         decision.imagePaths.forEach { path ->
                             Text(
                                 text = path,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                ),
+                                style = MaterialTheme.typography.labelSmall.monoTnum(),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -1011,9 +1009,7 @@ private fun VentoyApplyDecisionDialog(
                             )
                             Text(
                                 text = sourceText,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                ),
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -1023,9 +1019,7 @@ private fun VentoyApplyDecisionDialog(
                     item(key = "device-identity") {
                         Text(
                             text = deviceIdentity,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -1033,9 +1027,7 @@ private fun VentoyApplyDecisionDialog(
                 item(key = "destination") {
                     Text(
                         text = destinationText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
+                            style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -1061,9 +1053,7 @@ private fun VentoyApplyDecisionDialog(
                 ) { _, (key, value) ->
                     Text(
                         text = "$key = ${controlValueText(key, value, removeLabel)}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
+                        style = MaterialTheme.typography.labelSmall.monoTnum(),
                     )
                 }
             }
@@ -1128,7 +1118,7 @@ private fun DestructiveDecisionDialog(
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .heightIn(max = 280.dp),
+                        .heightIn(max = AppDialogBodyMaxHeight),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     itemsIndexed(
@@ -1139,9 +1129,7 @@ private fun DestructiveDecisionDialog(
                         Text(
                             text = line.text,
                             style = if (line.monospace) {
-                                MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                )
+                                MaterialTheme.typography.labelSmall.monoTnum()
                             } else {
                                 MaterialTheme.typography.bodyMedium
                             },
@@ -1399,36 +1387,6 @@ internal fun OperationAction(
     }
 }
 
-enum class ActionListLayout { Column, Row }
-
-/**
- * Shared action list for repeated action buttons / button pairs, laid out
- * vertically in a Column or horizontally in a Row.
- */
-@Composable
-internal fun ActionList(
-    items: List<@Composable () -> Unit>,
-    layout: ActionListLayout = ActionListLayout.Column,
-    modifier: Modifier = Modifier,
-    spacing: Dp = 8.dp,
-) {
-    if (layout == ActionListLayout.Column) {
-        Column(
-            modifier = modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(spacing),
-        ) {
-            items.forEach { it() }
-        }
-    } else {
-        Row(
-            modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items.forEach { it() }
-        }
-    }
-}
 
 @Composable
 private fun RunningExitAlertDialog(
@@ -1678,10 +1636,7 @@ private fun JournalLine(
             append(row.text)
         }
     }
-    val rowStyle = MaterialTheme.typography.labelSmall.copy(
-        fontFamily = FontFamily.Monospace,
-        fontFeatureSettings = "tnum",
-    )
+    val rowStyle = MaterialTheme.typography.labelSmall.monoTnum()
     if (dateLabel == null) {
         Text(
             text = annotated,

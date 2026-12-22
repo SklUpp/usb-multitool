@@ -387,10 +387,7 @@ internal fun InfoRow(
         Text(
             text = value,
             style = if (monospaceValue) {
-                MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontFeatureSettings = "tnum",
-                )
+                MaterialTheme.typography.bodySmall.monoTnum()
             } else {
                 MaterialTheme.typography.bodySmall
             },
@@ -401,6 +398,13 @@ internal fun InfoRow(
         )
     }
 }
+
+/** Canonical monospace value treatment shared by every numeric/path site. */
+internal fun androidx.compose.ui.text.TextStyle.monoTnum(): androidx.compose.ui.text.TextStyle = copy(
+    fontFamily = FontFamily.Monospace,
+    fontWeight = FontWeight.SemiBold,
+    fontFeatureSettings = "tnum",
+)
 
 @Composable
 internal fun SwitchRow(
@@ -793,7 +797,7 @@ internal fun InfoHelpButton(infoTitle: String, infoText: String) {
             ) {
                 Text(
                     text = infoTitle,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() },
                 )
                 Column(
@@ -804,7 +808,7 @@ internal fun InfoHelpButton(infoTitle: String, infoText: String) {
                 ) {
                     val blocks = remember(infoText) { helpBlocks(infoText) }
                     blocks.forEach { block ->
-                        Text(text = block)
+                        Text(text = block, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 FilledTonalButton(

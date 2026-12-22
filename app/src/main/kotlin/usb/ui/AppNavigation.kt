@@ -356,9 +356,7 @@ internal fun SmartDetailsRoute(
                                 )
                                 Text(
                                     text = smartAttributeValue(row),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                    ),
+                                    style = MaterialTheme.typography.bodyMedium.monoTnum(),
                                 )
                                 row.note?.takeIf { it.isNotBlank() }?.let { note ->
                                     Text(
@@ -485,6 +483,7 @@ private fun SmartHealthRow(
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
             color = color,
         )
     }
@@ -690,9 +689,7 @@ internal fun VentoyMokGuideRoute(
                             SelectionContainer {
                                 Text(
                                     text = VentoyMokCertPath,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                    ),
+                                    style = MaterialTheme.typography.bodyMedium.monoTnum(),
                                 )
                             }
                         }

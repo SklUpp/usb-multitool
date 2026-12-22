@@ -198,7 +198,6 @@ private fun BackupActionCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = explainer,
@@ -648,7 +647,6 @@ fun DiagnosticsScreen(
                             Text(
                                 text = stringResource(R.string.diagnostics_f3_result_title),
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
                                 color = if (f3Ok) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
