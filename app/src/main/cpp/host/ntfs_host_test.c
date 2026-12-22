@@ -364,15 +364,16 @@ int main(int argc, char **argv)
 
         /* Fail reads of the root directory's non-resident $I30 index blocks:
          * pathname resolution and the per-entry stat reads stay intact. */
-        NtfsVolumeContext *vctx_dir = (NtfsVolumeContext *)(uintptr_t)vol;
-        ntfs_inode *root_ni = ntfs_pathname_to_inode(vctx_dir->vol, NULL, "/");
+        ntfs_volume *vol_dir = ntfs_engine_test_volume(vol);
+        assert(vol_dir != NULL);
+        ntfs_inode *root_ni = ntfs_pathname_to_inode(vol_dir, NULL, "/");
         assert(root_ni != NULL);
         ntfs_attr *ia = ntfs_attr_open(root_ni, AT_INDEX_ALLOCATION, NTFS_INDEX_I30, 4);
         assert(ia != NULL); /* directory entries must have spilled out of the index root */
         assert(ntfs_attr_map_runlist(ia, 0) == 0);
         LCN lcn = ntfs_rl_vcn_to_lcn(ia->rl, 0);
         assert(lcn >= 0);
-        uint64_t idx_lba = (uint64_t)lcn * vctx_dir->vol->cluster_size / sector_size;
+        uint64_t idx_lba = (uint64_t)lcn * vol_dir->cluster_size / sector_size;
         fctx.fail_lba_from = idx_lba;
         fctx.fail_lba_to = idx_lba + (uint64_t)(ia->data_size / (s64)sector_size);
         assert(fctx.fail_lba_to > fctx.fail_lba_from);
@@ -391,9 +392,10 @@ int main(int argc, char **argv)
     }
 
     /* 8. Mark volume dirty and close */
-    NtfsVolumeContext *vctx = (NtfsVolumeContext *)(uintptr_t)vol;
-    vctx->vol->flags |= VOLUME_IS_DIRTY;
-    rc = ntfs_volume_write_flags(vctx->vol, vctx->vol->flags);
+    ntfs_volume *vctx_vol = ntfs_engine_test_volume(vol);
+    assert(vctx_vol != NULL);
+    vctx_vol->flags |= VOLUME_IS_DIRTY;
+    rc = ntfs_volume_write_flags(vctx_vol, vctx_vol->flags);
     assert(rc == 0);
     rc = ntfs_engine_close(vol);
     assert(rc == 0);

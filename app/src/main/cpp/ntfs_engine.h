@@ -109,6 +109,10 @@ int ntfs_engine_rename(uint64_t vol_handle, const char *from, const char *to);
 void ntfs_test_set_fail_rename_unlink(int enabled);
 /* Host-test only: force still_from lookup to fail as I/O (ambiguous). */
 void ntfs_test_set_fail_still_from_lookup(int enabled);
+/* Host-test only: resolve a volume handle to its ntfs_volume (handles are
+ * generation-tagged registry ids, not raw pointers). */
+typedef struct _ntfs_volume ntfs_volume;
+ntfs_volume *ntfs_engine_test_volume(uint64_t vol_handle);
 #endif
 
 

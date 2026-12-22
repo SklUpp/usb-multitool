@@ -470,6 +470,14 @@ static void ntfs_drop_handle(NtfsVolumeContext *v)
     pthread_mutex_unlock(&g_ntfs_registry_mu);
 }
 
+#ifdef NTFS_TEST_HOOKS
+ntfs_volume *ntfs_engine_test_volume(uint64_t vol_handle)
+{
+    NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
+    return v != NULL ? v->vol : NULL;
+}
+#endif
+
 static NtfsVolumeContext *alloc_volume_ctx(uint64_t block_handle)
 {
     UsbBlockOps bops_snapshot;
