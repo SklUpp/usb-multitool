@@ -265,10 +265,12 @@ jobs:
             -noaudio -no-boot-anim -camera-back none
           script: |
             ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true
-            ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true -Pandroid.testInstrumentationRunnerArguments.class=usb.multitool.DemoScreenshotsTest
+            shot_rc=0
+            ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true -Pandroid.testInstrumentationRunnerArguments.class=usb.multitool.DemoScreenshotsTest || shot_rc=$?
             mkdir -p screenshots
             adb pull /sdcard/Android/data/usb.multitool/files/screenshots screenshots || true
             ls -la screenshots || true
+            exit $shot_rc
 
       - name: Upload instrumentation reports
         if: failure()

@@ -3,19 +3,24 @@ package usb.multitool
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import androidx.compose.ui.test.swipeUp
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -25,9 +30,11 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Captures the five main surfaces in demo mode (fake stick, no hardware) as PNGs
- * under `<externalFiles>/screenshots/` for the CI `ui-screenshots` artifact.
- * Visual smoke only — assertions stay at "screen rendered" level.
+ * Captures the main surfaces and nested screens in demo mode (fake stick, no
+ * hardware) as PNGs under `<externalFiles>/screenshots/` for the CI
+ * `ui-screenshots` artifact. Visual smoke only — assertions stay at
+ * "screen rendered" level. Editor dialogs that need a loaded Ventoy document
+ * are out of scope: the demo seed has no document.
  */
 @RunWith(AndroidJUnit4::class)
 class DemoScreenshotsTest {
@@ -75,25 +82,93 @@ class DemoScreenshotsTest {
         }
     }
 
-    private fun openTab(labelRes: Int, fileName: String, markerRes: Int) {
-        val label = string(labelRes)
+    private fun clickText(label: String) {
         composeRule.onAllNodes(hasText(label) and hasClickAction())[0].performClick()
-        awaitText(string(markerRes))
-        saveScreenshot(fileName)
+        composeRule.waitForIdle()
+    }
+
+    private fun openTab(labelRes: Int) {
+        clickText(string(labelRes))
+    }
+
+    /** For Column+verticalScroll screens every node is composed; scroll action works directly. */
+    private fun scrollToText(label: String) {
+        composeRule.onAllNodesWithText(label)[0].performScrollTo()
+        composeRule.waitForIdle()
+    }
+
+    /** LazyColumn composes only visible items: swipe the list until the marker appears. */
+    private fun scrollLazyUntilText(label: String) {
+        repeat(16) {
+            if (composeRule.onAllNodesWithText(label, substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            ) {
+                return
+            }
+            composeRule.onAllNodes(hasScrollAction())[0]
+                .performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithText(label).assertIsDisplayed()
+    }
+
+    private fun pressBack() {
+        scenario?.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
     }
 
     @Test
     fun captureMainScreensInDemoMode() {
         awaitText(string(R.string.tab_partitions))
 
-        openTab(R.string.tab_partitions, "01-partitions.png", R.string.partitions_layout_title)
-        openTab(R.string.tab_files, "02-files.png", R.string.tab_files)
-        openTab(R.string.tab_ventoy, "03-ventoy.png", R.string.tab_ventoy)
-        openTab(R.string.tab_diagnostics, "04-diagnostics.png", R.string.tab_diagnostics)
-        val settingsLabel = string(R.string.settings_title_screen)
-        composeRule.onAllNodes(hasContentDescription(settingsLabel) and hasClickAction())[0]
-            .performClick()
-        awaitText(string(R.string.settings_demo_title))
-        saveScreenshot("05-settings.png")
+        // Partitions root + create editor + RawWrite section.
+        openTab(R.string.tab_partitions)
+        awaitText(string(R.string.partitions_layout_title))
+        saveScreenshot("01-partitions.png")
+
+        clickText(string(R.string.partitions_create_action))
+        awaitText(string(R.string.partitions_create_title))
+        saveScreenshot("02-partition-create.png")
+        composeRule.onAllNodes(
+            hasContentDescription(string(R.string.action_cancel)) and hasClickAction(),
+        )[0].performClick()
+        composeRule.waitForIdle()
+
+        scrollLazyUntilText(string(R.string.partitions_raw_redesign_title))
+        saveScreenshot("03-partitions-raw.png")
+
+        // Files root + seeded folder.
+        openTab(R.string.tab_files)
+        awaitText(string(R.string.tab_files))
+        saveScreenshot("04-files.png")
+        clickText("ISOs")
+        composeRule.waitForIdle()
+        saveScreenshot("05-files-folder.png")
+        pressBack()
+
+        // Ventoy root + global settings card area.
+        openTab(R.string.tab_ventoy)
+        awaitText(string(R.string.tab_ventoy))
+        saveScreenshot("06-ventoy.png")
+        scrollToText(string(R.string.settings_title))
+        saveScreenshot("07-ventoy-settings.png")
+
+        // Diagnostics root + F3 / Backups sections.
+        openTab(R.string.tab_diagnostics)
+        awaitText(string(R.string.tab_diagnostics))
+        saveScreenshot("08-diagnostics.png")
+        scrollToText(string(R.string.diagnostics_f3_title))
+        saveScreenshot("09-diagnostics-f3.png")
+        scrollToText(string(R.string.diagnostics_backups_title))
+        saveScreenshot("10-diagnostics-backups.png")
+
+        // Settings + demo section.
+        composeRule.onAllNodes(
+            hasContentDescription(string(R.string.settings_title_screen)) and hasClickAction(),
+        )[0].performClick()
+        awaitText(string(R.string.settings_appearance_title))
+        saveScreenshot("11-settings.png")
+        scrollToText(string(R.string.settings_demo_title))
+        saveScreenshot("12-settings-demo.png")
     }
 }

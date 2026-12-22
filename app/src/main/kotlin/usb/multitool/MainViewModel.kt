@@ -824,6 +824,11 @@ class MainViewModel(
             syncProgressFlow()
             return
         }
+        // While demo mode seeds a fake stick, real attach/scan events must not wipe
+        // it (an emulator startup scan would otherwise clear the fake partitions).
+        if (state.demoMode && intent is UiIntent.DeviceChanged) {
+            return
+        }
         // Keep the out-of-state journal current before any reducer work: append/clear
         // never touch AppUiState, so a log line cannot republish the root shell state.
         // Lines appended while an operation is live carry its token for the status dialog.
