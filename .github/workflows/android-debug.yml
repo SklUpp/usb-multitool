@@ -264,12 +264,14 @@ jobs:
             -no-snapshot-save -no-window -gpu swiftshader_indirect
             -noaudio -no-boot-anim -camera-back none
           script: |
-            ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true
+            main_rc=0
+            ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true || main_rc=$?
             shot_rc=0
             ./gradlew :app:connectedDebugAndroidTest --no-daemon -PemulatorX86Only=true -Pandroid.testInstrumentationRunnerArguments.class=usb.multitool.DemoScreenshotsTest || shot_rc=$?
             mkdir -p screenshots
             adb pull /sdcard/Android/data/usb.multitool/files/screenshots screenshots || true
-            ls -la screenshots || true
+            find screenshots -type f | sort || true
+            if [ $main_rc -ne 0 ]; then exit $main_rc; fi
             exit $shot_rc
 
       - name: Upload instrumentation reports
