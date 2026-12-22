@@ -10,8 +10,6 @@
     <string name="vd_plugins_menu_alias_half">Для псевдонима меню нужны и путь к образу, и текст в меню — или ни одного.</string>
     <string name="vd_plugins_injection_half">Для внедрения нужны и путь к образу, и путь к архиву — или ни одного.</string>
 
-    <!-- Пояснение к действиям версии Ventoy. -->
-    <string name="vd_version_actions_note">Обновление сохраняет файлы на разделе данных. Установка стирает весь накопитель.</string>
 
     <!-- Разделы диагностики: копия, восстановление, ремонт GPT. -->
     <string name="vd_diag_section_backup">Резервная копия</string>

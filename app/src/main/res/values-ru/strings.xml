@@ -55,7 +55,6 @@
     <string name="action_cancel">Отмена</string>
     <string name="action_rename">Переименовать</string>
     <string name="action_set_label">Задать метку</string>
-    <string name="shell_eject_wait">Дождитесь завершения текущей операции</string>
     <string name="operation_in_progress_title">Операция выполняется</string>
     <string name="operation_in_progress_body">Передача или запись ещё идёт. Возврат назад прервёт её. Отмените операцию или останьтесь на этом экране.</string>
     <string name="operation_cannot_cancel_body">Эту операцию нельзя отменить. Дождитесь её завершения, прежде чем покинуть экран.</string>
@@ -72,8 +71,6 @@
     <string name="partitions_region_label">Регион</string>
     <string name="partitions_create_action">Создать раздел…</string>
     <string name="partitions_create_unrecognized">Таблица разделов не распознана; сначала подготовьте диск в разделе «Диагностика».</string>
-    <string name="partitions_raw_write_expand">Показать параметры прямой записи</string>
-    <string name="partitions_raw_write_collapse">Скрыть параметры прямой записи</string>
     <string name="partitions_capacity_unknown">Ёмкость неизвестна</string>
     <string name="partitions_disk_usage">Используется %1$s из %2$s (%3$.1f%%)</string>
     <string name="partitions_disk_sectors">Используется %1$d из %2$d секторов</string>
@@ -193,7 +190,6 @@
     <string name="usb_empty_checklist_title">Проверьте перед подключением</string>
     <string name="usb_empty_checklist_otg">Адаптер или кабель USB OTG поддерживает передачу данных, а не только зарядку.</string>
     <string name="usb_empty_checklist_power">Для дисков без своего питания используйте хаб с питанием.</string>
-    <string name="usb_empty_checklist_android">Android запросит доступ к USB — разрешите его для приложения.</string>
     <string name="usb_empty_filesystems">Поддерживаемые ФС: FAT, exFAT, NTFS, ext4.</string>
     <string name="usb_empty_bot_note">Приложение использует USB BOT (bulk-only transport). Мосты только с UAS не поддерживаются.</string>
     <string name="usb_empty_grant">Разрешить доступ к USB</string>
@@ -294,7 +290,6 @@
     <string name="confirm_ack">Понимаю, что данные будут удалены.</string>
     <string name="confirm_ack_repair">Подтверждаю перенос заголовка резервной GPT в конец диска.</string>
     <string name="partitions_raw_write_action">Записать образ на носитель…</string>
-    <string name="partitions_raw_overwrite_note">Запись перезапишет выбранный диапазон на носителе и потребует подтверждения.</string>
     <string name="partitions_raw_write_title">Посекторная запись файла</string>
     <string name="raw_write_geometry_unavailable">Геометрия диска недоступна: валидация диапазона невозможна, запись заблокирована.</string>
     <string name="raw_write_start_label">Начальный LBA</string>
@@ -336,11 +331,9 @@
     <string name="raw_map_overlaps_title">Пересечения с разделами</string>
     <string name="raw_map_summary_start_only">Начало: LBA %1$d. Конец — по размеру образа.</string>
     <string name="partitions_raw_info_title">Посекторная запись</string>
+    <string name="partitions_raw_info_text">Пишет секторы напрямую: раздел и файловая система не создаются, байты не видны как файлы. Диапазон следует размеру образа; перетащите маркер или введите начальный LBA (привязка к разделам и сетке 1 МиБ). Запись перезапишет выбранный диапазон после подтверждения. Примеры: Linux ISO → раздел или свободный диапазон; Windows ISO → весь диск; прошивка → точный диапазон из документации.</string>
     <string name="raw_map_metadata_hybrid">Обнаружен гибридный MBR: список пересечений с разделами может быть неполным.</string>
     <string name="raw_map_metadata_backup_unknown">Смещение резервной GPT неизвестно: список пересечений может быть неполным.</string>
-    <string name="raw_map_snap_hint">Размер диапазона фиксируется объёмом образа. Нажмите или перетащите маркер на карте, чтобы изменить начальный LBA с привязкой к границам разделов и сетке 1 МиБ. Точный сектор можно ввести в поле начала.</string>
-    <string name="partitions_raw_write_subtitle">Пишет на сам носитель, не в файловую систему.</string>
-    <string name="raw_write_not_partition_note">Посекторная запись не создаёт раздел и файловую систему. Записанные байты не видны как файлы; читать их можно только проверкой диапазона или восстановлением.</string>
     <string name="partitions_delete_staged">Удалить подготовленный файл</string>
     <string name="partitions_gpt_repair">Исправить резервную GPT…</string>
     <string name="partitions_repair_title">Восстановление</string>
@@ -351,7 +344,6 @@
     <string name="ventoy_wipe_warning">Установка Ventoy стирает все данные на целевом устройстве; обновление сохраняет раздел данных. Сначала сохраните нужные файлы.</string>
     <string name="ventoy_version_subtitle">Версия</string>
     <string name="ventoy_help_title">Установка и обновление Ventoy</string>
-    <string name="ventoy_help_text">Установка начисто форматирует флешку. Обновление сохраняет файлы на разделе данных.</string>
     <string name="ventoy_help_details">Релизы Ventoy кэшируются на телефоне и проверяются по SHA-256.</string>
 
     <string name="ventoy_version_bundled">В пакете</string>
@@ -421,13 +413,13 @@
     <string name="diagnostics_gpt_copy_hint">Сохранить структуру</string>
     <string name="diagnostics_rescue_title">Восстановление из образа</string>
     <string name="diagnostics_rescue_subtitle">Геометрия должна совпадать с образом.</string>
-    <string name="diagnostics_rescue_note">Посекторное восстановление сверяет USB Serial, Disk ID и размер сектора накопителя с метаданными образа. Запись производится строго в диапазоны, зафиксированные в карте сбоев (.map), с повторной проверкой контрольных сумм. Не изменяйте исходный файл образа до окончания процесса.</string>
+    <string name="diagnostics_rescue_note">Восстановление сверяет Serial, Disk ID и размер сектора, пишет только диапазоны .map и перепроверяет контрольные суммы. Не изменяйте образ во время восстановления.</string>
     <string name="diagnostics_image_named">Образ: %1$s</string>
     <string name="diagnostics_pick_image">Выбрать образ…</string>
     <string name="diagnostics_pick_restore_file">Выбрать образ или карту</string>
     <string name="diagnostics_map_named">Карта: %1$s</string>
     <string name="diagnostics_pick_map">Выбрать карту…</string>
-    <string name="diagnostics_gpt_restore_info_text">Восстановление GPT перезаписывает критические секторы разметки: LBA 1–33 (основная таблица) и LBA в конце диска (резервная копия) из сохранённого файла дампа. Используйте дампы только от накопителей с абсолютно идентичной геометрией и размером сектора.</string>
+    <string name="diagnostics_gpt_restore_info_text">Пишет секторы основной (LBA 1–33) и резервной GPT из дампа. Используйте только дампы с диска с той же геометрией и размером сектора.</string>
     <string name="diagnostics_inspection_unavailable">Данные недоступны — файл будет проверен ещё раз при восстановлении.</string>
     <string name="diagnostics_inspection_failed">Выбранный файл отклонён: %1$s</string>
     <string name="diagnostics_file_size">Размер исходного файла: %1$s</string>
@@ -491,7 +483,6 @@
     <string name="msg_smart_read_starting">Чтение SMART…</string>
     <string name="msg_smart_result">SMART %1$s, модель %2$s, атрибутов %3$d, переназначено %4$s, сумма %5$s.</string>
 
-    <string name="msg_invalid_folder_name">Имя не должно быть пустым, начинаться или заканчиваться пробелом, содержать / или \\ и быть «.» или «..»</string>
     <string name="msg_select_entry_to_delete">Выберите элемент для удаления</string>
     <string name="msg_select_file_to_download">Выберите файл для сохранения</string>
     <string name="msg_select_partition_first">Сначала выберите раздел</string>
@@ -566,8 +557,7 @@
     <string name="msg_deleted_path">Удалено: %1$s</string>
     <string name="msg_uploaded_file">Загружено %1$s в %2$s</string>
     <string name="msg_cannot_open_usb">Не удалось открыть USB-устройство</string>
-    <string name="msg_volume_sync_unconfirmed">Синхронизация тома не подтверждена: %1$s. Отключите диск, полностью закройте приложение и откройте его заново перед записью.</string>
-    <string name="msg_volume_sync_unconfirmed_no_cause">Синхронизация тома не подтверждена. Отключите диск, полностью закройте приложение и откройте его заново перед записью.</string>
+    <string name="msg_volume_sync_unconfirmed">Синхронизация тома не подтверждена%1$s. Отключите диск, полностью закройте приложение и откройте его заново перед записью.</string>
     <string name="msg_delete_staging_failed">Не удалось удалить неиспользуемый файл подготовки: %1$s.</string>
     <string name="msg_success">Готово</string>
     <string name="msg_read_scan_result">Скан: %1$s/%2$s сект., битых: %3$s (%4$d блок.), ср. скорость %5$s.</string>
@@ -962,7 +952,6 @@
     <string name="settings_appearance_title">Внешний вид</string>
     <string name="settings_about_title">О приложении</string>
     <string name="more_actions">Другие действия</string>
-    <string name="raw_write_help_examples">Примеры: Linux ISO → раздел или свободный диапазон; Windows ISO → весь диск; прошивка → точный диапазон из документации.</string>
     <string name="settings_toggle_values">Показать варианты значения</string>
     <string name="msg_rescue_map_required">Выберите файл карты .map</string>
     <string name="partitions_raw_range_whole_disk">Запись с LBA 0: разметка и загрузчик будут перезаписаны.</string>

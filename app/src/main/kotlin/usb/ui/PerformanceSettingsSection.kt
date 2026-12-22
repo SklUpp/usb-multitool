@@ -78,7 +78,7 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
     )
     // Performance knobs are an expert surface: keep the card one line tall until asked.
     // SectionCard owns the collapsible header (whole row + chevron + semantics).
-    Md3SectionCard(
+    SectionCard(
         title = stringResource(R.string.diagnostics_perf_title),
         subtitle = stringResource(R.string.diagnostics_perf_subtitle),
         initiallyExpanded = false,

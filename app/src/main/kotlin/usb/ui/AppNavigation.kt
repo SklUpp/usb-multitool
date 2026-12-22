@@ -130,6 +130,8 @@ internal class ShellNavigationMemory(
     initialLastWorkTab: ShellTab = ShellTab.Files,
     initialOperationOriginTab: ShellTab? = null,
     initialOperationOriginToken: String? = null,
+    /** True only for instances rebuilt by [ShellNavigationMemorySaver] after process death. */
+    val wasRestored: Boolean = false,
 ) {
     /** Navigation 3 stack. Always non-empty; [AppRoute.MainTabs] stays at the root. */
     val routes: SnapshotStateList<AppRoute> = routes.toMutableStateList()
@@ -210,6 +212,7 @@ internal val ShellNavigationMemorySaver = listSaver<ShellNavigationMemory, Strin
                 ?.let(::workTabFromName) ?: ShellTab.Files,
             initialOperationOriginTab = values.getOrNull(1)?.let(::workTabFromName),
             initialOperationOriginToken = values.getOrNull(2)?.takeIf { it.isNotEmpty() },
+            wasRestored = true,
         )
     },
 )
@@ -1097,11 +1100,10 @@ private fun PluginThemeSection(
     val focusManager = LocalFocusManager.current
     val themeFile = draftState.themeFile
     val removeTheme = draftState.removeTheme
-    Md3SectionCard(
+    SectionCard(
         title = stringResource(R.string.settings_routes_plugins_theme_title),
         subtitle = stringResource(R.string.settings_routes_plugins_theme_desc),
         collapsible = false,
-        initiallyExpanded = true,
     ) {
         OutlinedTextField(
             value = themeFile,
@@ -1135,11 +1137,10 @@ private fun PluginMenuAliasSection(
     val menuAliasLabel = draftState.menuAliasLabel
     val removeMenuAlias = draftState.removeMenuAlias
     val halfFilled = draftState.menuAliasHalfFilled
-    Md3SectionCard(
+    SectionCard(
         title = stringResource(R.string.ventoy_plugins_menu_alias),
         subtitle = stringResource(R.string.settings_routes_plugins_menu_alias_desc),
         collapsible = false,
-        initiallyExpanded = true,
     ) {
         OutlinedTextField(
             value = menuAliasImage,
@@ -1193,11 +1194,10 @@ private fun PluginAutoMemdiskSection(
     val focusManager = LocalFocusManager.current
     val autoMemdiskImage = draftState.autoMemdiskImage
     val removeAutoMemdisk = draftState.removeAutoMemdisk
-    Md3SectionCard(
+    SectionCard(
         title = stringResource(R.string.settings_routes_plugins_auto_memdisk_title),
         subtitle = stringResource(R.string.settings_routes_plugins_auto_memdisk_desc),
         collapsible = false,
-        initiallyExpanded = true,
     ) {
         OutlinedTextField(
             value = autoMemdiskImage,
@@ -1233,11 +1233,10 @@ private fun PluginInjectionSection(
     val injectionArchive = draftState.injectionArchive
     val removeInjection = draftState.removeInjection
     val halfFilled = draftState.injectionHalfFilled
-    Md3SectionCard(
+    SectionCard(
         title = stringResource(R.string.ventoy_plugins_injection),
         subtitle = stringResource(R.string.settings_routes_plugins_injection_desc),
         collapsible = false,
-        initiallyExpanded = true,
     ) {
         OutlinedTextField(
             value = injectionImage,

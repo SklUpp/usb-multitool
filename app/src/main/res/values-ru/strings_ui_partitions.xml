@@ -25,7 +25,6 @@
 
     <!-- Прямая запись: причины блокировки, ошибки полей и сводка перед подтверждением. -->
     <string name="partitions_raw_write_blocked_heading">Запись недоступна:</string>
-    <string name="partitions_raw_write_reason_busy">Дождитесь завершения текущей операции.</string>
     <string name="partitions_raw_write_reason_start">Укажите корректный начальный LBA.</string>
     <string name="partitions_raw_write_reason_source">Размер образа ещё неизвестен; повторите измерение.</string>
     <string name="partitions_raw_write_reason_unaligned">Диапазон начинается не с выровненного LBA.</string>
@@ -36,7 +35,6 @@
     <string name="confirm_raw_bytes">Будет записано: %1$s (%2$s Б).</string>
 
     <!-- Действия с выбранным разделом: причины для каждой строки и устаревшая цель. -->
-    <string name="partitions_actions_reason_busy">Дождитесь завершения текущей операции.</string>
     <string name="partitions_actions_reason_table">Не удаётся прочитать таблицу разделов.</string>
     <string name="partitions_actions_reason_damaged">Сначала восстановите повреждённую таблицу разделов.</string>
     <string name="partitions_actions_reason_ambiguous">Разметка неоднозначна; устраните это в разделе «Диагностика».</string>

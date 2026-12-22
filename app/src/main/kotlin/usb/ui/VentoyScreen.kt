@@ -289,12 +289,11 @@ fun VentoyScreen(
                                 title = stringResource(R.string.ventoy_section_title),
                                 titleColor = MaterialTheme.colorScheme.onSurface,
                                 trailing = {
-                                    // Explanations (install erase, non-atomic update, check/download) live
-                                    // only behind help — no subtitle and no body paragraph under actions.
+                                    // Erase warning lives once, in the body above the actions;
+                                    // help keeps only the release-cache explanation.
                                     InfoHelpButton(
                                         infoTitle = stringResource(R.string.ventoy_help_title),
-                                        infoText = stringResource(R.string.ventoy_help_text) +
-                                            "\n\n" + stringResource(R.string.ventoy_help_details),
+                                        infoText = stringResource(R.string.ventoy_help_details),
                                     )
                                 },
                             ) {
@@ -321,7 +320,7 @@ fun VentoyScreen(
                                         UiMessage.Key(UiMessageKey.WaitForOperation).localized(),
                                     )
                                     !state.actionsEnabled && !usbUnavailable && state.pendingDecision == null ->
-                                        EmptyHint(UiReducer.presenceMessage(state.presence).localized())
+                                        PresenceHint(state.presence, busyIsWait = false)
                                 }
                                 if (!state.ventoyInstallAvailable) {
                                     Text(
@@ -493,6 +492,44 @@ private fun rememberDownloadOperation(
             fallback
         }
     return live?.takeIf { it.title is OperationTitle.DownloadVentoyRelease }
+}
+
+/**
+ * Download progress isolated from [VentoyVersionRow]: the 120 ms ticker collected
+ * here recomposes only this block, not the whole version card.
+ */
+@Composable
+private fun VentoyDownloadProgress(
+    fallback: OperationProgress?,
+    progressFlow: StateFlow<OperationProgress?>?,
+) {
+    rememberDownloadOperation(fallback, progressFlow)?.let { download ->
+        OperationInfo(
+            operation = download,
+            showDetails = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (download.bytesTotal <= 0L &&
+            (download.state == OperationState.Queued ||
+                download.state == OperationState.Running)
+        ) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 4.dp),
+            )
+            if (download.bytesDone > 0L) {
+                Text(
+                    text = DeviceIdentity.formatCapacity(
+                        download.bytesDone.coerceAtLeast(0L).toULong(),
+                        LocalAppNumberLocale.current,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -730,33 +767,7 @@ private fun VentoyVersionRow(
 
         // The foreground service owns the bytes, but the card renders the shared operation
         // surface so Activity recreation and tab switches cannot hide progress or cancel.
-        rememberDownloadOperation(state.operation, progressFlow)?.let { download ->
-            OperationInfo(
-                operation = download,
-                showDetails = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (download.bytesTotal <= 0L &&
-                (download.state == OperationState.Queued ||
-                    download.state == OperationState.Running)
-            ) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 4.dp),
-                )
-                if (download.bytesDone > 0L) {
-                    Text(
-                        text = DeviceIdentity.formatCapacity(
-                            download.bytesDone.coerceAtLeast(0L).toULong(),
-                            LocalAppNumberLocale.current,
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+        VentoyDownloadProgress(state.operation, progressFlow)
 
         if (showDeviceActions) {
             Row(
@@ -847,11 +858,6 @@ private fun VentoyVersionRow(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            Text(
-                text = stringResource(R.string.vd_version_actions_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
                 // A corrupt/unknown store blocks install and update; without this button the
                 // only way out was an unlisted intent, so the tab looked dead.
                 if (state.ventoyStoreState is usb.ventoy.VentoyReleaseStoreState.Corrupt ||

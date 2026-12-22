@@ -86,7 +86,7 @@ internal fun SettingsScreen(
             PerformanceSettingsSection(enabled = !state.deviceBusy)
             // The backup folder is chosen where backups run (Diagnostics) so the two
             // screens cannot disagree about the current grant.
-            Md3SectionCard(
+            SectionCard(
                 title = stringResource(R.string.settings_about_title),
                 initiallyExpanded = false,
             ) {
@@ -141,7 +141,7 @@ private fun SettingsAppearance(
     themeMode: AppThemeMode,
     onSelectThemeMode: (AppThemeMode) -> Unit,
 ) {
-    Md3SectionCard(title = stringResource(R.string.settings_appearance_title)) {
+    SectionCard(title = stringResource(R.string.settings_appearance_title)) {
         // Four modes do not fit a segmented row at RU lengths; a dropdown keeps the
         // current mode readable and each option full width.
         ExposedChoiceDropdown(

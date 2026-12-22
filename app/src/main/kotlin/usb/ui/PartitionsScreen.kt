@@ -1025,17 +1025,6 @@ fun PartitionsScreen(
         state.device?.attachGeneration,
         state.selectedPartitionId,
     ) { mutableStateOf(false) }
-    var rawWriteExpanded by rememberSaveable(
-        state.device?.identity,
-        state.device?.attachGeneration,
-    ) { mutableStateOf(false) }
-    // Picking an image is the intent to write it: reveal the controls instead
-    // of leaving them behind an icon-only chevron at the bottom of the list.
-    LaunchedEffect(state.stagedRawImagePath, state.imageUri) {
-        if (state.stagedRawImagePath != null || state.imageUri != null) {
-            rawWriteExpanded = true
-        }
-    }
     LaunchedEffect(state.actionsEnabled, sourceSheetOpen) {
         if (!state.actionsEnabled) sourceSheetOpen = false
     }
@@ -1484,8 +1473,6 @@ fun PartitionsScreen(
             item(key = "raw-write-card", contentType = "raw-write") {
                 RawWriteSection(
                     state = state,
-                    expanded = rawWriteExpanded,
-                    onExpandedChange = { rawWriteExpanded = it },
                     onIntent = onIntent,
                     onSourceSheetOpen = { sourceSheetOpen = true },
                 )
@@ -2126,7 +2113,7 @@ private fun SelectedPartitionActionsSheet(
             val commonReason = when {
                 !state.actionsEnabled -> when {
                     state.deviceBusy ->
-                        stringResource(R.string.partitions_actions_reason_busy)
+                        stringResource(R.string.msg_wait_for_operation)
                     state.presence != DevicePresence.Ready ->
                         UiReducer.presenceMessage(state.presence).localized()
                     else -> stringResource(R.string.partitions_create_reason_disabled)
@@ -2381,8 +2368,7 @@ private fun FactRow(
 @Composable
 private fun RawWriteSection(
     state: AppUiState,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
+
     onIntent: (UiIntent) -> Unit,
     onSourceSheetOpen: () -> Unit,
 ) {
@@ -2393,42 +2379,18 @@ private fun RawWriteSection(
     val hasImage = rawName != null
     val focusManager = LocalFocusManager.current
     val rawInfoTitle = stringResource(R.string.partitions_raw_info_title)
-    val rawInfoText = listOf(
-        stringResource(R.string.partitions_raw_write_subtitle),
-        stringResource(R.string.partitions_raw_overwrite_note),
-        stringResource(R.string.raw_write_not_partition_note),
-        stringResource(R.string.raw_map_snap_hint),
-        stringResource(R.string.raw_write_help_examples),
-    ).joinToString("\n\n")
+    val rawInfoText = stringResource(R.string.partitions_raw_info_text)
     SectionCard(
         title = stringResource(R.string.partitions_raw_redesign_title),
         subtitle = null,
         collapsible = false,
         trailing = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                InfoHelpButton(
-                    infoTitle = rawInfoTitle,
-                    infoText = rawInfoText,
-                )
-                val toggleLabel = stringResource(
-                    if (expanded) R.string.partitions_raw_write_collapse
-                    else R.string.partitions_raw_write_expand,
-                )
-                TextButton(
-                    onClick = { onExpandedChange(!expanded) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(toggleLabel)
-                    GlyphIcon(
-                        glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
-                        size = 20.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            InfoHelpButton(
+                infoTitle = rawInfoTitle,
+                infoText = rawInfoText,
+            )
         },
     ) {
-        if (expanded) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -3243,11 +3205,11 @@ private fun RawWriteSection(
                     val busyReason = if (!state.actionsEnabled) {
                         when {
                             state.deviceBusy -> stringResource(
-                                R.string.partitions_raw_write_reason_busy,
+                                R.string.msg_wait_for_operation,
                             )
                             state.presence != DevicePresence.Ready ->
                                 UiReducer.presenceMessage(state.presence).localized()
-                            else -> stringResource(R.string.partitions_raw_write_reason_busy)
+                            else -> stringResource(R.string.msg_wait_for_operation)
                         }
                     } else {
                         null
@@ -3334,7 +3296,6 @@ private fun RawWriteSection(
         }
 
     }
-}
 }
 
 private enum class RawTarget { WholeDisk, Selected, Free, Custom }

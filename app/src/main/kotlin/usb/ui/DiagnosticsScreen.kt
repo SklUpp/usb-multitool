@@ -268,12 +268,6 @@ fun DiagnosticsScreen(
             if (usbPresent) add("danger")
         }.indexOf("danger")
     }
-    val dangerActionLabel = stringResource(
-        if (dangerExpanded) R.string.diagnostics_collapse else R.string.diagnostics_expand,
-    )
-    val dangerStateLabel = stringResource(
-        if (dangerExpanded) R.string.diagnostics_expanded else R.string.diagnostics_collapsed,
-    )
     // Scroll state is hoisted so expanding the danger block can scroll its action into view.
     val listState = rememberLazyListState()
     LaunchedEffect(dangerExpanded) {
@@ -755,77 +749,46 @@ fun DiagnosticsScreen(
             item(key = "danger", contentType = "danger") {
             val wipeReason =
                 if (!state.actionsEnabled) disabledActionReason(state) else null
-            Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            SectionCard(
+                title = stringResource(R.string.diagnostics_danger_zone_title),
+                titleColor = MaterialTheme.colorScheme.onErrorContainer,
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                collapsible = true,
+                initiallyExpanded = false,
+                saveKey = listOf(
+                    "diagnostics-danger",
+                    state.device?.identity,
+                    state.device?.attachGeneration,
+                ),
+                onExpandedChange = { dangerExpanded = it },
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = dangerActionLabel,
-                        ) { dangerExpanded = !dangerExpanded }
-                        .semantics { stateDescription = dangerStateLabel },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.diagnostics_danger_zone_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics { heading() },
-                    )
-                    GlyphIcon(
-                        glyph = if (dangerExpanded) Glyph.ChevronUp else Glyph.ChevronDown,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        size = 22.dp,
-                    )
-                }
                 Text(
                     text = stringResource(R.string.diagnostics_danger_zone_body),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
                 )
-                if (dangerExpanded) {
-                    Button(
-                        onClick = { onIntent(UiIntent.RequestDestructive(DestructiveAction.WIPE)) },
-                        enabled = wipeReason == null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                    ) {
-                        GlyphIcon(glyph = Glyph.Trash, size = 18.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.diagnostics_wipe))
-                    }
-                    wipeReason?.let { reason ->
-                        Text(
-                            text = reason,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
+                Button(
+                    onClick = { onIntent(UiIntent.RequestDestructive(DestructiveAction.WIPE)) },
+                    enabled = wipeReason == null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    GlyphIcon(glyph = Glyph.Trash, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.diagnostics_wipe))
+                }
+                wipeReason?.let { reason ->
+                    Text(
+                        text = reason,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             }
-        }
             }
         }
     }

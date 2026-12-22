@@ -645,7 +645,7 @@ fun FilesScreen(
             confirmLabel = stringResource(R.string.action_create),
             error = newFolderError,
             supportingText = if (newFolderError) {
-                stringResource(R.string.msg_invalid_folder_name)
+                stringResource(R.string.msg_invalid_entry_name)
             } else {
                 null
             },
@@ -1351,7 +1351,7 @@ private fun FolderCard(
                         }
                         if (searchHits.isEmpty()) {
                             item(key = "search-empty", contentType = "empty") {
-                                FilesEmptyState(
+                                CenteredEmptyState(
                                     glyph = Glyph.Search,
                                     text = stringResource(R.string.files_filter_empty),
                                 ) {
@@ -1411,7 +1411,7 @@ private fun FolderCard(
                     // subfolders falls through to its own empty hint below.
                     visibleRows.isEmpty() && rows.isNotEmpty() && filterQuery.isNotEmpty() ->
                         item(key = "filter-empty", contentType = "empty") {
-                        FilesEmptyState(
+                        CenteredEmptyState(
                             glyph = Glyph.Search,
                             text = stringResource(R.string.files_filter_empty),
                         ) {
@@ -1431,7 +1431,7 @@ private fun FolderCard(
                             } else {
                                 R.string.files_empty_folder
                             }
-                        FilesEmptyState(
+                        CenteredEmptyState(
                             glyph = Glyph.Folder,
                             text = stringResource(emptyText),
                         ) {
@@ -1553,41 +1553,6 @@ private fun FilesListingFailure(
     }
 }
 
-/** Centered empty-listing state with a tonal icon plate and an optional recovery action. */
-@Composable
-private fun FilesEmptyState(
-    glyph: Glyph,
-    text: String,
-    modifier: Modifier = Modifier,
-    action: @Composable () -> Unit = {},
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            GlyphIcon(
-                glyph = glyph,
-                size = 24.dp,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(12.dp),
-            )
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        action()
-    }
-}
 
 /** Path row with an expanding search slot plus the fixed search/sort/refresh/select/create
  * icons; selection actions live in the compact bar above and the per-row bottom sheet. */
@@ -1906,7 +1871,6 @@ private fun FolderActionButton(
         // tint is captured outside IconButton's disabled color provider, so dim it here.
         GlyphIcon(
             glyph = glyph,
-            size = 22.dp,
             tint = if (enabled) tint else tint.copy(alpha = 0.38f),
         )
     }
@@ -2769,36 +2733,24 @@ private fun FilePreviewSheet(
                 )
             }
             item(key = "preview-actions") {
-                var copyMenuOpen by remember { mutableStateOf(false) }
-                val copyActionsLabel = stringResource(R.string.polish6_copy_actions)
-                Box {
-                    FilledTonalIconButton(
-                        onClick = { copyMenuOpen = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .semantics { contentDescription = copyActionsLabel },
+                // Inline actions: copying is one tap + toast, no popup over the sheet.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = { copyToClipboard(preview.name, previewPath) },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
-                        GlyphIcon(glyph = Glyph.Copy, size = 20.dp)
+                        GlyphIcon(glyph = Glyph.Copy, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.files_preview_copy_path))
                     }
-                    DropdownMenu(
-                        expanded = copyMenuOpen,
-                        onDismissRequest = { copyMenuOpen = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.files_preview_copy_path)) },
-                            onClick = {
-                                copyMenuOpen = false
-                                copyToClipboard(preview.name, previewPath)
-                            },
-                        )
-                        if (copyableText != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.files_preview_copy_text)) },
-                                onClick = {
-                                    copyMenuOpen = false
-                                    copyToClipboard(preview.name, copyableText)
-                                },
-                            )
+                    if (copyableText != null) {
+                        TextButton(
+                            onClick = { copyToClipboard(preview.name, copyableText) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            GlyphIcon(glyph = Glyph.File, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.files_preview_copy_text))
                         }
                     }
                 }

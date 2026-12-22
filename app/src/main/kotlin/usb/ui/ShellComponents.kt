@@ -197,6 +197,8 @@ internal fun SectionCard(
     initiallyExpanded: Boolean = true,
     /** Stable save key for expansion; defaults to [title] for backwards compatibility. */
     saveKey: Any? = title,
+    /** Notified on every user toggle; lets hosts react (e.g. scroll the section into view). */
+    onExpandedChange: ((Boolean) -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var expanded by rememberSaveable(saveKey, initiallyExpanded) {
@@ -217,6 +219,7 @@ internal fun SectionCard(
             Modifier
                 .clickable(role = Role.Button, onClickLabel = expandLabel) {
                     expanded = !expanded
+                    onExpandedChange?.invoke(expanded)
                 }
                 .semantics { stateDescription = expandState }
         } else {
@@ -452,12 +455,46 @@ internal fun SwitchRow(
 internal fun EmptyHint(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
+        modifier = modifier.fillMaxWidth(),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/** Centered icon-badge empty state shared by list screens; [action] sits under the text. */
+@Composable
+internal fun CenteredEmptyState(
+    glyph: Glyph,
+    text: String,
+    modifier: Modifier = Modifier,
+    action: @Composable () -> Unit = {},
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            GlyphIcon(
+                glyph = glyph,
+                size = 24.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(12.dp),
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        action()
+    }
 }
 
 /**
@@ -515,7 +552,6 @@ internal fun UsbEmptyState(
                 listOf(
                     R.string.usb_empty_checklist_otg,
                     R.string.usb_empty_checklist_power,
-                    R.string.usb_empty_checklist_android,
                 ).forEach { line ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),

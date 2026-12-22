@@ -132,37 +132,6 @@ internal fun AppIcon(
 }
 
 /**
- * Native M3 section card: a tonal [Card] whose header is a [ListItem] and whose body is the
- * caller's column. Replaces the hand-rolled `Surface` + padded `Column` blocks.
- */
-@Composable
-internal fun Md3SectionCard(
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    trailing: (@Composable () -> Unit)? = null,
-    /** Section-label ink; defaults to the muted surface variant like the shell convention. */
-    titleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
-    collapsible: Boolean = true,
-    initiallyExpanded: Boolean = true,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    // One card implementation for the whole app; this alias keeps the M3 call sites.
-    SectionCard(
-        title = title,
-        modifier = modifier,
-        subtitle = subtitle,
-        trailing = trailing,
-        titleColor = titleColor,
-        containerColor = containerColor,
-        collapsible = collapsible,
-        initiallyExpanded = initiallyExpanded,
-        content = content,
-    )
-}
-
-/**
  * One selectable value option across keys, raw-write targets and verify modes. Selected state
  * is unmistakable: primary container fill, thicker primary border, bold label and a check icon.
  */

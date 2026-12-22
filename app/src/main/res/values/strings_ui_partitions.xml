@@ -25,7 +25,6 @@
 
     <!-- Raw write: disabled reasons, field errors and pre-confirm summary. -->
     <string name="partitions_raw_write_blocked_heading">Write is unavailable:</string>
-    <string name="partitions_raw_write_reason_busy">Wait for the current operation to finish.</string>
     <string name="partitions_raw_write_reason_start">Enter a valid start LBA.</string>
     <string name="partitions_raw_write_reason_source">The image size is not known yet; retry the measurement.</string>
     <string name="partitions_raw_write_reason_unaligned">The range does not start on an aligned LBA.</string>
@@ -36,7 +35,6 @@
     <string name="confirm_raw_bytes">Bytes to write: %1$s (%2$s B).</string>
 
     <!-- Selected partition actions: per-row reasons and stale format target. -->
-    <string name="partitions_actions_reason_busy">Wait for the current operation to finish.</string>
     <string name="partitions_actions_reason_table">The partition table cannot be read.</string>
     <string name="partitions_actions_reason_damaged">Repair the damaged partition table first.</string>
     <string name="partitions_actions_reason_ambiguous">The partition layout is ambiguous; resolve it in Diagnostics.</string>

@@ -248,8 +248,20 @@ fun AppShell(
         // stack, the last real work tab and the tab/token that started a running operation.
         // MainTabs is the root; Settings, Logs, SMART, Ventoy plugins and the MOK guide are
         // real entries with predictive back. An unknown id restores the work shell.
-        val navigation = rememberSaveable(saver = ShellNavigationMemorySaver) {
+        val navigation = rememberSaveable(key = "shell_navigation", saver = ShellNavigationMemorySaver) {
             ShellNavigationMemory()
+        }
+        // Process-death reconcile: the tab handle is the primary source, but when it
+        // fell back to the Files default while the saver restored another work tab,
+        // the saver's tab wins once. Runs before the rememberVisibleTab effect below.
+        LaunchedEffect(Unit) {
+            if (navigation.wasRestored &&
+                state.tab == ShellTab.Files &&
+                navigation.lastWorkTab != ShellTab.Files &&
+                navigation.lastWorkTab.isWorkTab
+            ) {
+                onIntent(UiIntent.SelectTab(navigation.lastWorkTab))
+            }
         }
         var ventoySectionName by rememberSaveable { mutableStateOf(VentoySection.Install.name) }
         val ventoySection = remember(ventoySectionName) {

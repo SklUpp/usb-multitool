@@ -73,7 +73,7 @@ fun UiMessage.localized(): String =
             UiMessageKey.SelfTestStarting -> stringResource(R.string.msg_self_test_starting)
             UiMessageKey.SmartReadStarting -> stringResource(R.string.msg_smart_read_starting)
 
-            UiMessageKey.InvalidFolderName -> stringResource(R.string.msg_invalid_folder_name)
+            UiMessageKey.InvalidFolderName -> stringResource(R.string.msg_invalid_entry_name)
             UiMessageKey.SelectEntryToDelete -> stringResource(R.string.msg_select_entry_to_delete)
             UiMessageKey.SelectFileToDownload -> stringResource(R.string.msg_select_file_to_download)
             UiMessageKey.SelectPartitionFirst -> stringResource(R.string.msg_select_partition_first)
@@ -239,14 +239,10 @@ fun UiMessage.localized(): String =
             UiMessageKey.CannotOpenUsb ->
                 stringResource(R.string.msg_cannot_open_usb)
             UiMessageKey.VolumeSyncUnconfirmed ->
-                if (safeArgs.isEmpty()) {
-                    stringResource(R.string.msg_volume_sync_unconfirmed_no_cause)
-                } else {
-                    stringResource(
-                        R.string.msg_volume_sync_unconfirmed,
-                        *safeArgs.toTypedArray(),
-                    )
-                }
+                stringResource(
+                    R.string.msg_volume_sync_unconfirmed,
+                    safeArgs.firstOrNull()?.let { ": $it" }.orEmpty(),
+                )
             UiMessageKey.EjectSucceeded ->
                 stringResource(R.string.msg_eject_succeeded, *safeArgs.toTypedArray())
             UiMessageKey.EjectStarted -> stringResource(R.string.msg_eject_started)

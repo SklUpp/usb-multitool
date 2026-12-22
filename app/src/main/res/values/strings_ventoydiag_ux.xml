@@ -10,8 +10,6 @@
     <string name="vd_plugins_menu_alias_half">Menu alias needs both an image path and menu text, or neither.</string>
     <string name="vd_plugins_injection_half">Injection needs both an image path and an archive path, or neither.</string>
 
-    <!-- Ventoy version action explanation. -->
-    <string name="vd_version_actions_note">Update keeps the files on the data partition. Install erases the whole stick.</string>
 
     <!-- Diagnostics backup / restore / GPT repair sections. -->
     <string name="vd_diag_section_backup">Backup</string>

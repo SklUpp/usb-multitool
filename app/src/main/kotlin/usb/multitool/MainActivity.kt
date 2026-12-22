@@ -1312,30 +1312,34 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         usbAttachController.start()
-        if (reconcileAttachmentOnStart) {
-            reconcileAttachmentOnStart = false
-            // The background interval had no receiver: drop the stale attachment and any
-            // picker target bound to it before probing what is attached now. On a picker
-            // return the receiver stayed registered, so this block is skipped and the
-            // cached partition/files state is preserved for the delivered result. Durable
-            // safety latches (unconfirmed close, eject marker) also keep the receiver live
-            // and must never be cleared by a synthetic detach without a real detach/restart.
-            if (!mustKeepAttachmentLive()) {
-                viewModel.onUsbDeviceDetached()
-                clearSelectionDependentPickers()
-            }
-        }
+        val reconcile = reconcileAttachmentOnStart
+        reconcileAttachmentOnStart = false
+        val before = viewModel.attachmentSnapshot()
+        // Probe first: the same device keeps its generation (screens, drafts and
+        // listings survive a Recents round-trip). Synthetic detach happens only
+        // when nothing is attached; picker state bound to a vanished/changed
+        // device is dropped. On a picker return the receiver stayed registered,
+        // so reconcile is false and the cached state is preserved as before.
+        // Durable safety latches keep the receiver live and must never be
+        // cleared by a synthetic detach without a real detach/restart.
         if (!usbAttachController.probeAttachedDevice(intent)) {
             viewModel.onUsbDeviceDetached()
+            if (reconcile && !mustKeepAttachmentLive()) clearSelectionDependentPickers()
             viewModel.onIntent(UiIntent.DeviceChanged(DevicePresence.Absent))
+            return
+        }
+        if (reconcile && before.device != null &&
+            viewModel.attachmentSnapshot().device?.deviceName != before.device?.deviceName
+        ) {
+            clearSelectionDependentPickers()
         }
     }
 
     override fun onStop() {
         // Keep the receiver registered while a system picker, disk operation, in-flight
         // eject/reconnect, or durable safety latch still needs the attachment identity.
-        // In the ordinary background case, stop it and reconcile the attachment on the
-        // next onStart so same-key replugs never reuse stale geometry.
+        // In the ordinary background case, stop it and let the next onStart probe
+        // first: same device keeps its session, changed/vanished device reconciles.
         if (!hasOutstandingPicker() && !mustKeepAttachmentLive()) {
             reconcileAttachmentOnStart = viewModel.attachmentSnapshot().device != null
             usbAttachController.stop()

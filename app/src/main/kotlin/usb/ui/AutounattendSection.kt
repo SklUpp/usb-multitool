@@ -769,7 +769,7 @@ internal fun AutounattendSection(
                 if (!state.actionsEnabled || !imagesAvailable) {
                     Text(
                         text = if (!state.actionsEnabled) {
-                            stringResource(R.string.polish3_operation_busy)
+                            stringResource(R.string.msg_wait_for_operation)
                         } else {
                             stringResource(R.string.unattend_no_images_add_to_ventoy)
                         },
@@ -865,7 +865,7 @@ internal fun AutounattendSection(
                 ) { Text(stringResource(R.string.action_confirm)) }
                 if (!state.actionsEnabled) {
                     Text(
-                        text = stringResource(R.string.polish3_operation_busy),
+                        text = stringResource(R.string.msg_wait_for_operation),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 24.dp),
@@ -1165,7 +1165,7 @@ internal fun GlobalSettingsCard(
                     text = when {
                         sourceLoading -> stringResource(R.string.settings_source_status_reading)
                         settings == null -> stringResource(R.string.settings_not_loaded)
-                        else -> stringResource(R.string.polish3_settings_editor_busy)
+                        else -> stringResource(R.string.msg_wait_for_operation)
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1457,14 +1457,25 @@ private fun GlobalSettingsEditorDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .fillMaxSize(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Scaffold(
                 topBar = {
                     TopAppBar(
                         expandedHeight = adaptiveTopAppBarHeight(),
-                        title = { Text(stringResource(R.string.settings_editor_title)) },
+                        title = {
+                            Text(
+                                text = stringResource(R.string.settings_editor_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
                         navigationIcon = {
                             IconButton(
                                 onClick = { requestClose() },
@@ -1481,7 +1492,7 @@ private fun GlobalSettingsEditorDialog(
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ),
                     )
                 },
@@ -1766,33 +1777,39 @@ private fun GlobalSettingsEditorDialog(
             title = { Text(stringResource(R.string.editor_discard_title)) },
             text = { Text(stringResource(R.string.editor_discard_body)) },
             confirmButton = {
-                TextButton(
+                AppDialogActionButton(
+                    text = stringResource(R.string.editor_discard_confirm),
                     onClick = {
                         discardConfirm = false
                         onCancel()
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.editor_discard_confirm)) }
+                    destructive = true,
+                )
             },
             dismissButton = {
-                TextButton(
+                AppDialogActionButton(
+                    text = stringResource(R.string.editor_discard_stay),
                     onClick = { discardConfirm = false },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.editor_discard_stay)) }
+                )
             },
         )
     }
+    val existingKeySet = remember(rows) {
+        rows.map { it.key }.filter { it.isNotBlank() }.toSet()
+    }
+    val standardKeySet = remember { VentoyControlCatalog.known.map { it.key }.toSet() }
     if (officialPickerOpen) {
         OfficialControlKeyPickerDialog(
             state = state,
-            existingKeys = rows.map { it.key }.filter { it.isNotBlank() }.toSet(),
-            standardKeys = VentoyControlCatalog.known.map { it.key }.toSet(),
+            existingKeys = existingKeySet,
+            standardKeys = standardKeySet,
             onIntent = onIntent,
-            onAdd = { key, value ->
-                rows.add(
-                    EditorDraftRow("official:${rows.size}:$key", null, key, "", value),
+            onAdd = { pairs ->
+                rows.addAll(
+                    pairs.map { (key, value) ->
+                        EditorDraftRow("official:${rows.size}:$key", null, key, "", value)
+                    },
                 )
-                officialPickerOpen = false
             },
             onDismiss = { officialPickerOpen = false },
         )
@@ -1896,14 +1913,25 @@ private fun AutounattendRawEditorDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .fillMaxSize(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Scaffold(
                 topBar = {
                     TopAppBar(
                         expandedHeight = adaptiveTopAppBarHeight(),
-                        title = { Text(stringResource(R.string.unattend_editor_title)) },
+                        title = {
+                            Text(
+                                text = stringResource(R.string.unattend_editor_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
                         navigationIcon = {
                             IconButton(
                                 onClick = { requestClose() },
@@ -1920,7 +1948,7 @@ private fun AutounattendRawEditorDialog(
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ),
                     )
                 },
@@ -1940,7 +1968,7 @@ private fun AutounattendRawEditorDialog(
                     )
                     if (!actionsEnabled) {
                         Text(
-                            text = stringResource(R.string.polish3_editor_busy),
+                            text = stringResource(R.string.msg_wait_for_operation),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -2801,7 +2829,7 @@ private fun OfficialControlKeyPickerDialog(
     existingKeys: Set<String>,
     standardKeys: Set<String>,
     onIntent: (UiIntent) -> Unit,
-    onAdd: (String, String) -> Unit,
+    onAdd: (List<Pair<String, String>>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val catalog = state.ventoyControlKeyCatalog
@@ -2814,17 +2842,20 @@ private fun OfficialControlKeyPickerDialog(
     LaunchedEffect(picker.searchOpen) {
         if (picker.searchOpen) runCatching { searchFocus.requestFocus() }
     }
-    val filteredDefs = remember(defs, picker.query, resources) {
-        val query = picker.query
-        if (query.isBlank()) {
+    val searchIndex = remember(defs, resources) {
+        defs.map { def ->
+            def.key.lowercase() to
+                ventoyKeyDescriptionRes(def.key)?.let { resources.getString(it).lowercase() }
+        }
+    }
+    val filteredDefs = remember(defs, picker.query, searchIndex) {
+        val query = picker.query.trim().lowercase()
+        if (query.isEmpty()) {
             defs
         } else {
-            defs.filter { def ->
-                controlKeyMatchesQuery(
-                    def.key,
-                    ventoyKeyDescriptionRes(def.key)?.let { resources.getString(it) },
-                    query,
-                )
+            defs.filterIndexed { index, _ ->
+                val (key, description) = searchIndex[index]
+                key.contains(query) || description?.contains(query) == true
             }
         }
     }
@@ -3050,8 +3081,7 @@ private fun OfficialControlKeyPickerDialog(
                 onClick = {
                     var problemFound = false
                     val pairs = mutableListOf<Pair<String, String>>()
-                    for (def in defs) {
-                        if (!picker.isSelected(def.key)) continue
+                    for (def in defs.filter { picker.isSelected(it.key) }) {
                         val value = picker.valueFor(def.key)
                         val issue = when {
                             def.key in existingKeys -> resources.getString(
@@ -3083,7 +3113,8 @@ private fun OfficialControlKeyPickerDialog(
                         }
                     }
                     if (!problemFound) {
-                        pairs.forEach { (key, value) -> onAdd(key, value) }
+                        onAdd(pairs)
+                        onDismiss()
                     }
                 },
             )
@@ -3680,7 +3711,7 @@ private fun GenerateDialog(
     }
     val fixLayoutLabel = stringResource(R.string.polish3_generate_fix_layout)
     val generateDisabledReason: String? = when {
-        !actionsEnabled -> stringResource(R.string.polish3_generate_busy)
+        !actionsEnabled -> stringResource(R.string.msg_wait_for_operation)
         !validXmlName -> stringResource(R.string.unattend_xml_name_invalid)
         language.isBlank() -> stringResource(R.string.unattend_problem_language)
         !accountValid -> stringResource(R.string.vd_account_name_required)
