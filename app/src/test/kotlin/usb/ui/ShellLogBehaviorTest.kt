@@ -93,7 +93,7 @@ class ShellLogBehaviorTest {
             UiIntent.ClearLog,
         ).orEmpty()
         val appended = JournalReducer.reduce(cleared, UiIntent.AppendLog("after clear"))
-        assertEquals(listOf(JournalEntry("after clear")), appended)
+        assertEquals(listOf(JournalEntry("after clear", null, 1L)), appended)
     }
 
     @Test

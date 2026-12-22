@@ -162,9 +162,9 @@ class DiskService : Service() {
         private var isForeground = false
 
         fun initialize(context: Context) {
-            val app = context.applicationContext
-            ensureChannelStatic(app)
-            setupServiceControl(app)
+            // No channel IPC here: the channel is created in DiskService.onCreate
+            // before startForeground, and the service only starts via requestStart.
+            setupServiceControl(context.applicationContext)
         }
 
         private fun setupServiceControl(context: Context) {
@@ -224,15 +224,5 @@ class DiskService : Service() {
             return ready
         }
 
-        private fun ensureChannelStatic(context: Context) {
-            if (Build.VERSION.SDK_INT < 26) return
-            val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                context.getString(usb.multitool.R.string.notification_channel_operations),
-                NotificationManager.IMPORTANCE_LOW,
-            )
-            manager.createNotificationChannel(channel)
-        }
     }
 }

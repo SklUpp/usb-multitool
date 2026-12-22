@@ -866,6 +866,20 @@ sealed class UiIntent {
         val attachGeneration: Long,
     ) : UiIntent()
 
+    /** Recursive subfolder search requested for [rootPath]; [query] is already trimmed. */
+    data class SetFilesSearch(val query: String, val rootPath: String) : UiIntent()
+
+    /** Search answers echo query/root plus the same freshness fields as [FilesListed]. */
+    data class FilesSearchResults(
+        val query: String,
+        val rootPath: String,
+        val hits: List<FilesSearchHit>,
+        val generation: Long,
+        val identity: String?,
+        val partitionId: String,
+        val attachGeneration: Long,
+    ) : UiIntent()
+
     /** Append a timestamped line to the bounded operation log. */
     data class AppendLog(val line: String) : UiIntent()
 
@@ -1313,7 +1327,7 @@ internal fun scheduleFilesystemUsageRequest(
  * One journal row plus the operation that produced it. The tag is not displayed; the
  * status dialog filters the single journal with it instead of keeping a second list.
  */
-data class JournalEntry(val line: String, val operationToken: OperationToken? = null)
+data class JournalEntry(val line: String, val operationToken: OperationToken? = null, val id: Long = 0L)
 
 /**
  * Journal transitions for the shell log that lives outside [AppUiState].
@@ -1330,7 +1344,7 @@ object JournalReducer {
         operationToken: OperationToken? = null,
     ): List<JournalEntry>? = when (intent) {
         is UiIntent.AppendLog ->
-            appendBoundedEntry(entries, JournalEntry(intent.line, operationToken))
+            appendBoundedEntry(entries, JournalEntry(intent.line, operationToken, (entries.lastOrNull()?.id ?: 0L) + 1L))
         UiIntent.ClearLog -> emptyList()
         else -> null
     }
@@ -2457,9 +2471,9 @@ object UiReducer {
 
         is UiIntent.ToggleFileSelection -> {
             val name = intent.name
-            val entry = state.filesScreen.files.firstOrNull { it.name == name && !it.isDirectory }
+            val entry = state.filesScreen.files.firstOrNull { it.name == name }
             when {
-                entry == null -> ReduceResult(state)
+                entry == null || (entry.isDirectory && state.filesPickMode != null) -> ReduceResult(state)
                 else -> {
                     val current = state.filesScreen.selection
                     // Another folder's ticks (or an unpinned reset) are never reused:
@@ -2510,7 +2524,6 @@ object UiReducer {
                         filesScreen = state.filesScreen.copy(
                             selection = base.copy(
                                 names = state.filesScreen.files
-                                    .filterNot { it.isDirectory }
                                     .map { it.name }
                                     .toSet(),
                             ),

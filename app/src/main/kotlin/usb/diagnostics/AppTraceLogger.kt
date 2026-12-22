@@ -5,6 +5,11 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /** Query strings carry tokens, filenames and ids; only scheme/host/path stay readable. */
 private val URI_QUERY = Regex("""(?i)\b([a-z][a-z0-9+.\-]*://[^\s?#]*\?)[^\s#]*""")
@@ -58,8 +63,27 @@ class AppTraceLogger(
     /** Resolved on the first successful write; retried only while it is unset. */
     private var resolvedDir: File? = null
 
-    /** Appends one event; returns false when the trace could not be written. */
-    fun log(event: String, vararg fields: Pair<String, Any?>): Boolean =
+    // Single-thread IO actor: callers (often Dispatchers.Main tickers) never do
+    // file I/O or regex redaction inline; launch order preserves line order.
+    private val actorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    /**
+     * Enqueues one event; always returns true (write success is unobservable by
+     * design — tracing must never break an operation; use [flush]/[snapshot]
+     * when durability matters, e.g. before export).
+     */
+    fun log(event: String, vararg fields: Pair<String, Any?>): Boolean {
+        val copy = fields.copyOf()
+        actorScope.launch { logSync(event, copy) }
+        return true
+    }
+
+    /** Waits until every event enqueued so far has been written. */
+    fun flush() {
+        runBlocking { actorScope.launch {}.join() }
+    }
+
+    private fun logSync(event: String, fields: Array<out Pair<String, Any?>>): Boolean =
         synchronized(LOCK) {
             val dir = resolvedDir ?: run {
                 val candidate = File(root, DIR_NAME)
@@ -78,8 +102,9 @@ class AppTraceLogger(
         }
 
     /** Previous + live trace as one redacted document; "" when nothing was logged yet. */
-    fun snapshot(): String =
-        synchronized(LOCK) {
+    fun snapshot(): String {
+        flush()
+        return synchronized(LOCK) {
             val dir = File(root, DIR_NAME)
             listOf(PREVIOUS_NAME, LIVE_NAME)
                 .map { File(dir, it) }
@@ -89,6 +114,7 @@ class AppTraceLogger(
                 }
                 .let(::redactTrace)
         }
+    }
 
     private fun buildLine(event: String, fields: Array<out Pair<String, Any?>>): String =
         buildString {

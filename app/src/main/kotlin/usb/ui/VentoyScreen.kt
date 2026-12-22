@@ -298,6 +298,14 @@ fun VentoyScreen(
                                     )
                                 },
                             ) {
+                                if (state.ventoyInstallAvailable) {
+                                    Text(
+                                        text = stringResource(R.string.ventoy_wipe_warning),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                                 VentoyVersionRow(
                                     state = state,
                                     onIntent = onIntent,

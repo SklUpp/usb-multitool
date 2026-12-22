@@ -58,6 +58,7 @@ import usb.service.OperationTokenGenerator
 import usb.service.DiskService
 import usb.service.VentoyDownloadService
 import usb.ui.AppUiState
+import usb.ui.FilesSortOrder
 import usb.ui.BackupFolderAction
 import usb.ui.PendingBackupFolderAction
 import usb.ui.DeviceIdentity
@@ -149,6 +150,7 @@ class MainViewModel(
         const val THEME_KEY = "dark_theme"
         /** Four-state theme selection (System, Dark, Light, Amoled). */
         const val THEME_MODE_KEY = "theme_mode"
+        const val FILES_SORT_KEY = "files_sort_order"
         /** Persisted SAF tree shared by image+map folders and GPT copies. */
         const val BACKUP_FOLDER_URI_KEY = "backup_folder_uri"
         const val BACKUP_FOLDER_NAME_KEY = "backup_folder_name"
@@ -312,6 +314,8 @@ class MainViewModel(
     // User edits win over a startup read that was already in flight.
     @Volatile private var startupLanguageDirty = false
     @Volatile private var startupPendingThemeMode: AppThemeMode? = null
+    @Volatile private var startupPendingSort: FilesSortOrder? = null
+    @Volatile private var startupSortDirty = false
     @Volatile private var startupFolderDirty = false
 
     private fun deviceKey(device: UsbDevice?): String? =
@@ -534,11 +538,16 @@ class MainViewModel(
         scope.launch {
             val startup = withContext(Dispatchers.IO) { readStartupState(application) }
             val loadedMode = startupPendingThemeMode ?: startup.themeMode
+            val loadedSort = startupPendingSort ?: startup.filesSortOrder
             val loadedDark = loadedMode != AppThemeMode.Light
             stateFlow.value =
                 state.copy(
                     language = if (startupLanguageDirty) state.language else startup.language,
                     themeMode = loadedMode,
+                    filesScreen = state.filesScreen.copy(
+                        filesSortOrder =
+                            if (startupSortDirty) state.filesScreen.filesSortOrder else loadedSort,
+                    ),
                     backupFolderUri =
                         if (startupFolderDirty) state.backupFolderUri else startup.folder.uri,
                     backupFolderName =
@@ -549,6 +558,7 @@ class MainViewModel(
             languagePrefs.edit()
                 .putBoolean(THEME_KEY, loadedDark)
                 .putString(THEME_MODE_KEY, loadedMode.name)
+                .putString(FILES_SORT_KEY, loadedSort.name)
                 .apply()
             if (startup.leftoverCount > 0) {
                 onIntent(
@@ -664,6 +674,14 @@ class MainViewModel(
                 }
         }.getOrDefault(AppThemeMode.System)
 
+    private fun readFilesSortOrder(): FilesSortOrder =
+        runCatching {
+            FilesSortOrder.valueOf(
+                languagePrefs.getString(FILES_SORT_KEY, FilesSortOrder.NameAsc.name)
+                    ?: FilesSortOrder.NameAsc.name,
+            )
+        }.getOrDefault(FilesSortOrder.NameAsc)
+
     private data class StoredBackupFolder(
         val uri: String?,
         val name: String?,
@@ -675,6 +693,7 @@ class MainViewModel(
         val language: AppLanguage,
         val themeMode: AppThemeMode,
         val leftoverCount: Int,
+        val filesSortOrder: FilesSortOrder,
     )
 
     /** Disk/SAF work for [init]; must run off the main thread. */
@@ -682,6 +701,7 @@ class MainViewModel(
         val folder = readBackupFolder()
         val language = readLanguage()
         val themeMode = readThemeMode()
+        val filesSortOrder = readFilesSortOrder()
         // Purge a server answer cached by a previous app version before it can be used.
         ventoyUpstreamCache.readRelease()
         // Name is not ownership proof: only old raw-* leftovers are collected here;
@@ -691,7 +711,7 @@ class MainViewModel(
                 ImageStaging.cleanStaleFiles(application.filesDir)
                 ImageStaging.listStagingFiles(application.filesDir).size
             }.getOrDefault(0)
-        return StartupState(folder, language, themeMode, leftoverCount)
+        return StartupState(folder, language, themeMode, leftoverCount, filesSortOrder)
     }
 
     private fun hasPersistedWrite(uriString: String): Boolean =
@@ -797,6 +817,7 @@ class MainViewModel(
         if (!startupDone) {
             when (intent) {
                 is UiIntent.SetLanguage -> startupLanguageDirty = true
+                is UiIntent.SetFilesSort -> startupSortDirty = true
                 is UiIntent.SetBackupFolder -> startupFolderDirty = true
                 else -> Unit
             }
@@ -810,6 +831,16 @@ class MainViewModel(
             } else {
                 startupPendingThemeMode = intent.mode
             }
+        }
+        if (intent is UiIntent.SetFilesSort) {
+            if (startupDone) {
+                languagePrefs.edit().putString(FILES_SORT_KEY, intent.order.name).apply()
+            } else {
+                startupPendingSort = intent.order
+            }
+        }
+        if (intent is UiIntent.SetFilesSearch) {
+            filesCoordinator.search(intent.query, intent.rootPath)
         }
         val clearedBackupFolder =
             (intent as? UiIntent.SetBackupFolder)?.takeIf { it.uri == null }
@@ -950,7 +981,7 @@ class MainViewModel(
                     val operationLine = logLine(message)
                     _journal.value = appendBoundedEntry(
                         _journal.value,
-                        JournalEntry(operationLine, current.token),
+                        JournalEntry(operationLine, current.token, (_journal.value.lastOrNull()?.id ?: 0L) + 1L),
                     )
                 }
             }

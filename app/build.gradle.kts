@@ -70,6 +70,8 @@ android {
         }
         versionCode = releaseVersionCode ?: 1
         versionName = releaseVersionName?.takeIf { it.isNotBlank() } ?: "0.1.0"
+        // App strings ship only in en/ru; drop library locales we never localize.
+        resourceConfigurations += listOf("en", "ru")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += when {
@@ -175,6 +177,12 @@ android {
         jniLibs {
             useLegacyPackaging = false
         }
+    }
+
+    androidResources {
+        // Ventoy .xz payloads are already compressed; storing avoids a
+        // pointless DEFLATE pass + inflate on every read.
+        noCompress += "xz"
     }
 
     testOptions {

@@ -3,4 +3,5 @@
     <string name="files_redesign_select_hint">Нажмите на файлы, чтобы выбрать</string>
     <string name="files_redesign_select_toolbar">Выбрать файлы; долгое нажатие на файл тоже включает выбор</string>
     <string name="files_redesign_done">Готово</string>
+    <string name="files_select_action">Выбрать</string>
 </resources>

@@ -140,7 +140,7 @@ class NavigationStateBehaviorTest {
     }
 
     @Test
-    fun selectionTracksRegularFilesOnly() {
+    fun selectionTracksFilesAndFolders() {
         val state = ready().copy(
             filesScreen = ready().filesScreen.copy(
                 files = listOf(
@@ -153,11 +153,11 @@ class NavigationStateBehaviorTest {
         val selected = UiReducer.reduce(state, UiIntent.ToggleFileSelection("one.iso")).state
         assertEquals(setOf("one.iso"), selected.filesScreen.selection.names)
         assertEquals("/", selected.filesScreen.selection.directory)
-        val folderIgnored =
+        val folderSelected =
             UiReducer.reduce(selected, UiIntent.ToggleFileSelection("dir")).state
-        assertEquals(setOf("one.iso"), folderIgnored.filesScreen.selection.names)
-        val all = UiReducer.reduce(folderIgnored, UiIntent.SelectAllFiles).state
-        assertEquals(setOf("one.iso", "two.iso"), all.filesScreen.selection.names)
+        assertEquals(setOf("one.iso", "dir"), folderSelected.filesScreen.selection.names)
+        val all = UiReducer.reduce(folderSelected, UiIntent.SelectAllFiles).state
+        assertEquals(setOf("one.iso", "two.iso", "dir"), all.filesScreen.selection.names)
         val cleared = UiReducer.reduce(all, UiIntent.ClearFilesSelection).state
         assertTrue(cleared.filesScreen.selection.names.isEmpty())
     }

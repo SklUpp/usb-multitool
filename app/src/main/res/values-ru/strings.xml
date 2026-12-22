@@ -26,6 +26,7 @@
     <string name="files_search_clear">Очистить поиск</string>
     <string name="files_search_close">Закрыть поиск</string>
     <string name="files_filter_empty">Нет совпадений</string>
+    <string name="files_search_subfolders">Совпадения в подпапках</string>
     <string name="files_breadcrumb_root">USB</string>
     <string name="files_listing">Читаю папку…</string>
 
@@ -58,6 +59,7 @@
     <string name="operation_in_progress_title">Операция выполняется</string>
     <string name="operation_in_progress_body">Передача или запись ещё идёт. Возврат назад прервёт её. Отмените операцию или останьтесь на этом экране.</string>
     <string name="operation_cannot_cancel_body">Эту операцию нельзя отменить. Дождитесь её завершения, прежде чем покинуть экран.</string>
+    <string name="operation_not_cancelable_note">Идёт до конца — отменить нельзя</string>
     <string name="action_stay">Остаться</string>
 
     <string name="partitions_selected_title">Информация о разделе</string>
@@ -140,6 +142,10 @@
 
     <string name="diagnostics_checks_title">Проверки</string>
     <string name="diagnostics_checks_subtitle">Чтение без изменения данных.</string>
+    <string name="diagnostics_steps_title">Как работает диагностика</string>
+    <string name="diagnostics_step1">1. Экспортируйте отчёт и прочитайте, в чём проблема.</string>
+    <string name="diagnostics_step2">2. Запустите проверки для выбранного раздела.</string>
+    <string name="diagnostics_step3">3. Используйте исправление и резервные копии только для проблем, которые проверки реально нашли.</string>
     <string name="diagnostics_perf_title">Производительность</string>
     <string name="diagnostics_perf_subtitle">Параметры вступят в силу со следующей операции.</string>
     <string name="diagnostics_perf_scsi_title">Размер блока SCSI</string>
@@ -192,6 +198,9 @@
     <string name="usb_empty_bot_note">Приложение использует USB BOT (bulk-only transport). Мосты только с UAS не поддерживаются.</string>
     <string name="usb_empty_grant">Разрешить доступ к USB</string>
     <string name="usb_empty_open_settings">Открыть настройки</string>
+    <string name="usb_empty_app_settings">Открыть настройки приложения</string>
+    <string name="usb_empty_permission_denied_hint">Диалог разрешения больше не появляется? Откройте настройки приложения и разрешите доступ к USB там.</string>
+    <string name="snackbar_action_grant">Разрешить</string>
     <string name="theme_dark">Тёмная</string>
     <string name="theme_light">Светлая</string>
     <string name="language_label">Язык</string>
@@ -339,6 +348,7 @@
     <string name="partitions_repair_info_title">Исправление резервной GPT</string>
     <string name="partitions_repair_info_text">Резервная GPT синхронизируется с основной. Разделы не меняются.</string>
     <string name="ventoy_section_title">Ventoy</string>
+    <string name="ventoy_wipe_warning">Установка Ventoy стирает все данные на целевом устройстве; обновление сохраняет раздел данных. Сначала сохраните нужные файлы.</string>
     <string name="ventoy_version_subtitle">Версия</string>
     <string name="ventoy_help_title">Установка и обновление Ventoy</string>
     <string name="ventoy_help_text">Установка начисто форматирует флешку. Обновление сохраняет файлы на разделе данных.</string>

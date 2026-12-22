@@ -3,6 +3,8 @@ package usb.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -87,6 +89,11 @@ internal fun ShellHeader(
     }
     val logLabel = stringResource(R.string.log_screen_title)
     val moreLabel = stringResource(R.string.more_actions)
+    val settingsLabel = stringResource(R.string.settings_title_screen)
+    var subtitleExpanded by remember { mutableStateOf(false) }
+    val subtitleToggleLabel = stringResource(
+        if (subtitleExpanded) R.string.diagnostics_collapse else R.string.diagnostics_expand,
+    )
     TopAppBar(
         modifier = modifier,
         expandedHeight = adaptiveTopAppBarHeight(),
@@ -101,16 +108,28 @@ internal fun ShellHeader(
                 )
                 Text(
                     text = subtitle,
-                    maxLines = 1,
+                    maxLines = if (subtitleExpanded) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable(
+                        role = Role.Button,
+                        onClickLabel = subtitleToggleLabel,
+                    ) { subtitleExpanded = !subtitleExpanded },
                 )
             }
         },
         actions = {
             // Req 16: omit journal/menu controls while the journal layer owns the screen.
             if (!journalOpen) {
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics {
+                            contentDescription = settingsLabel
+                        },
+                ) { AppIcon(AppGlyph.Settings, contentDescription = null) }
                 IconButton(
                     onClick = onOpenLog,
                     modifier = Modifier

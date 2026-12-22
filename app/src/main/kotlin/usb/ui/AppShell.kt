@@ -310,6 +310,7 @@ fun AppShell(
         var lastStatusSnackbarSequence by rememberSaveable { mutableStateOf(Long.MIN_VALUE) }
         var lastTerminalSnackbarToken by rememberSaveable { mutableStateOf(0L) }
         val journalSnackbarAction = stringResource(R.string.log_screen_title)
+        val grantSnackbarAction = stringResource(R.string.snackbar_action_grant)
         val standaloneStatus = newerStandaloneStatusMessage(state)
         val standaloneStatusText = standaloneStatus?.localized()
         val standaloneStatusIsError = standaloneStatus?.isErrorStatus() == true
@@ -328,9 +329,14 @@ fun AppShell(
             if (sequence == lastStatusSnackbarSequence) return@LaunchedEffect
             lastStatusSnackbarSequence = sequence
             snackbarHostState.currentSnackbarData?.dismiss()
+            val nextStep = standaloneNextStep(standaloneStatus)
             val result = snackbarHostState.showSnackbar(
                 message = message,
-                actionLabel = journalSnackbarAction,
+                actionLabel = if (nextStep == StandaloneNextStep.GrantPermission) {
+                    grantSnackbarAction
+                } else {
+                    journalSnackbarAction
+                },
                 withDismissAction = false,
                 duration = if (standaloneStatusIsError) {
                     SnackbarDuration.Long
@@ -338,10 +344,12 @@ fun AppShell(
                     SnackbarDuration.Short
                 },
             )
-            if (result == SnackbarResult.ActionPerformed &&
-                navigation.currentRoute != AppRoute.Logs
-            ) {
-                openLog()
+            if (result == SnackbarResult.ActionPerformed) {
+                when (nextStep) {
+                    StandaloneNextStep.GrantPermission -> onRequestUsbPermission()
+                    StandaloneNextStep.Journal ->
+                        if (navigation.currentRoute != AppRoute.Logs) openLog()
+                }
             }
         }
         LaunchedEffect(terminalOperationToken) {
@@ -447,20 +455,23 @@ fun AppShell(
         LaunchedEffect(state.operation?.token, state.operation?.state) {
             val operation = state.operation ?: return@LaunchedEffect
             val token = operation.token.value
-            val terminal = when (operation.state) {
-                OperationState.Completed,
-                OperationState.Failed,
-                OperationState.Partial,
-                OperationState.Cancelled,
-                -> true
-                OperationState.Queued,
-                OperationState.Running,
-                -> false
-            }
             // Exactly one haptic per terminal result; Queued/Running never buzz, and the
             // token guard keeps ticks within the same state from repeating it.
-            if (terminal && token != terminalHapticToken) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            // Success/cancelled get a light tick; failure/partial keep the strong buzz
+            // so the outcome is distinguishable without looking at the screen.
+            val feedback = when (operation.state) {
+                OperationState.Completed,
+                OperationState.Cancelled,
+                -> HapticFeedbackType.TextHandleMove
+                OperationState.Failed,
+                OperationState.Partial,
+                -> HapticFeedbackType.LongPress
+                OperationState.Queued,
+                OperationState.Running,
+                -> null
+            }
+            if (feedback != null && token != terminalHapticToken) {
+                haptic.performHapticFeedback(feedback)
                 terminalHapticToken = token
             }
         }
@@ -547,10 +558,13 @@ fun AppShell(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .align(Alignment.TopCenter)
+                            .fillMaxHeight()
+                            .widthIn(max = 840.dp)
                             .padding(horizontal = 12.dp)
                             .padding(top = 8.dp)
                             .focusProperties {
@@ -749,7 +763,7 @@ fun AppShell(
                     entry<AppRoute.Logs> {
                         // Collect only here: a journal append recomposes the log route,
                         // not the whole shell or the active tab underneath.
-                        val lines = journalFlow?.collectAsStateWithLifecycle()?.value?.map { it.line } ?: emptyList()
+                        val journalEntries = journalFlow?.collectAsStateWithLifecycle()?.value ?: emptyList()
                         Surface(
                             color = MaterialTheme.colorScheme.background,
                             modifier = Modifier
@@ -758,7 +772,7 @@ fun AppShell(
                                 .pointerInput(Unit) { detectTapGestures { } },
                         ) {
                             LogScreen(
-                                lines = lines,
+                                entries = journalEntries,
                                 focusRequester = logScreenFocus,
                                 onBack = popRoute,
                                 onIntent = onIntent,
@@ -1749,13 +1763,14 @@ internal fun journalRow(line: String): JournalRow {
  */
 @Composable
 private fun LogScreen(
-    lines: List<String>,
+    entries: List<JournalEntry>,
     focusRequester: FocusRequester,
     onBack: () -> Unit,
     onIntent: (UiIntent) -> Unit,
     onExportTrace: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val lines = remember(entries) { entries.map { it.line } }
     val context = LocalContext.current
     val logPaneTitle = stringResource(R.string.log_screen_title)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -1806,7 +1821,7 @@ private fun LogScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .semantics { heading() },
+                    .semantics { heading(); liveRegion = LiveRegionMode.Polite },
             )
             IconButton(
                 onClick = { confirmCopy = true },
@@ -1868,8 +1883,8 @@ private fun LogScreen(
             ) {
                 items(
                     count = lines.size,
-                    // Ring buffer: index is unique and stable for one snapshot.
-                    key = { index -> index },
+                    // Stable id survives ring-buffer head drops; index would rebind rows.
+                    key = { index -> entries[index].id },
                     contentType = { "log-line" },
                 ) { index ->
                     val line = lines[index]

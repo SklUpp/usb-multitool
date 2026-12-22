@@ -154,7 +154,7 @@ class OperationTransitionsTest {
         // tag is what the status dialog filters on.
         val token = current.state.operation!!.token
         val appended = JournalReducer.reduce(emptyList(), UiIntent.AppendLog(line), token)
-        assertEquals(listOf(JournalEntry(line, token)), appended)
+        assertEquals(listOf(JournalEntry(line, token, 1L)), appended)
         assertEquals(listOf(line), operationJournalLines(appended.orEmpty(), token))
         assertEquals(emptyList<String>(), operationJournalLines(appended.orEmpty(), null))
     }
@@ -220,5 +220,22 @@ class OperationTransitionsTest {
         assertEquals(listOf("old operation line"), operationJournalLines(journal, oldToken))
         // Idle lines are not attributed to any operation.
         assertEquals(emptyList<String>(), operationJournalLines(journal, null))
+    }
+
+    @Test
+    fun standaloneNextStepGrantsOnlyForPermissionRequired() {
+        assertEquals(
+            StandaloneNextStep.GrantPermission,
+            standaloneNextStep(UiMessage.Key(UiMessageKey.PermissionRequired)),
+        )
+        assertEquals(
+            StandaloneNextStep.Journal,
+            standaloneNextStep(UiMessage.Key(UiMessageKey.NoDevice)),
+        )
+        assertEquals(StandaloneNextStep.Journal, standaloneNextStep(null))
+        assertEquals(
+            StandaloneNextStep.Journal,
+            standaloneNextStep(UiMessage.Raw("boom")),
+        )
     }
 }

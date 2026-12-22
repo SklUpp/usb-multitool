@@ -469,6 +469,40 @@ internal object FilesReducer {
                 )
             }
 
+        is UiIntent.SetFilesSearch ->
+            ReduceResult(
+                state.copy(
+                    filesScreen = state.filesScreen.copy(
+                        filesSearchQuery = intent.query,
+                        filesSearchRoot = intent.rootPath,
+                        filesSearchHits = null,
+                    ),
+                ),
+            )
+
+        is UiIntent.FilesSearchResults ->
+            if (intent.query != state.filesScreen.filesSearchQuery ||
+                intent.rootPath != state.filesScreen.filesSearchRoot ||
+                !filesListMatches(
+                    state,
+                    intent.rootPath,
+                    intent.generation,
+                    intent.identity,
+                    intent.partitionId,
+                    intent.attachGeneration,
+                )
+            ) {
+                ReduceResult(state)
+            } else {
+                ReduceResult(
+                    state.copy(
+                        filesScreen = state.filesScreen.copy(
+                            filesSearchHits = intent.hits,
+                        ),
+                    ),
+                )
+            }
+
         is UiIntent.RequestFilesystemUsageBatch -> {
             // One batch owns measurement; the generation fences every step answer.
             val generation = state.filesystemUsageBatchGeneration + 1L

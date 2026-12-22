@@ -26,6 +26,7 @@
     <string name="files_search_clear">Clear search</string>
     <string name="files_search_close">Close search</string>
     <string name="files_filter_empty">No matching files</string>
+    <string name="files_search_subfolders">Matches in subfolders</string>
     <string name="files_breadcrumb_root">USB</string>
     <string name="files_listing">Reading the folder…</string>
 
@@ -58,6 +59,7 @@
     <string name="operation_in_progress_title">Operation in progress</string>
     <string name="operation_in_progress_body">A transfer or write is still running. Going back now would interrupt it. Cancel the operation, or stay on this screen.</string>
     <string name="operation_cannot_cancel_body">This operation cannot be cancelled. It must finish before you leave this screen.</string>
+    <string name="operation_not_cancelable_note">Runs to completion — cannot be cancelled</string>
     <string name="action_stay">Stay</string>
 
     <string name="partitions_selected_title">Partition information</string>
@@ -140,6 +142,10 @@
 
     <string name="diagnostics_checks_title">Checks</string>
     <string name="diagnostics_checks_subtitle">Read-only. It does not change data.</string>
+    <string name="diagnostics_steps_title">How Diagnostics works</string>
+    <string name="diagnostics_step1">1. Export a report and read where the problem is.</string>
+    <string name="diagnostics_step2">2. Run the checks for the selected partition.</string>
+    <string name="diagnostics_step3">3. Use repair and backup only for problems the checks actually found.</string>
     <string name="diagnostics_perf_title">Performance</string>
     <string name="diagnostics_perf_subtitle">Settings take effect on the next operation.</string>
     <string name="diagnostics_perf_scsi_title">SCSI chunk</string>
@@ -192,6 +198,9 @@
     <string name="usb_empty_bot_note">This app uses USB BOT (bulk-only transport). UAS-only bridges are not supported.</string>
     <string name="usb_empty_grant">Grant USB permission</string>
     <string name="usb_empty_open_settings">Open settings</string>
+    <string name="usb_empty_app_settings">Open app settings</string>
+    <string name="usb_empty_permission_denied_hint">Permission dialog no longer appears? Open app settings and allow USB access there.</string>
+    <string name="snackbar_action_grant">Grant</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
     <string name="language_label">Language</string>
@@ -339,6 +348,7 @@
     <string name="partitions_repair_info_title">Backup GPT repair</string>
     <string name="partitions_repair_info_text">Backup GPT synced with primary. Partitions untouched.</string>
     <string name="ventoy_section_title">Ventoy</string>
+    <string name="ventoy_wipe_warning">Installing Ventoy erases all data on the target device; updating keeps the data partition. Back up files you need first.</string>
     <string name="ventoy_version_subtitle">Version</string>
     <string name="ventoy_help_title">Ventoy install and update</string>
     <string name="ventoy_help_text">Clean install formats drive. Update preserves data partition files.</string>

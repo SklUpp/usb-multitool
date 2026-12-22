@@ -1025,7 +1025,17 @@ fun PartitionsScreen(
         state.device?.attachGeneration,
         state.selectedPartitionId,
     ) { mutableStateOf(false) }
-    var rawWriteExpanded by rememberSaveable { mutableStateOf(false) }
+    var rawWriteExpanded by rememberSaveable(
+        state.device?.identity,
+        state.device?.attachGeneration,
+    ) { mutableStateOf(false) }
+    // Picking an image is the intent to write it: reveal the controls instead
+    // of leaving them behind an icon-only chevron at the bottom of the list.
+    LaunchedEffect(state.stagedRawImagePath, state.imageUri) {
+        if (state.stagedRawImagePath != null || state.imageUri != null) {
+            rawWriteExpanded = true
+        }
+    }
     LaunchedEffect(state.actionsEnabled, sourceSheetOpen) {
         if (!state.actionsEnabled) sourceSheetOpen = false
     }
@@ -2404,10 +2414,11 @@ private fun RawWriteSection(
                     if (expanded) R.string.partitions_raw_write_collapse
                     else R.string.partitions_raw_write_expand,
                 )
-                IconButton(
+                TextButton(
                     onClick = { onExpandedChange(!expanded) },
-                    modifier = Modifier.semantics { contentDescription = toggleLabel },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
+                    Text(toggleLabel)
                     GlyphIcon(
                         glyph = if (expanded) Glyph.ChevronUp else Glyph.ChevronDown,
                         size = 20.dp,

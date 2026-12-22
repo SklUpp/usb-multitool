@@ -260,6 +260,12 @@ data class FileEntry(
         get() = !isDirectory && name.endsWith(".iso", ignoreCase = true)
 }
 
+/** One recursive-search match: the entry plus the directory that contains it. */
+data class FilesSearchHit(
+    val entry: FileEntry,
+    val directory: String,
+)
+
 /** Batch download allows folders and multiple entries. */
 fun filesBatchDownloadEnabled(canAct: Boolean, items: List<FilesBatchItem>): Boolean =
     canAct && items.isNotEmpty()

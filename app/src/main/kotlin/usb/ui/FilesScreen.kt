@@ -57,6 +57,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -477,6 +481,7 @@ fun FilesScreen(
                 onClearSelection = { onIntent(UiIntent.ClearFilesSelection) },
                 onCancelSafImport = { onIntent(UiIntent.CancelIsoImportInspection) },
                 onCancelOperation = { onIntent(UiIntent.CancelOperation(it)) },
+                onSearchFiles = { query, root -> onIntent(UiIntent.SetFilesSearch(query, root)) },
                 onToggleFileSelection = { name -> onIntent(UiIntent.ToggleFileSelection(name)) },
                 bottomOverlay = showUploadFab,
                 modifier = Modifier
@@ -1045,6 +1050,7 @@ private fun FolderCard(
     onToggleFileSelection: (String) -> Unit = {},
     onCancelSafImport: () -> Unit = {},
     onCancelOperation: (OperationToken) -> Unit = {},
+    onSearchFiles: (String, String) -> Unit = { _, _ -> },
     /** True while the upload FAB owns the bottom safe zone; otherwise the list keeps its gap. */
     bottomOverlay: Boolean = false,
     modifier: Modifier = Modifier,
@@ -1111,6 +1117,15 @@ private fun FolderCard(
         }
     }
     val filterQuery = fileFilter.trim()
+    val searchHits = state.filesScreen.filesSearchHits
+    // Debounced recursive search under the current folder; answers land in state
+    // and replace the flat rows below once they arrive (null hits = local filter).
+    LaunchedEffect(filterQuery, state.filesScreen.currentPath, pickMode) {
+        if (pickMode == null) {
+            delay(300)
+            onSearchFiles(filterQuery, state.filesScreen.currentPath)
+        }
+    }
     // A folder pick offers only directories; a file pick keeps files and folders so the
     // user can still navigate deeper before choosing.
     val modeRows = remember(rows, pickMode?.target) {
@@ -1218,7 +1233,7 @@ private fun FolderCard(
                         sortOrder = state.filesScreen.filesSortOrder,
                         onSort = onSort,
                         selectionMode = selectionMode,
-                        hasSelectableFiles = rows.any { !it.isDirectory } &&
+                        hasSelectableFiles = rows.isNotEmpty() &&
                             selectedEntries.isEmpty(),
                         onStartSelection = { selectionMode = true },
                         modifier = Modifier.padding(vertical = 6.dp),
@@ -1324,6 +1339,73 @@ private fun FolderCard(
                             stringResource(R.string.import_folder_not_loaded),
                             modifier = Modifier.padding(16.dp),
                         )
+                    }
+                    filterQuery.isNotEmpty() && searchHits != null -> {
+                        item(key = "search-header", contentType = "search-header") {
+                            Text(
+                                text = stringResource(R.string.files_search_subfolders),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                        if (searchHits.isEmpty()) {
+                            item(key = "search-empty", contentType = "empty") {
+                                FilesEmptyState(
+                                    glyph = Glyph.Search,
+                                    text = stringResource(R.string.files_filter_empty),
+                                ) {
+                                    TextButton(onClick = { fileFilter = "" }) {
+                                        GlyphIcon(Glyph.Close, size = 18.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(stringResource(R.string.files_search_clear))
+                                    }
+                                }
+                            }
+                        } else {
+                            items(
+                                searchHits,
+                                key = { "hit:" + it.directory + "/" + it.entry.name },
+                                contentType = { "search-hit" },
+                            ) { hit ->
+                                ListItem(
+                                    headlineContent = {
+                                        Text(
+                                            text = hit.entry.name,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            text = folderPathLabel(hit.directory),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    leadingContent = {
+                                        GlyphIcon(
+                                            glyph = if (hit.entry.isDirectory) {
+                                                Glyph.Folder
+                                            } else {
+                                                Glyph.File
+                                            },
+                                            size = 22.dp,
+                                        )
+                                    },
+                                    modifier = Modifier.clickable {
+                                        fileFilter = ""
+                                        onOpenPath(
+                                            if (hit.entry.isDirectory) {
+                                                fatChildPath(hit.directory, hit.entry.name)
+                                            } else {
+                                                hit.directory
+                                            },
+                                        )
+                                    },
+                                )
+                            }
+                        }
                     }
                     // Only a typed query can hide rows here; a folder pick with no
                     // subfolders falls through to its own empty hint below.
@@ -1686,6 +1768,15 @@ private fun FolderSubblock(
                                 },
                             )
                         }
+                    }
+                }
+                if (hasSelectableFiles) {
+                    TextButton(
+                        onClick = onStartSelection,
+                        enabled = canAct,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.files_select_action))
                     }
                 }
                 Box {
@@ -2360,7 +2451,7 @@ private fun FileRow(
     val numberLocale = LocalAppNumberLocale.current
     val moreActionsDescription = stringResource(R.string.files_more_actions)
     val clickLabel = when {
-        selectionMode && !entry.isDirectory ->
+        selectionMode ->
             stringResource(if (isSelected) R.string.files_deselect else R.string.files_select_file)
         entry.isDirectory -> stringResource(R.string.files_open_folder)
         showActions -> stringResource(R.string.files_more_actions)
@@ -2435,7 +2526,7 @@ private fun FileRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (checkboxVisible && !entry.isDirectory) {
+                if (checkboxVisible) {
                     // The row is the click target; the box is visual and adds no second
                     // focus stop or unlabeled TalkBack toggle.
                     Checkbox(
@@ -2481,7 +2572,7 @@ private fun FileRow(
                 role = Role.Button,
                 onClick = {
                     when {
-                        selectionMode && !entry.isDirectory -> onToggleSelection()
+                        selectionMode -> onToggleSelection()
                         entry.isDirectory -> onNavigate()
                         else -> onAction()
                     }
@@ -2491,6 +2582,7 @@ private fun FileRow(
                 onLongClick =
                     when {
                         !allowLongPress -> null
+                        selectionMode -> onToggleSelection
                         entry.isDirectory && showActions -> onAction
                         !entry.isDirectory -> onToggleSelection
                         else -> null
@@ -2606,34 +2698,39 @@ private fun FilePreviewSheet(
     val numberLocale = LocalAppNumberLocale.current
     val context = LocalContext.current
     val bytes = preview.bytes
-    val decodedText = remember(bytes) { bytes?.let(FilePreviewDecoder::decodeText) }
-    val isText = decodedText != null
+    // Decode + line splitting off the main thread; null while preparing.
     // One item per visual line: a 64 KiB dump stays virtualized instead of becoming a
     // single Text that the layout engine measures in full on the main thread.
-    val previewLines = remember(bytes, decodedText, isText, preview.isDirectory, preview.sizeBytes) {
-        val data = bytes
-        when {
-            data == null || preview.isDirectory ||
-                preview.sizeBytes > FilePreviewTarget.PREVIEW_MAX_BYTES.toULong() -> null
-            isText && decodedText != null -> decodedText
-                .lineSequence()
-                .flatMap { line ->
-                    if (line.length <= PREVIEW_TEXT_LINE_CHARS) {
-                        sequenceOf(line)
-                    } else {
-                        line.chunked(PREVIEW_TEXT_LINE_CHARS).asSequence()
+    val prepared by produceState<Pair<String?, List<String>?>?>(null, bytes, preview.isDirectory, preview.sizeBytes) {
+        value = withContext(Dispatchers.Default) {
+            val decoded = bytes?.let(FilePreviewDecoder::decodeText)
+            val lines = when {
+                bytes == null || preview.isDirectory ||
+                    preview.sizeBytes > FilePreviewTarget.PREVIEW_MAX_BYTES.toULong() -> null
+                decoded != null -> decoded
+                    .lineSequence()
+                    .flatMap { line ->
+                        if (line.length <= PREVIEW_TEXT_LINE_CHARS) {
+                            sequenceOf(line)
+                        } else {
+                            line.chunked(PREVIEW_TEXT_LINE_CHARS).asSequence()
+                        }
                     }
-                }
-                .toList()
-            else -> data.asList()
-                .chunked(PREVIEW_HEX_BYTES_PER_LINE)
-                .map { chunk ->
-                    chunk.joinToString(" ") { byte ->
-                        (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
+                    .toList()
+                else -> bytes.asList()
+                    .chunked(PREVIEW_HEX_BYTES_PER_LINE)
+                    .map { chunk ->
+                        chunk.joinToString(" ") { byte ->
+                            (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
+                        }
                     }
-                }
+            }
+            decoded to lines
         }
     }
+    val decodedText = prepared?.first
+    val isText = decodedText != null
+    val previewLines = prepared?.second
     val previewPath = remember(preview.directory, preview.name) {
         folderPathLabel(preview.directory) + preview.name
     }
@@ -2741,7 +2838,7 @@ private fun FilePreviewSheet(
                     }
                 }
             }
-            if (previewLines == null) {
+            if (prepared != null && previewLines == null) {
                 item(key = "preview-no-bytes") {
                     Text(
                         text = stringResource(R.string.files_preview_no_bytes),
@@ -2749,7 +2846,7 @@ private fun FilePreviewSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            } else {
+            } else if (previewLines != null) {
                 item(key = "preview-content-label") {
                     Text(
                         text = stringResource(

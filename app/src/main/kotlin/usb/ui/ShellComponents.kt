@@ -1,6 +1,10 @@
 package usb.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
@@ -471,6 +475,7 @@ internal fun UsbEmptyState(
     onReconnect: () -> Unit = {},
     reconnectEnabled: Boolean = true,
 ) {
+    val context = LocalContext.current
     Column(
         modifier = modifier.padding(vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
@@ -533,11 +538,28 @@ internal fun UsbEmptyState(
                     text = stringResource(R.string.usb_empty_filesystems),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text(
-                    text = stringResource(R.string.usb_empty_bot_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GlyphIcon(
+                            glyph = Glyph.Warning,
+                            size = 18.dp,
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            text = stringResource(R.string.usb_empty_bot_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
         if (ejected) {
@@ -557,11 +579,35 @@ internal fun UsbEmptyState(
                 Text(stringResource(R.string.files_reconnect_usb))
             }
         } else if (presence == DevicePresence.PermissionRequired) {
-            Button(
-                onClick = onRequestPermission,
-                modifier = Modifier.padding(top = 12.dp),
-            ) {
-                Text(stringResource(R.string.usb_empty_grant))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Button(
+                    onClick = onRequestPermission,
+                    modifier = Modifier.padding(top = 12.dp),
+                ) {
+                    Text(stringResource(R.string.usb_empty_grant))
+                }
+                Text(
+                    text = stringResource(R.string.usb_empty_permission_denied_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                TextButton(
+                    onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null),
+                        )
+                        try {
+                            context.startActivity(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.usb_empty_app_settings))
+                }
             }
         } else {
             Button(
@@ -813,6 +859,8 @@ internal enum class Glyph {
     Cloud,
     /** Filled triangle: run the action now. */
     Play,
+    /** Warning triangle: unsupported-transport and caution notices. */
+    Warning,
 }
 
 /** Maps the shell's legacy [Glyph] set onto the packaged Material Symbols vectors. */
@@ -851,6 +899,7 @@ private fun Glyph.appGlyph(): AppGlyph = when (this) {
     Glyph.Package -> AppGlyph.Package
     Glyph.Cloud -> AppGlyph.Cloud
     Glyph.Play -> AppGlyph.Play
+    Glyph.Warning -> AppGlyph.Warning
 }
 
 /** One packaged Material Symbols vector; the Canvas fallback is gone. */

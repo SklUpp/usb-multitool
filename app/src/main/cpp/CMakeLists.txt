@@ -287,6 +287,12 @@ else()
     )
 endif()
 
+if(ANDROID)
+    # Drop unreferenced engine code; exported JNI symbols stay (dynamic roots).
+    target_compile_options(usb_native PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(usb_native PRIVATE "-Wl,--gc-sections")
+endif()
+
 if(NOT ANDROID)
     add_executable(exfat_fsck_host_test
         host/exfat_fsck_host_test.c

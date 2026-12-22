@@ -897,6 +897,10 @@ data class FilesUiState(
     val filesListingState: FilesListingState = FilesListingState.Stale,
     /** Real directory-list failure; non-null only after [FilesListingState.Failed]. */
     val filesFailure: OperationFailure? = null,
+    /** Active recursive search: query/root it was issued for; hits null while pending. */
+    val filesSearchQuery: String = "",
+    val filesSearchRoot: String = "",
+    val filesSearchHits: List<FilesSearchHit>? = null,
 ) {
     /** Pure sorted view: folders first, then [filesSortOrder], never mutating [files]. */
     fun sortedFiles(): List<FileEntry> {
@@ -911,9 +915,8 @@ data class FilesUiState(
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { typeKey(it) }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
         }
-        val folders = files.filter { it.isDirectory }.sortedWith(comparator)
-        val regular = files.filterNot { it.isDirectory }.sortedWith(comparator)
-        return folders + regular
+        val foldersFirst = compareBy<FileEntry> { it.isDirectory.not() }
+        return files.sortedWith(foldersFirst.then(comparator))
     }
 
     /** Selected entries resolved against this directory; other folders keep no ticks. */

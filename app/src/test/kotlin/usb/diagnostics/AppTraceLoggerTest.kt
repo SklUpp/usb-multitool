@@ -15,6 +15,7 @@ class AppTraceLoggerTest {
         val root = tempDir()
         val logger = AppTraceLogger(root, maxBytes = 200L)
         repeat(30) { index -> logger.log("evt", "n" to index) }
+        logger.flush()
 
         val dir = File(root, AppTraceLogger.DIR_NAME)
         val live = File(dir, AppTraceLogger.LIVE_NAME)

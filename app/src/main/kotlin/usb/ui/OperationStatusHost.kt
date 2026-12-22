@@ -101,6 +101,16 @@ internal fun newerStandaloneStatusMessage(state: AppUiState): UiMessage? =
         operationStatusSequence = state.operationStatusSequence,
     )
 
+/** What the standalone-status snackbar action should do instead of always opening the journal. */
+internal enum class StandaloneNextStep { Journal, GrantPermission }
+
+internal fun standaloneNextStep(message: UiMessage?): StandaloneNextStep =
+    if ((message as? UiMessage.Key)?.key == UiMessageKey.PermissionRequired) {
+        StandaloneNextStep.GrantPermission
+    } else {
+        StandaloneNextStep.Journal
+    }
+
 /** Errors keep the snackbar visible longer; informational feedback stays short. */
 internal fun UiMessage.isErrorStatus(): Boolean = when (this) {
     is UiMessage.Failure -> failure != OperationFailure.Cancelled
@@ -387,6 +397,14 @@ internal fun ActiveOperationBar(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
+                }
+                if (!cancelable) {
+                    Text(
+                        text = stringResource(R.string.operation_not_cancelable_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
                 }
             }
             val progressModifier = Modifier

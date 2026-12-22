@@ -254,6 +254,7 @@ fun DiagnosticsScreen(
     // list only changes when USB presence flips.
     val dangerItemIndex = remember(usbPresent) {
         buildList {
+            add("steps")
             add("export")
             if (usbPresent) {
                 add("checks")
@@ -287,6 +288,22 @@ fun DiagnosticsScreen(
         contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "steps", contentType = "card") {
+            SectionCard(title = stringResource(R.string.diagnostics_steps_title)) {
+                Text(
+                    text = stringResource(R.string.diagnostics_step1),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = stringResource(R.string.diagnostics_step2),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = stringResource(R.string.diagnostics_step3),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
         item(key = "export", contentType = "card") {
             SectionCard(
                 title = stringResource(R.string.diagnostics_report_title),

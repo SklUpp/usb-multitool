@@ -13,6 +13,10 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import usb.device.TransferTuning
 import usb.files.AttachmentPin
 import usb.files.FilesOperationPolicy
@@ -70,10 +74,14 @@ class FilesCoordinator(
     companion object {
         private const val PROGRESS_TICK_MS = 120L
         private const val LOG_TICK_MS = 1_000L
+        private const val SEARCH_MAX_DEPTH = 3
+        private const val SEARCH_MAX_DIRS = 200
+        private const val SEARCH_MAX_HITS = 100
     }
 
     private var parkedBatchWork: ParkedFilesBatch? = null
     private var currentHandle: OperationHandle? = null
+    private var searchJob: Job? = null
 
     fun clearParked() {
         parkedBatchWork = null
@@ -170,6 +178,67 @@ class FilesCoordinator(
                     identity = identity,
                     partitionId = partitionId,
                     attachGeneration = attachGen,
+                ),
+            )
+        }
+    }
+
+    /**
+     * Bounded recursive name search under [rootPath]: BFS to depth 3, at most
+     * [SEARCH_MAX_DIRS] folders and [SEARCH_MAX_HITS] matches. A new query cancels
+     * the previous job; answers carry the list freshness fields and are dropped
+     * by the reducer when stale. Runs off the operation runner so search never
+     * publishes operation progress.
+     */
+    fun search(query: String, rootPath: String) {
+        searchJob?.cancel()
+        val partitionId = state().selectedPartitionId ?: return
+        val generation = state().filesScreen.filesListGeneration
+        val identity = state().device?.identity
+        val attachGen = state().device?.attachGeneration ?: 0L
+        if (query.isBlank()) {
+            intents(
+                UiIntent.FilesSearchResults(
+                    query, rootPath, emptyList(), generation, identity, partitionId, attachGen,
+                ),
+            )
+            return
+        }
+        val pin = pin()
+        searchJob = scope.launch {
+            val hits = withContext(Dispatchers.IO) {
+                runCatching {
+                    val vol = volume.read(pin, partitionId)
+                    val result = mutableListOf<usb.ui.FilesSearchHit>()
+                    val queue = ArrayDeque<Pair<String, Int>>()
+                    queue.add(rootPath to 0)
+                    var dirsVisited = 0
+                    while (queue.isNotEmpty() &&
+                        result.size < SEARCH_MAX_HITS &&
+                        dirsVisited < SEARCH_MAX_DIRS
+                    ) {
+                        if (!isActive) break
+                        val (dir, depth) = queue.removeFirst()
+                        dirsVisited++
+                        val entries = runCatching { FilesOperations.list(vol, dir) }
+                            .getOrDefault(emptyList())
+                        for (entry in entries) {
+                            val fileEntry = entry.toFileEntry()
+                            if (fileEntry.name.contains(query, ignoreCase = true)) {
+                                result += usb.ui.FilesSearchHit(fileEntry, dir)
+                            }
+                            if (result.size >= SEARCH_MAX_HITS) break
+                            if (fileEntry.isDirectory && depth < SEARCH_MAX_DEPTH) {
+                                queue.add(fatChildPath(dir, fileEntry.name) to depth + 1)
+                            }
+                        }
+                    }
+                    result
+                }.getOrDefault(emptyList())
+            }
+            intents(
+                UiIntent.FilesSearchResults(
+                    query, rootPath, hits, generation, identity, partitionId, attachGen,
                 ),
             )
         }
