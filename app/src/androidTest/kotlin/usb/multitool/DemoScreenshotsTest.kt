@@ -77,6 +77,9 @@ class DemoScreenshotsTest {
         )
         val dir = File(context.getExternalFilesDir(null), "screenshots")
         dir.mkdirs()
+        // Emulator under load sometimes raises a system "isn't responding" sheet
+        // over the launcher; dismiss it so it never lands in a capture.
+        runCatching { device.findObject(androidx.test.uiautomator.By.text("Wait"))?.click() }
         assertTrue(device.takeScreenshot(File(dir, name)))
     }
 

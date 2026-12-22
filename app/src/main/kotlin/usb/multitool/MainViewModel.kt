@@ -824,9 +824,17 @@ class MainViewModel(
             syncProgressFlow()
             return
         }
-        // While demo mode seeds a fake stick, real attach/scan events must not wipe
-        // it (an emulator startup scan would otherwise clear the fake partitions).
-        if (state.demoMode && intent is UiIntent.DeviceChanged) {
+        // While demo mode seeds a fake stick, real attach/scan/listing events must
+        // not wipe it (emulator startup scans and fake-engine list failures would
+        // otherwise clear the seeded partitions and file listing).
+        if (state.demoMode && (
+                intent is UiIntent.DeviceChanged ||
+                    intent is UiIntent.FilesListed ||
+                    intent is UiIntent.FilesListFailed ||
+                    intent is UiIntent.RefreshFiles ||
+                    intent is UiIntent.SelectPartition
+            )
+        ) {
             return
         }
         // Keep the out-of-state journal current before any reducer work: append/clear
