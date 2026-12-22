@@ -86,15 +86,23 @@ class DemoScreenshotsTest {
         // Lazy-list items can exist in semantics while partially off-screen: touch
         // injection then lands outside the window. Swipe until fully visible.
         repeat(16) {
-            val interaction = composeRule.onAllNodes(hasText(label) and hasClickAction())[0]
-            val node = interaction.fetchSemanticsNode()
-            if (node != null && isFullyVisible(node.boundsInRoot)) {
-                interaction.performClick()
-                composeRule.waitForIdle()
-                return
+            try {
+                val interaction = composeRule.onAllNodes(hasText(label) and hasClickAction())[0]
+                val node = interaction.fetchSemanticsNode()
+                if (node != null && isFullyVisible(node.boundsInRoot)) {
+                    interaction.performClick()
+                    composeRule.waitForIdle()
+                    return
+                }
+            } catch (e: AssertionError) {
+                // Not composed yet (below the lazy-list prefetch window): swipe on.
             }
-            composeRule.onAllNodes(hasScrollAction())[0]
-                .performTouchInput { swipeUp() }
+            try {
+                composeRule.onAllNodes(hasScrollAction())[0]
+                    .performTouchInput { swipeUp() }
+            } catch (e: AssertionError) {
+                // No scrollable ancestor composed yet; retry after idle.
+            }
             composeRule.waitForIdle()
         }
         composeRule.onAllNodes(hasText(label) and hasClickAction())[0].performClick()
