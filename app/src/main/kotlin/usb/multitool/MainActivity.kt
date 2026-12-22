@@ -20,7 +20,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
@@ -1095,7 +1095,7 @@ class MainActivity : ComponentActivity() {
             )
         }
         setContent {
-            val state by viewModel.uiState.collectAsState()
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
             val operationActive = state.operation?.state == OperationState.Running ||
                 state.operation?.state == OperationState.Queued
             androidx.compose.runtime.DisposableEffect(operationActive) {

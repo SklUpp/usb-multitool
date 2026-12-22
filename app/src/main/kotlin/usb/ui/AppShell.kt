@@ -81,7 +81,7 @@ import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -749,7 +749,7 @@ fun AppShell(
                     entry<AppRoute.Logs> {
                         // Collect only here: a journal append recomposes the log route,
                         // not the whole shell or the active tab underneath.
-                        val lines = journalFlow?.collectAsState()?.value?.map { it.line } ?: emptyList()
+                        val lines = journalFlow?.collectAsStateWithLifecycle()?.value?.map { it.line } ?: emptyList()
                         Surface(
                             color = MaterialTheme.colorScheme.background,
                             modifier = Modifier
@@ -876,6 +876,15 @@ private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
                             text = stringResource(R.string.unattend_unlink_confirm),
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                        decision.imagePaths.forEach { path ->
+                            Text(
+                                text = path,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 },
                 confirmButton = {
@@ -896,6 +905,7 @@ private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
         is PendingDecision.IsoOverwrite ->
             ImportOverwriteDialog(
                 proposal = decision.proposal,
+                deviceIdentity = state.device?.identity,
                 actionsEnabled = state.actionsReady,
                 onReplace = { onIntent(UiIntent.ConfirmDecision(generation)) },
                 onCancel = { onIntent(UiIntent.DismissDecision) },
@@ -903,6 +913,7 @@ private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
         is PendingDecision.VentoyApply ->
             VentoyApplyDecisionDialog(
                 plan = decision.plan,
+                deviceIdentity = state.device?.identity,
                 actionsEnabled = state.actionsReady,
                 onConfirm = { onIntent(UiIntent.ConfirmDecision(generation)) },
                 onCancel = { onIntent(UiIntent.DismissDecision) },
@@ -928,6 +939,7 @@ private fun DecisionHost(state: AppUiState, onIntent: (UiIntent) -> Unit) {
 @Composable
 private fun VentoyApplyDecisionDialog(
     plan: UiEffect.ApplyVentoyControls,
+    deviceIdentity: String?,
     actionsEnabled: Boolean,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
@@ -980,6 +992,17 @@ private fun VentoyApplyDecisionDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+                if (deviceIdentity != null) {
+                    item(key = "device-identity") {
+                        Text(
+                            text = deviceIdentity,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 item(key = "destination") {
@@ -1159,9 +1182,10 @@ private fun EfiWriteDecisionDialog(
     val targetName = remember(target, binding.partitionId) {
         target?.name?.ifBlank { target.id } ?: binding.partitionId
     }
-    val startLba = remember(binding.startLba) { binding.startLba?.toString() ?: "?" }
-    val sectorCount = remember(binding.sectorCount) {
-        binding.sectorCount?.toString() ?: "?"
+    val unknownLabel = stringResource(R.string.ui_polish7_unknown)
+    val startLba = remember(binding.startLba, unknownLabel) { binding.startLba?.toString() ?: unknownLabel }
+    val sectorCount = remember(binding.sectorCount, unknownLabel) {
+        binding.sectorCount?.toString() ?: unknownLabel
     }
     val body = stringResource(
         R.string.efi_confirm_body,
@@ -1185,6 +1209,7 @@ private fun EfiWriteDecisionDialog(
                     if (valid) onIntent(UiIntent.ConfirmDecision(generation))
                 },
                 enabled = valid,
+                destructive = true,
             )
         },
         dismissButton = {

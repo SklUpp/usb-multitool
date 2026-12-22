@@ -22,11 +22,11 @@ object UsbDiskSession {
             ?: throw DiskException.IoFailure("no SCSI BOT mass-storage interface on device")
         val channel = AndroidUsbBulkChannel.open(manager, target)
         val session = BotSessionImpl(channel, lun = lun)
-        lease.bindSession()
         return try {
+            lease.bindSession()
             initialize(session)
             UsbDisk(session, lease = lease)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             try {
                 session.close()
                 lease.releaseAfterSessionClose()

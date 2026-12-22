@@ -41,8 +41,10 @@ class SafWriter(
                 throw SizeMismatchException("download size mismatch: got $offset, expected $expectedSize")
             }
             reportedSize = OpenableSafHelpers.openableSizeBytes(resolver, destination)
-            if (expectedSize > 0L && reportedSize == 0L) {
-                throw SizeMismatchException("provider reports empty destination after $expectedSize bytes")
+            if (expectedSize > 0L && reportedSize != null && reportedSize < expectedSize) {
+                throw SizeMismatchException(
+                    "provider reports $reportedSize bytes at destination, expected $expectedSize",
+                )
             }
             return offset
         } catch (failure: Throwable) {

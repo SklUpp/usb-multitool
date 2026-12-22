@@ -106,4 +106,34 @@ class StringResourceParityTest {
             }
         }
     }
+
+    private fun formatSpecifiers(file: File): Map<String, Set<String>> {
+        val text = file.readText()
+        val result = mutableMapOf<String, Set<String>>()
+        val pattern = Regex("<(?:string|plurals) name=\"([^\"]+)\"[^>]*>(.*?)</(?:string|plurals)>", RegexOption.DOT_MATCHES_ALL)
+        pattern.findAll(text).forEach { match ->
+            val specifiers = Regex("%(\\d+)\\\$[a-zA-Z]|[%%]|%[a-zA-Z]").findAll(match.groupValues[2])
+                .map { it.value }
+                .toSet()
+            result[match.groupValues[1]] = specifiers
+        }
+        return result
+    }
+
+    @Test
+    fun englishAndRussianFormatSpecifiersMatchPerKey() {
+        val englishDir = stringFiles("app/src/main/res/values/strings.xml")
+        val russianDir = stringFiles("app/src/main/res/values-ru/strings.xml")
+        englishDir.zip(russianDir).forEach { (english, russian) ->
+            val englishSpecs = formatSpecifiers(english)
+            val russianSpecs = formatSpecifiers(russian)
+            englishSpecs.forEach { (key, specifiers) ->
+                assertEquals(
+                    "format specifiers differ for \"$key\" in ${english.name}/${russian.name}",
+                    specifiers,
+                    russianSpecs[key],
+                )
+            }
+        }
+    }
 }

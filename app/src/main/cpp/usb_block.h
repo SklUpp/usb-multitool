@@ -30,6 +30,12 @@ typedef struct UsbBlockOps {
 
 uint64_t usb_block_register(UsbBlockOps *ops);
 UsbBlockOps *usb_block_ops(uint64_t handle);
+/* Copies the ops for [handle] under the registry lock. Prefer this over
+ * usb_block_ops() when the caller only reads geometry/callbacks: the
+ * returned pointer from usb_block_ops() aliases the live slot and can be
+ * redirected by a concurrent unregister/re-register. Returns 0, or
+ * -EINVAL for an unknown/stale handle or null out. */
+int usb_block_snapshot(uint64_t handle, UsbBlockOps *out);
 /*
  * Atomically claim and remove a registered handle. On success copies its ops
  * into *out and clears the slot before returning, so a concurrent close/reuse

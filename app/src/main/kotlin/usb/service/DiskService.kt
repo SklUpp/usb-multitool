@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 
 /**
@@ -189,7 +190,9 @@ class DiskService : Service() {
                         }
                         try {
                             context.startService(intent)
-                        } catch (_: Exception) {}
+                        } catch (failure: Exception) {
+                            Log.w("DiskService", "idle stop startService failed", failure)
+                        }
                     }
                 },
                 hasOutstandingWork = { controller.executor.hasOutstandingWork() },

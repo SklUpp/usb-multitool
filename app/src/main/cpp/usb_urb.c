@@ -135,7 +135,9 @@ static int acquire_pooled_slot(struct usb_urb_context *ctx,
 	int i;
 
 	if (ctx == NULL) return 0;
-	context_lock(ctx);
+	/* Caller (usb_urb_bulk_transfer_ctx) holds the context lock for the
+	 * whole acquire -> transfer -> release cycle, so slot state changes
+	 * (in_use/poisoned) are serialized with other callers on this context. */
 	for (i = 0; i < ctx->slot_count; i++) {
 		struct urb_slot *candidate = &ctx->slots[i];
 
@@ -149,7 +151,6 @@ static int acquire_pooled_slot(struct usb_urb_context *ctx,
 		slot->in_use = 1;
 		slot->poisoned = 0;
 	}
-	context_unlock(ctx);
 	if (slot == NULL) return 0;
 	*out = slot;
 	return 1;
@@ -331,11 +332,13 @@ int usb_urb_bulk_transfer_ctx(usb_urb_context *ctx, int fd,
 			length > USB_URB_MAX_TRANSFER)
 		return -EINVAL;
 
+	if (ctx != NULL) context_lock(ctx);
 	pooled = acquire_pooled_slot(ctx, &slot);
 	if (!pooled) slot = &one_shot;
 	rc = transfer_on_slot(fd, endpoint, buffer, length, timeout_ms,
 			out_submitted, slot, pooled);
 	if (pooled) release_pooled_slot(slot);
+	if (ctx != NULL) context_unlock(ctx);
 	return rc;
 }
 

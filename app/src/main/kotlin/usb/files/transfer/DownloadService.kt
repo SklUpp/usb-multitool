@@ -207,6 +207,9 @@ object DownloadService {
         siblingTail: List<String> = emptyList(),
     ) {
         if (!operation.isActive()) throw CancellationException("Download cancelled")
+        // A cyclic/corrupt directory tree appends a segment per level; cap depth
+        // (mirrors SafTree.MAX_SAF_TREE_DEPTH) instead of recursing to stack overflow.
+        require(sourcePath.count { it == '/' } <= 64) { "download path too deep: $sourcePath" }
         val existing = destTree.listChildren(destParent).filter { it.name == childName }
         if (existing.size > 1) {
             error("ambiguous SAF children named \"$childName\" under $destParent")

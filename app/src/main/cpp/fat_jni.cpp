@@ -111,27 +111,44 @@ jstring to_jstring(JNIEnv *env, const char *s)
 	const auto *p = reinterpret_cast<const uint8_t *>(s);
 	while (*p) {
 		uint32_t cp = 0;
+		int need = 0;
+		uint32_t min_value = 0;
 		if (*p < 0x80) {
 			cp = *p++;
 		} else if ((*p & 0xE0) == 0xC0) {
-			if ((p[1] & 0xC0) != 0x80) { p++; continue; }
-			cp = ((p[0] & 0x1F) << 6) | (p[1] & 0x3F);
-			p += 2;
+			need = 1; cp = *p & 0x1F; min_value = 0x80;
 		} else if ((*p & 0xF0) == 0xE0) {
-			if ((p[1] & 0xC0) != 0x80 || (p[2] & 0xC0) != 0x80) { p++; continue; }
-			cp = ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
-			p += 3;
+			need = 2; cp = *p & 0x0F; min_value = 0x800;
 		} else if ((*p & 0xF8) == 0xF0) {
-			if ((p[1] & 0xC0) != 0x80 || (p[2] & 0xC0) != 0x80 || (p[3] & 0xC0) != 0x80) { p++; continue; }
-			cp = ((p[0] & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
-			p += 4;
+			need = 3; cp = *p & 0x07; min_value = 0x10000;
 		} else {
+			/* Invalid lead byte: replacement char, consume one byte so
+			 * distinct malformed names cannot alias a valid name. */
+			u16.push_back(static_cast<jchar>(0xFFFD));
 			p++;
 			continue;
 		}
+		if (need > 0) {
+			bool valid = true;
+			for (int i = 1; i <= need; i++) {
+				if (p[i] == 0 || (p[i] & 0xC0) != 0x80) { valid = false; break; }
+			}
+			if (!valid) {
+				u16.push_back(static_cast<jchar>(0xFFFD));
+				p++;
+				continue;
+			}
+			for (int i = 1; i <= need; i++) cp = (cp << 6) | (p[i] & 0x3F);
+			p += need + 1;
+			if (cp < min_value || cp > 0x10FFFF ||
+					(cp >= 0xD800 && cp <= 0xDFFF)) {
+				u16.push_back(static_cast<jchar>(0xFFFD));
+				continue;
+			}
+		}
 		if (cp <= 0xFFFF) {
 			u16.push_back(static_cast<jchar>(cp));
-		} else if (cp <= 0x10FFFF) {
+		} else {
 			cp -= 0x10000;
 			u16.push_back(static_cast<jchar>(0xD800 + (cp >> 10)));
 			u16.push_back(static_cast<jchar>(0xDC00 + (cp & 0x3FF)));

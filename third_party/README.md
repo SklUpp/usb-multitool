@@ -2,8 +2,10 @@
 
 Upstream trees are **not** stored in this commit. Exact URLs and revisions are
 pinned below. CI runs `scripts/fetch-third-party.sh` before enabling
-`USB_WITH_*` and `-DUSB_REQUIRE_ENGINES=ON`. Local builds keep engines OFF and
-must not invent filesystem/Ventoy/F3/ddrescue success. `exfatprogs` is the one
+`USB_WITH_*` and `-DUSB_REQUIRE_ENGINES=ON`. CMake also defaults engines ON:
+a local configure without fetched trees fails at configure time by design —
+run the fetch script first, or pass `-DUSB_REQUIRE_ENGINES=OFF` for a reduced
+build that must not claim filesystem/Ventoy/F3/ddrescue success. `exfatprogs` is the one
 exception: it is vendored under `third_party/exfatprogs/` with its upstream tag and
 commit recorded in `UPSTREAM.md`.
 
@@ -102,10 +104,10 @@ app `externalNativeBuild` CMake arguments.
 
 ## F3
 
-- See `f3/README.md`. The tree is fetched by `scripts/fetch-third-party.sh`, but no
-  `f3probe` bridge is compiled: capacity probing needs destructive write patterns
-  with a signed confirmation, so the diagnostics screen offers only a read scan and
-  a ddrescue-style rescue image.
+- See `f3/README.md`. The tree is fetched by `scripts/fetch-third-party.sh` and
+  the probe bridge (`app/src/main/cpp/f3_bridge.c`) is compiled when
+  `USB_WITH_F3` is enabled; capacity probing writes test patterns under the
+  destructive-operation confirmation flow.
 
 ## GNU ddrescue
 
@@ -113,6 +115,6 @@ app `externalNativeBuild` CMake arguments.
 - URL: https://ftp.gnu.org/gnu/ddrescue/ddrescue-1.30.tar.lz
 - Revision: **1.30**
 - No pinned SHA-256: GNU publishes a GPG signature (`.sig`) for this tarball,
-  not a digest. `scripts/fetch-third-party.sh` therefore skips the unpack
-  unless a verified digest is provided via `DDRESCUE_SHA256=<64 hex>`.
-- Rescue implementation: native Rust `sf-core` (`rust/sf-core` + `sf_jni.cpp`) and `RescueOperations.kt`
+  not a digest. `scripts/fetch-third-party.sh` does not fetch GNU ddrescue
+  today and implements no digest gate for it.
+- Rescue implementation: native Rust `sf-core` (via `sf_bridge_jni.cpp`) and `RescueOperations.kt`

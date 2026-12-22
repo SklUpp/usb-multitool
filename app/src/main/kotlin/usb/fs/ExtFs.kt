@@ -3,6 +3,7 @@ package usb.fs
 import usb.device.BlockDevice
 import java.io.Closeable
 import java.util.WeakHashMap
+import usb.requireLinkedEngine
 
 data class ExtDirEntry(
     val name: String,
@@ -86,16 +87,25 @@ object ExtFs {
     }
 
     fun mkfs(device: BlockDevice, label: String = "") {
+        synchronized(registryLock) {
+            require(!openVolumes.containsKey(device)) {
+                "EXT mkfs refused while a volume on this device is still mounted"
+            }
+        }
         ensureNative()
         require(device.sectorSize in 512..4096)
         require(device.sectorCount > 0uL)
-        val rc = nativeMkfs(device, device.sectorSize, device.sectorCount.toLong(), label)
+        val rc = requireLinkedEngine("lwext4") {
+            nativeMkfs(device, device.sectorSize, device.sectorCount.toLong(), label)
+        }
         if (rc != 0) throw ExtException("EXT mkfs failed (rc=$rc)")
     }
 
     fun probe(device: BlockDevice): Boolean {
         ensureNative()
-        return nativeProbe(device, device.sectorSize, device.sectorCount.toLong())
+        return requireLinkedEngine("lwext4") {
+            nativeProbe(device, device.sectorSize, device.sectorCount.toLong())
+        }
     }
 
     internal fun unregisterVolume(device: BlockDevice, volume: ExtVolume) {

@@ -2738,11 +2738,14 @@ object UiReducer {
             DestructiveAction.SET_PARTITION_BOOTABLE,
             DestructiveAction.RENAME_PARTITION,
             DestructiveAction.RENAME_VOLUME_LABEL,
-            DestructiveAction.EXFAT_REPAIR,
         ) && state.selectedPartitionId == null -> true
+        // EXFAT_REPAIR validates against its own snapshotted partition: the
+        // Diagnostics dropdown need not mirror the global Files selection.
         action == DestructiveAction.EXFAT_REPAIR &&
-            state.selectedPartition()?.filesystemId != FilesystemId.EXFAT -> true
-        pending.partitionId != null &&
+            state.partitions.none {
+                it.id == pending.partitionId && it.filesystemId == FilesystemId.EXFAT
+            } -> true
+        action != DestructiveAction.EXFAT_REPAIR && pending.partitionId != null &&
             (state.selectedPartitionId != pending.partitionId ||
                 state.partitions.none { it.id == pending.partitionId }) -> true
         action == DestructiveAction.INITIALIZE_PARTITION_TABLE &&
@@ -2841,7 +2844,16 @@ object UiReducer {
     }
     // Fail-closed: a missing device never reaches an effect branch.
     return if (invalidState || device == null) {
-        ReduceResult(state.withoutDecision())
+        if (action == DestructiveAction.EXFAT_REPAIR && invalidState &&
+            state.partitions.none { it.id == pending.partitionId && it.filesystemId == FilesystemId.EXFAT }
+        ) {
+            ReduceResult(
+                state.withoutDecision()
+                    .withStatus(UiMessage.Key(UiMessageKey.ExfatPartitionRequired)),
+            )
+        } else {
+            ReduceResult(state.withoutDecision())
+        }
     } else if (action == DestructiveAction.VENTOY_LINK_XML) {
         val paths =
             pending.imagePaths.takeIf { it.isNotEmpty() }

@@ -132,6 +132,42 @@ class CloseFailureTest {
         assertSame(closeErr, tableErr.suppressed[0])
     }
 
+    @Test
+    fun withCloseSuppressingKeepsBodyFailurePrimary() {
+        val primary = IllegalStateException("body failed")
+        val closeErr = ExtException("close failed")
+        var thrown: Throwable? = null
+        try {
+            withCloseSuppressing(close = { throw closeErr }) { throw primary }
+            fail("expected primary")
+        } catch (failure: Throwable) {
+            thrown = failure
+        }
+        assertSame(primary, thrown)
+        assertEquals(1, thrown!!.suppressed.size)
+        assertSame(closeErr, thrown!!.suppressed[0])
+    }
+
+    @Test
+    fun withCloseSuppressingThrowsCloseFailureOnSuccess() {
+        val closeErr = ExtException("close failed")
+        val thrown = try {
+            withCloseSuppressing(close = { throw closeErr }) { "done" }
+            fail("expected close failure")
+        } catch (failure: Throwable) {
+            failure
+        }
+        assertSame(closeErr, thrown)
+    }
+
+    @Test
+    fun withCloseSuppressingReturnsBodyValueWhenCloseSucceeds() {
+        var closed = false
+        val value = withCloseSuppressing(close = { closed = true }) { 42 }
+        assertEquals(42, value)
+        assertTrue(closed)
+    }
+
     /**
      * B2 destructive path: after successful final disk.sync, commitReached flips unless
      * the body already left Partial/Failed.

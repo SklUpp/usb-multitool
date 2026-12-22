@@ -9,6 +9,8 @@ import usb.operation.OperationState
 
 /** Primitive volume mutations + recursive delete. */
 object VolumeMutationService {
+
+    private const val MAX_DELETE_DEPTH = 64
     fun list(volume: UsbFsVolume, path: String): List<UsbFsDirEntry> = volume.list(path)
 
     fun delete(volume: UsbFsVolume, target: String) {
@@ -56,14 +58,16 @@ object VolumeMutationService {
         target: String,
         operation: DiskOperation,
         onProgress: ((String) -> Unit)?,
+        depth: Int = 0,
     ) {
+        require(depth <= MAX_DELETE_DEPTH) { "path too deep to delete recursively: $target" }
         if (!operation.isActive()) throw CancellationException("Delete cancelled")
         val entry = volume.stat(target)
         if (entry.isDirectory) {
             for (child in volume.list(target)) {
                 val childName = FilesOperationPolicy.requireChildName(child.name, target)
                 val childPath = FilesOperationPolicy.resolveInsideTree(target, childName)
-                deleteRecursivelyBody(volume, childPath, operation, onProgress)
+                deleteRecursivelyBody(volume, childPath, operation, onProgress, depth + 1)
             }
         }
         if (!operation.isActive()) throw CancellationException("Delete cancelled")

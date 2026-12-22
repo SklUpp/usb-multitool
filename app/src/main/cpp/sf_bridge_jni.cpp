@@ -188,14 +188,16 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_usb_diagnostics_SectorForgeNative_nativeStart(
     JNIEnv *env, jclass, jobject reader, jobject writer, jobject progress_target,
     jlongArray seeds, jlong size_bytes, jint sector_size, jint initial_chunk,
-    jint skip_bytes, jint max_retries, jboolean reverse, jlong checkpoint_bytes) try
+    jint skip_bytes, jint max_retries, jboolean reverse, jlong checkpoint_bytes)
 {
+    BridgeCtx *ctx = nullptr;
+    try {
     if (reader == nullptr || writer == nullptr || progress_target == nullptr) return 0;
     if (size_bytes <= 0 || sector_size < 512 || seeds == nullptr) return 0;
     if (initial_chunk < 0 || skip_bytes < 0 || max_retries < 0 || checkpoint_bytes < 0) return 0;
     const jsize seed_length = env->GetArrayLength(seeds);
     if (seed_length < 0 || seed_length % 3 != 0) return 0;
-    auto *ctx = new BridgeCtx{};
+    ctx = new BridgeCtx{};
     if (env->GetJavaVM(&ctx->vm) != 0 || ctx->vm == nullptr) {
         delete ctx;
         return 0;
@@ -277,8 +279,10 @@ Java_usb_diagnostics_SectorForgeNative_nativeStart(
     return static_cast<jlong>(handle);
 }
 catch (...) {
+    if (ctx != nullptr) release(ctx);
     throw_java_exception(env, "java/lang/IllegalStateException", "SectorForge bridge failure");
     return 0;
+}
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -290,7 +294,12 @@ Java_usb_diagnostics_SectorForgeNative_nativeExecute(JNIEnv *env, jclass, jlong 
     std::lock_guard<std::mutex> lock(g_runs_mutex);
     if (handle > 0 && static_cast<uint64_t>(handle) <= kMaxRuns) {
         BridgeCtx *ctx = g_runs[handle - 1];
-        if (ctx != nullptr && ctx->failure != nullptr) env->Throw(ctx->failure);
+        if (ctx != nullptr && ctx->failure != nullptr) {
+            jthrowable failure = ctx->failure;
+            ctx->failure = nullptr;
+            env->Throw(failure);
+            env->DeleteGlobalRef(failure);
+        }
     }
     return status;
 }

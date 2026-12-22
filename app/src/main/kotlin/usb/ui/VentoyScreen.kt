@@ -56,7 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -480,7 +480,7 @@ private fun rememberDownloadOperation(
 ): OperationProgress? {
     val live =
         if (progressFlow != null) {
-            progressFlow.collectAsState(initial = fallback).value ?: fallback
+            progressFlow.collectAsStateWithLifecycle().value ?: fallback
         } else {
             fallback
         }
@@ -1030,6 +1030,7 @@ private fun RefreshingIcon(busy: Boolean) {
 @Composable
 internal fun ImportOverwriteDialog(
     proposal: IsoImportProposal,
+    deviceIdentity: String? = null,
     actionsEnabled: Boolean,
     onReplace: () -> Unit,
     onCancel: () -> Unit,
@@ -1081,6 +1082,15 @@ internal fun ImportOverwriteDialog(
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    deviceIdentity?.let { identity ->
+                        Text(
+                            text = identity,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     sizeText?.let { value ->
                         InfoRow(
                             stringResource(R.string.import_size_label),
@@ -2037,6 +2047,7 @@ private fun PersistenceDatDialog(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draftState.value = it },
+                    label = { Text(stringResource(R.string.ventoy_persistence_dat)) },
                     singleLine = true,
                     isError = hasError,
                     supportingText = if (hasError) {

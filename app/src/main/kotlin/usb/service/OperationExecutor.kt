@@ -47,6 +47,7 @@ class OperationExecutor(
     private val scope: CoroutineScope,
     @Volatile private var wakeLock: OperationWakeLock = NoOpWakeLock,
     @Volatile private var serviceControl: ServiceControl = NoOpServiceControl,
+    private val failureReporter: (Throwable) -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val queue = ArrayDeque<QueuedOp>()
@@ -356,7 +357,9 @@ class OperationExecutor(
             if (wakeLockHeld) {
                 try {
                     wakeLock.release()
-                } catch (_: Throwable) {}
+                } catch (failure: Throwable) {
+                    failureReporter(failure)
+                }
             }
             op.withLifecycleLock {
                 synchronized(connectionLifecycleLock) {

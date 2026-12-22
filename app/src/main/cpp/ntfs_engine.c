@@ -229,13 +229,15 @@ static s64 dev_op_pread(struct ntfs_device *dev, void *buf, s64 count, s64 offse
     uint32_t tail_bytes = (uint32_t)(((uint64_t)offset + (uint64_t)count) % ss);
     uint64_t mid_sectors = (tail_bytes == 0) ? (last_lba - cur_lba + 1) : (last_lba - cur_lba);
 
-    if (mid_sectors > 0) {
-        if (usb_block_read(ctx->block_handle, cur_lba, cur_buf, (uint32_t)mid_sectors) != 0) {
+    while (mid_sectors > 0) {
+        uint32_t chunk = mid_sectors > 16384 ? 16384 : (uint32_t)mid_sectors;
+        if (usb_block_read(ctx->block_handle, cur_lba, cur_buf, chunk) != 0) {
             errno = EIO;
             return -1;
         }
-        cur_buf += mid_sectors * ss;
-        cur_lba += mid_sectors;
+        cur_buf += (size_t)chunk * ss;
+        cur_lba += chunk;
+        mid_sectors -= chunk;
     }
 
     if (tail_bytes != 0) {
@@ -259,7 +261,7 @@ static s64 dev_op_pwrite(struct ntfs_device *dev, const void *buf, s64 count, s6
     if (count == 0) return 0;
 
     uint64_t total = ctx->sector_count * ctx->sector_size;
-    if (ctx->sector_count > 0 && (uint64_t)(offset + count) > total) {
+    if (ctx->sector_count > 0 && (uint64_t)offset + (uint64_t)count > total) {
         errno = ENOSPC;
         return -1;
     }
@@ -317,13 +319,15 @@ static s64 dev_op_pwrite(struct ntfs_device *dev, const void *buf, s64 count, s6
     uint32_t tail_bytes = (uint32_t)(((uint64_t)offset + (uint64_t)count) % ss);
     uint64_t mid_sectors = (tail_bytes == 0) ? (last_lba - cur_lba + 1) : (last_lba - cur_lba);
 
-    if (mid_sectors > 0) {
-        if (usb_block_write(ctx->block_handle, cur_lba, cur_buf, (uint32_t)mid_sectors) != 0) {
+    while (mid_sectors > 0) {
+        uint32_t chunk = mid_sectors > 16384 ? 16384 : (uint32_t)mid_sectors;
+        if (usb_block_write(ctx->block_handle, cur_lba, cur_buf, chunk) != 0) {
             errno = EIO;
             return -1;
         }
-        cur_buf += mid_sectors * ss;
-        cur_lba += mid_sectors;
+        cur_buf += (size_t)chunk * ss;
+        cur_lba += chunk;
+        mid_sectors -= chunk;
     }
 
     if (tail_bytes != 0) {
@@ -409,9 +413,67 @@ static struct ntfs_device_operations ntfs_usb_block_device_ops = {
     .ioctl = dev_op_ioctl,
 };
 
+#define NTFS_MAX_VOLUMES 8
+static NtfsVolumeContext *g_ntfs_slots[NTFS_MAX_VOLUMES];
+static uint32_t g_ntfs_slot_gen[NTFS_MAX_VOLUMES];
+static pthread_mutex_t g_ntfs_registry_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static int ntfs_register_handle(NtfsVolumeContext *v)
+{
+    int rc = -ENOMEM;
+    pthread_mutex_lock(&g_ntfs_registry_mu);
+    for (int i = 0; i < NTFS_MAX_VOLUMES; i++) {
+        if (g_ntfs_slots[i] == NULL) {
+            g_ntfs_slots[i] = v;
+            g_ntfs_slot_gen[i]++;
+            if (g_ntfs_slot_gen[i] == 0) g_ntfs_slot_gen[i] = 1;
+            rc = 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_ntfs_registry_mu);
+    return rc;
+}
+
+static uint64_t ntfs_handle_of(NtfsVolumeContext *v)
+{
+    uint64_t handle = 0;
+    pthread_mutex_lock(&g_ntfs_registry_mu);
+    for (int i = 0; i < NTFS_MAX_VOLUMES; i++) {
+        if (g_ntfs_slots[i] == v) {
+            handle = ((uint64_t)g_ntfs_slot_gen[i] << 32) | (uint32_t)i;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_ntfs_registry_mu);
+    return handle;
+}
+
+static NtfsVolumeContext *ntfs_from_handle(uint64_t h)
+{
+    uint32_t idx = (uint32_t)h;
+    uint32_t gen = (uint32_t)(h >> 32);
+    NtfsVolumeContext *v = NULL;
+    if (h == 0 || gen == 0 || idx >= NTFS_MAX_VOLUMES) return NULL;
+    pthread_mutex_lock(&g_ntfs_registry_mu);
+    if (gen == g_ntfs_slot_gen[idx]) v = g_ntfs_slots[idx];
+    pthread_mutex_unlock(&g_ntfs_registry_mu);
+    return v;
+}
+
+static void ntfs_drop_handle(NtfsVolumeContext *v)
+{
+    pthread_mutex_lock(&g_ntfs_registry_mu);
+    for (int i = 0; i < NTFS_MAX_VOLUMES; i++) {
+        if (g_ntfs_slots[i] == v) g_ntfs_slots[i] = NULL;
+    }
+    pthread_mutex_unlock(&g_ntfs_registry_mu);
+}
+
 static NtfsVolumeContext *alloc_volume_ctx(uint64_t block_handle)
 {
-    UsbBlockOps *bops = usb_block_ops(block_handle);
+    UsbBlockOps bops_snapshot;
+    UsbBlockOps *bops = usb_block_snapshot(block_handle, &bops_snapshot) == 0 ? &bops_snapshot : NULL;
     if (!bops || bops->sector_size == 0) return NULL;
 
     NtfsVolumeContext *v = (NtfsVolumeContext *)calloc(1, sizeof(NtfsVolumeContext));
@@ -452,12 +514,18 @@ uint64_t ntfs_engine_mount(uint64_t block_handle, bool read_only)
         errno = EBUSY;
         return 0;
     }
-    return (uint64_t)(uintptr_t)v;
+    if (ntfs_register_handle(v) != 0) {
+        ntfs_umount(v->vol, 0);
+        free(v);
+        errno = ENOMEM;
+        return 0;
+    }
+    return ntfs_handle_of(v);
 }
 
 int ntfs_engine_close(uint64_t vol_handle)
 {
-    NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
+    NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
     if (!v) return -EINVAL;
 
     int rc = 0;
@@ -466,13 +534,14 @@ int ntfs_engine_close(uint64_t vol_handle)
         rc = ntfs_umount(v->vol, 0);
         v->vol = NULL;
     }
+    ntfs_drop_handle(v);
     free(v);
     return rc;
 }
 
 int ntfs_engine_sync(uint64_t vol_handle)
 {
-    NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
+    NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
     if (!v || !v->vol) return -EINVAL;
 
     if (v->vol->dev) {
@@ -486,7 +555,7 @@ int ntfs_engine_sync(uint64_t vol_handle)
 int ntfs_engine_usage(uint64_t vol_handle, uint64_t *out_total_bytes,
                       uint64_t *out_free_bytes)
 {
-    NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
+    NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
     ntfs_volume *vol;
 
     if (!v || !(vol = v->vol) || !out_total_bytes || !out_free_bytes) return -EINVAL;
@@ -584,7 +653,7 @@ static int list_filldir(void *dirent, const ntfschar *name, const int name_len,
 int ntfs_engine_list(uint64_t vol_handle, const char *path,
                      NtfsDirEntry **out_entries, size_t *out_count)
 {
-    NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
+    NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
     if (!v || !v->vol || !path || !out_entries || !out_count) return -EINVAL;
 
     *out_entries = NULL;
@@ -627,7 +696,7 @@ int ntfs_engine_list(uint64_t vol_handle, const char *path,
 
 int ntfs_engine_stat(uint64_t vol_handle, const char *path, NtfsStat *out_stat)
 {
-    NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
+    NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
     if (!v || !v->vol || !path || !out_stat) return -EINVAL;
 
     errno = 0;
@@ -646,12 +715,13 @@ int ntfs_engine_read(uint64_t vol_handle, const char *path,
                      uint64_t offset, void *buf, size_t count,
                      size_t *out_read)
 {
-    NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
-    if (!v || !v->vol || !path || !buf || !out_read) return -EINVAL;
+    NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
+    if (!v || !v->vol || !path || !out_read || (!buf && count != 0)) return -EINVAL;
+    *out_read = 0;
+    if (count == 0) return 0;
 
     int rc = 0;
     pthread_mutex_lock(&g_ntfs_read_mu);
-    *out_read = 0;
     if (!g_ntfs_read.active ||
         g_ntfs_read.volume != v ||
         strcmp(g_ntfs_read.path, path) != 0) {
@@ -758,7 +828,7 @@ int ntfs_engine_write_exclusive(uint64_t vol_handle, const char *path,
                                 uint64_t offset, const void *buf, size_t count,
                                 bool create, bool exclusive_create, size_t *out_written)
 {
-	NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
+	NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
 	if (!v || !v->vol || !path || !out_written) return -EINVAL;
 	if (!buf && count != 0) return -EINVAL;
 
@@ -878,7 +948,7 @@ int ntfs_engine_write(uint64_t vol_handle, const char *path, uint64_t offset,
 }
 int ntfs_engine_mkdir(uint64_t vol_handle, const char *path)
 {
-    NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
+    NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
     if (!v || !v->vol || !path) return -EINVAL;
     if (NVolReadOnly(v->vol)) return -EROFS;
     close_ntfs_read_session_for(v);
@@ -929,7 +999,7 @@ int ntfs_engine_mkdir(uint64_t vol_handle, const char *path)
 
 int ntfs_engine_delete(uint64_t vol_handle, const char *path)
 {
-	NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
+	NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
 	if (!v || !v->vol || !path) return -EINVAL;
 	if (NVolReadOnly(v->vol)) return -EROFS;
 	if (!path[0] || (path[0] == '/' && path[1] == '\0')) return -EINVAL;
@@ -987,7 +1057,7 @@ int ntfs_engine_delete(uint64_t vol_handle, const char *path)
 
 int ntfs_engine_rename(uint64_t vol_handle, const char *from, const char *to)
 {
-	NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
+	NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
 	if (!v || !v->vol || !from || !to) return -EINVAL;
 	if (NVolReadOnly(v->vol)) return -EROFS;
 	if (!from[0] || !to[0]) return -EINVAL;
@@ -1167,7 +1237,7 @@ int ntfs_engine_rename(uint64_t vol_handle, const char *from, const char *to)
 
 int ntfs_engine_is_dirty(uint64_t vol_handle)
 {
-    NtfsVolumeContext *v = (NtfsVolumeContext *)(uintptr_t)vol_handle;
+    NtfsVolumeContext *v = ntfs_from_handle(vol_handle);
     if (!v || !v->vol) return -EINVAL;
     return (v->vol->flags & VOLUME_IS_DIRTY) ? 1 : 0;
 }
@@ -1327,7 +1397,8 @@ int ntfs_engine_clear_dirty(uint64_t block_handle, const char *confirmation_toke
 
 int ntfs_engine_mkfs(uint64_t block_handle, const char *label, bool quick)
 {
-    UsbBlockOps *bops = usb_block_ops(block_handle);
+    UsbBlockOps bops_snapshot;
+    UsbBlockOps *bops = usb_block_snapshot(block_handle, &bops_snapshot) == 0 ? &bops_snapshot : NULL;
     if (!bops || bops->sector_size < 512 || bops->sector_size > 4096 ||
         (bops->sector_size & (bops->sector_size - 1)) != 0)
         return -EINVAL;

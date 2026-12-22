@@ -1,6 +1,7 @@
 package usb.fs
 
 import usb.device.BlockDevice
+import usb.requireLinkedEngine
 
 /**
  * Read-only check and explicit repair for exFAT via vendored exfatprogs.
@@ -16,7 +17,12 @@ object ExfatFsck {
         if (!nativeLoaded) {
             synchronized(this) {
                 if (!nativeLoaded) {
-                    System.loadLibrary("usb_native")
+                    try {
+                        System.loadLibrary("usb_native")
+                    } catch (_: UnsatisfiedLinkError) {
+                        // Host tests may run without the shared library; the
+                        // ensuing native call is mapped by requireLinkedEngine.
+                    }
                     nativeLoaded = true
                 }
             }
@@ -48,10 +54,10 @@ object ExfatFsck {
         }
     }
 
-    fun check(device: BlockDevice): Result {
+    fun check(device: BlockDevice): Result = requireLinkedEngine("exfatprogs") {
         ensureNative()
         val handle = openHandle(device)
-        return try {
+        try {
             Result.fromCode(nativeCheck(handle))
         } finally {
             nativeClose(handle)
@@ -67,13 +73,15 @@ object ExfatFsck {
             return Result.OperationError
         }
         volumeGate.closeAll(device)
-        ensureNative()
-        val handle = openHandle(device)
-        return try {
-            nativeMarkVolumesClosed(handle)
-            Result.fromCode(nativeRepair(handle, confirmationToken))
-        } finally {
-            nativeClose(handle)
+        return requireLinkedEngine("exfatprogs") {
+            ensureNative()
+            val handle = openHandle(device)
+            try {
+                nativeMarkVolumesClosed(handle)
+                Result.fromCode(nativeRepair(handle, confirmationToken))
+            } finally {
+                nativeClose(handle)
+            }
         }
     }
 

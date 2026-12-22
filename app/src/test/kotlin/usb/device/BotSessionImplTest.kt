@@ -140,6 +140,36 @@ class BotSessionImplTest {
     }
 
     @Test
+    fun capacityBulkInFailureAfterPartialDataStillRejectsShort() {
+        val channel = ScriptedBulkChannel()
+        val session = BotSessionImpl(channel)
+        val cdb = ScsiCommand.readCapacity10()
+        // Data phase dies on the first bulk-IN; CSW still reports PASSED.
+        // deliveredIn must come from the destination position so the capacity
+        // short-transfer guard fires (and UsbDisk can fall back to CAPACITY(16)).
+        channel.failNextBulkIn()
+        channel.queueCsw(tag = 1, residue = cdb.transferLength, status = CswStatus.PASSED)
+
+        val failure = assertThrows(DiskException.IoFailure::class.java) {
+            session.transfer(cdb, ByteBuffer.allocate(cdb.transferLength))
+        }
+        assertTrue(failure.message!!.contains("READ CAPACITY"))
+        assertEquals(1, channel.clearHaltInCount)
+    }
+
+    @Test
+    fun passedCswResidueDisagreeingWithDeliveredBytesFailsClosed() {
+        val channel = ScriptedBulkChannel()
+        val session = BotSessionImpl(channel)
+        channel.queueIn(ByteArray(36))
+        channel.queueCsw(tag = 1, residue = 10, status = CswStatus.PASSED)
+
+        assertThrows(DiskException.InvalidCsw::class.java) {
+            session.transfer(ScsiCommand.inquiry(96), ByteBuffer.allocate(96))
+        }
+    }
+
+    @Test
     fun bulkInFailureClearsHaltThenReadsCswWithoutReset() {
         val channel = ScriptedBulkChannel()
         val session = BotSessionImpl(channel)

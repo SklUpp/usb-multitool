@@ -63,7 +63,11 @@ object F3ProbeNative {
         if (!nativeLoaded) {
             synchronized(this) {
                 if (!nativeLoaded) {
-                    System.loadLibrary("usb_native")
+                    try {
+                        System.loadLibrary("usb_native")
+                    } catch (_: UnsatisfiedLinkError) {
+                        throw IllegalStateException("F3 engine not built into this APK")
+                    }
                     nativeLoaded = true
                 }
             }

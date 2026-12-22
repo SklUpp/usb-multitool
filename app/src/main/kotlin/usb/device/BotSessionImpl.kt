@@ -48,6 +48,7 @@ class BotSessionImpl(
                     dest.limit(mark + cdb.transferLength)
                     deliveredIn = transferDataIn(dest, cdb.transferLength, timeoutMs)
                 } catch (e: DiskException.IoFailure) {
+                    deliveredIn = dest.position() - mark
                     // BOT 1.0 §5.3: a stalled bulk-IN pipe must be unstalled before
                     // reading the CSW; do not escalate to Bulk-Only Reset first.
                     try {
@@ -81,6 +82,15 @@ class BotSessionImpl(
         ) {
             throw DiskException.IoFailure(
                 "READ CAPACITY delivered $deliveredIn of ${cdb.transferLength} bytes",
+            )
+        }
+        if (csw.status == CswStatus.PASSED && cdb.direction == ScsiDirection.IN &&
+            deliveredIn >= 0 && csw.residue != cdb.transferLength - deliveredIn
+        ) {
+            // Device CSW disagrees with bytes actually received: classifying later
+            // stages (SENSE/SMART/INQUIRY) from it would be guesswork. Fail closed.
+            throw DiskException.InvalidCsw(
+                "CSW residue ${csw.residue} inconsistent with delivered $deliveredIn of ${cdb.transferLength} bytes",
             )
         }
         return csw

@@ -92,6 +92,7 @@ import usb.fs.BlockDeviceFatCallback
 import usb.fs.FatFs
 import usb.fs.FatVolume
 import usb.fs.UsbFsDirEntry
+import usb.fs.withCloseSuppressing
 import usb.requireLinkedEngine
 import usb.ui.withStatus
 import usb.ui.fatChildPath
@@ -492,6 +493,7 @@ class MainViewModel(
             timestamp = ::timestamp,
             ventoyAssets = ::ventoyAssetsForInstall,
             settingsSuffix = ::settingsSuffix,
+            closeFilesVolume = { filesSession.close()?.let { throw it } },
         )
     }
     private val filesystemUsage by lazy {
@@ -1213,7 +1215,7 @@ class MainViewModel(
                         } ?: throw AttachmentChangedException()
                         val disk = raw.disk
                         val dev = raw.device
-                        try {
+                        withCloseSuppressing(close = { disk.close() }) {
                             require(disk.geometry.capacityBytes == confirmed.identity.capacityBytes) { "confirmed capacity does not match live device" }
                             // Trust boundary: serial read must not swallow SecurityException into label-only.
                             val liveIdentity = UsbDeviceIdentity.identityStringFailClosed(dev)
@@ -1232,8 +1234,6 @@ class MainViewModel(
                             )
                             if (mutationAttempted) commitReached = true
                             result = "Linked ${imagePaths.size} image(s) to ${linked.templatePath}"
-                        } finally {
-                            disk.close()
                         }
                     }
                 }
@@ -2364,7 +2364,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     val listing = usb.ventoy.VentoySetup.withDataVolume(disk) { volume ->
                         usb.image.RawSourceChooser.list(
                             volume = volume,
@@ -2395,8 +2395,6 @@ class MainViewModel(
                             ),
                         )
                     }
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -2456,14 +2454,12 @@ class MainViewModel(
                             live.device ?: throw DiskException.Disconnected()
                         } ?: throw AttachmentChangedException()
                         val disk = raw.disk
-                        try {
+                        withCloseSuppressing(close = { disk.close() }) {
                             when (source) {
                                 is VentoySettingsSource.UsbFile ->
                                     usb.ventoy.VentoySetup.readLinksAt(disk, source.path)
                                 else -> usb.ventoy.VentoySetup.readLinks(disk)
                             }
-                        } finally {
-                            disk.close()
                         }
                     }
                 if (attachmentMatches(expectedAttach, expectedKey) &&
@@ -2716,6 +2712,7 @@ class MainViewModel(
                 val exists: Boolean
                 val inspectPart1Start: ULong?
                 val inspectPart1Count: ULong?
+                var primaryFailure: Throwable? = null
                 try {
                     val inspectProbe = usb.ventoy.VentoyLayout.probe(disk)
                     inspectPart1Start = inspectProbe?.part1StartLba
@@ -2748,8 +2745,11 @@ class MainViewModel(
                         }
                     resolvedTargetName = pair.first
                     exists = pair.second
+                } catch (failure: Throwable) {
+                    primaryFailure = failure
+                    throw failure
                 } finally {
-                    disk.close()
+                    usb.fs.closeSuppressingInto(primaryFailure) { disk.close() }
                 }
                 if (inspectionOwner.owned(ticket)) {
                     post(
@@ -2905,7 +2905,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     val probe = usb.ventoy.VentoyLayout.probe(disk)
                         ?: throw usb.ventoy.IncompatibleVentoyException(
                             "No Ventoy data partition on this disk",
@@ -2959,8 +2959,6 @@ class MainViewModel(
                     }
                     copiedPath = outcome.targetPath
                     result = "Imported ${outcome.bytes} bytes to ${outcome.targetPath}"
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -3096,7 +3094,7 @@ class MainViewModel(
             override suspend fun run() {
                 val raw = openRawDisk() ?: throw DiskException.Disconnected()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     val changed = usb.ventoy.VentoySetup.unlinkImages(
                         disk = disk,
                         imagePaths = paths,
@@ -3109,8 +3107,6 @@ class MainViewModel(
                         } else {
                             "No matching binding was present; nothing changed"
                         }
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -3175,7 +3171,7 @@ class MainViewModel(
             override suspend fun run() {
                 val raw = openRawDisk() ?: throw DiskException.Disconnected()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     usb.ventoy.VentoySetup.saveControls(
                         disk = disk,
                         options = usb.ventoy.SetupOptions(
@@ -3188,8 +3184,6 @@ class MainViewModel(
                     result = "Global controls saved: " +
                         "VTOY_WIN11_BYPASS_CHECK=${bypass ?: "unchanged"}, " +
                         "VTOY_WIN11_BYPASS_NRO=${localAccount ?: "unchanged"}"
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -3241,7 +3235,7 @@ class MainViewModel(
             override suspend fun run() {
                 val raw = openRawDisk() ?: throw DiskException.Disconnected()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     usb.ventoy.VentoySetup.editConfig(
                         disk = disk,
                         transform = { existing ->
@@ -3281,8 +3275,6 @@ class MainViewModel(
                     )
                     if (mutationAttempted) commitReached = true
                     result = "ventoy.json plugin fields saved"
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -3338,7 +3330,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     val read = usb.ventoy.VentoySetup.readAutounattend(disk, xmlName)
                     if (attachmentMatches(expectedAttach, expectedKey)) {
                         post(
@@ -3355,8 +3347,6 @@ class MainViewModel(
                             ),
                         )
                     }
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -3415,7 +3405,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     val templatePath = usb.ventoy.VentoySetup.xmlPath(xmlName)
                     val links =
                         when (source) {
@@ -3477,8 +3467,6 @@ class MainViewModel(
                             ),
                         )
                     }
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -3528,7 +3516,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     usb.ventoy.VentoySetup.writeAutounattendRaw(
                         disk = disk, xmlName = xmlName, rawBytes = effect.rawBytes,
                         overwriteXml = effect.overwriteXml,
@@ -3539,7 +3527,7 @@ class MainViewModel(
                     )
                     if (mutationAttempted) commitReached = true
                     result = "Wrote ${usb.ventoy.VentoySetup.xmlPath(xmlName)}"
-                } finally { disk.close() }
+                }
             }
         }
         val token = nextOperationToken()
@@ -3593,7 +3581,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     // Probe under the same claim: physical part-1 geometry must match the
                     // pre-op snapshot before allocation or any write. Null pre-op means
                     // unprovable — refuse rather than writing to an unknown layout.
@@ -3658,8 +3646,6 @@ class MainViewModel(
                     if (mutationAttempted) commitReached = true
                     generatedXmlPath = resolvedWrite
                     result = "Wrote $resolvedWrite"
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -4028,7 +4014,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     val probe = VentoyLayout.probe(disk)
                     val snapshot =
                         if (source is VentoySettingsSource.UsbFile) {
@@ -4054,8 +4040,6 @@ class MainViewModel(
                             ),
                         )
                     }
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -4114,7 +4098,7 @@ class MainViewModel(
                     require(deviceKey(live.device) == expectedKey) { "USB device changed" }
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
-                try {
+                withCloseSuppressing(close = { raw.disk.close() }) {
                     val document = usb.ventoy.VentoySetup.readPlugins(raw.disk)
                     if (attachmentMatches(expectedAttach, expectedKey) && isActive()) {
                         post(
@@ -4135,8 +4119,6 @@ class MainViewModel(
                             ),
                         )
                     }
-                } finally {
-                    raw.disk.close()
                 }
             }
         }
@@ -4374,7 +4356,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     val folders = usb.ventoy.VentoySetup.listSubdirectories(disk, path)
                     if (attachmentMatches(expectedAttach, expectedKey)) {
                         post(
@@ -4386,8 +4368,6 @@ class MainViewModel(
                             ),
                         )
                     }
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -4464,7 +4444,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     val probe = VentoyLayout.probe(disk)
                         ?: throw IllegalStateException("Ventoy data partition is unavailable")
                     require(effect.partitionStartLba == null || effect.partitionStartLba == probe.part1StartLba) {
@@ -4499,8 +4479,6 @@ class MainViewModel(
                         } else {
                             "No Ventoy setting changed"
                         }
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -4584,7 +4562,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     val probe = VentoyLayout.probe(disk)
                         ?: throw IllegalStateException("Ventoy data partition is unavailable")
                     require(effect.partitionStartLba == null || effect.partitionStartLba == probe.part1StartLba) {
@@ -4605,8 +4583,6 @@ class MainViewModel(
                     } else {
                         "No Ventoy setting changed"
                     }
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -4734,12 +4710,10 @@ class MainViewModel(
                     }
                 } ?: throw DiskException.Disconnected()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     val (message, sha) = body(this, disk, token)
                     result = message
                     resultSha = sha
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -4949,7 +4923,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     usb.ventoy.VentoySetup.bindImages(
                         disk = disk,
                         xmlName = xmlName,
@@ -4960,8 +4934,6 @@ class MainViewModel(
                         onMutation = { mutationAttempted = true },
                     )
                     if (mutationAttempted) commitReached = true
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -4981,7 +4953,7 @@ class MainViewModel(
                     live.device ?: throw DiskException.Disconnected()
                 } ?: throw AttachmentChangedException()
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     // false means nothing was written: reporting "Completed" there would claim
                     // a change that never happened.
                     val removed = usb.ventoy.VentoySetup.unbindImage(
@@ -4994,8 +4966,6 @@ class MainViewModel(
                         "No binding for $imagePath in $xmlName; nothing was changed"
                     }
                     if (mutationAttempted) commitReached = true
-                } finally {
-                    disk.close()
                 }
             }
         }
@@ -5364,10 +5334,8 @@ class MainViewModel(
                     throw failure
                 }
                 val disk = raw.disk
-                try {
+                withCloseSuppressing(close = { disk.close() }) {
                     result = body(disk, this, sink)
-                } finally {
-                    disk.close()
                 }
             }
         }

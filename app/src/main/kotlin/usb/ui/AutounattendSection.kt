@@ -75,6 +75,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -169,8 +170,8 @@ internal fun AutounattendSection(
         state.device?.identity,
         state.device?.attachGeneration,
     ) { mutableStateOf(false) }
-    var generateOpen by remember { mutableStateOf(false) }
-    var xmlEditorOpen by remember { mutableStateOf(false) }
+    var generateOpen by rememberSaveable { mutableStateOf(false) }
+    var xmlEditorOpen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.pendingImportFolderPick) {
         val kind = state.pendingImportFolderPick ?: return@LaunchedEffect
@@ -978,8 +979,8 @@ internal fun GlobalSettingsCard(
 ) {
     // Detached stick hides USB-gated rows; help stays mounted.
     val settingsGone = isUsbDetached(state.presence)
-    var sourceMenuOpen by remember { mutableStateOf(false) }
-    var editorOpen by remember { mutableStateOf(false) }
+    var sourceMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var editorOpen by rememberSaveable { mutableStateOf(false) }
     var editorBaseline by remember { mutableStateOf<List<VentoyControlSetting>?>(null) }
     LaunchedEffect(state.operation?.state, state.operation?.title) {
         if (editorOpen && state.operation?.title == OperationTitle.SetVentoyGlobalSetting && state.operation?.state == OperationState.Completed) {
@@ -1259,12 +1260,12 @@ private fun GlobalSettingsEditorDialog(
 ) {
     val entries = (state.ventoyGlobalSettings as? VentoyGlobalSettings.Present)?.entries.orEmpty()
     var applyProblem by remember { mutableStateOf<String?>(null) }
-    var customAddOpen by remember { mutableStateOf(false) }
-    var customKey by remember { mutableStateOf("") }
-    var customValue by remember { mutableStateOf("") }
+    var customAddOpen by rememberSaveable { mutableStateOf(false) }
+    var customKey by rememberSaveable { mutableStateOf("") }
+    var customValue by rememberSaveable { mutableStateOf("") }
     var customProblem by remember { mutableStateOf<String?>(null) }
-    var officialPickerOpen by remember { mutableStateOf(false) }
-    var discardConfirm by remember { mutableStateOf(false) }
+    var officialPickerOpen by rememberSaveable { mutableStateOf(false) }
+    var discardConfirm by rememberSaveable { mutableStateOf(false) }
     val applyProblemRequester = remember { BringIntoViewRequester() }
     val customProblemRequester = remember { BringIntoViewRequester() }
     LaunchedEffect(applyProblem) {
@@ -1810,11 +1811,17 @@ private fun AutounattendRawEditorDialog(
 ) {
     val sourceText = requireNotNull(document.sourceText)
     val focusManager = LocalFocusManager.current
-    var xmlName by remember(template) { mutableStateOf(template.substringAfterLast('/')) }
-    var draft by remember(sourceText) { mutableStateOf(sourceText) }
+    var xmlName by rememberSaveable(template) { mutableStateOf(template.substringAfterLast('/')) }
+    // Drafts near the 2 MiB template cap must not enter the saved-state Bundle
+    // (TransactionTooLargeException): oversized drafts restore from the source.
+    val draftSaver = Saver<String, String>(
+        save = { value -> value.takeIf { it.length <= 512 * 1024 } ?: "" },
+        restore = { saved -> saved.ifEmpty { sourceText } },
+    )
+    var draft by rememberSaveable(sourceText, stateSaver = draftSaver) { mutableStateOf(sourceText) }
     var applyProblem by remember { mutableStateOf<String?>(null) }
-    var destructiveAck by remember(document.templateSha256) { mutableStateOf(false) }
-    var discardConfirm by remember { mutableStateOf(false) }
+    var destructiveAck by rememberSaveable(document.templateSha256) { mutableStateOf(false) }
+    var discardConfirm by rememberSaveable { mutableStateOf(false) }
     val sourceCharset = remember(document.sourceCharsetName) {
         runCatching { document.sourceCharsetName?.let(Charset::forName) }.getOrNull()
             ?: StandardCharsets.UTF_8
@@ -3362,9 +3369,10 @@ internal fun LayoutConfirmDialog(
     onConfirm: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var wipeAck by remember(confirmation) { mutableStateOf(false) }
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.layout_confirm_title)) },
+        title = { AppDialogTitle(stringResource(R.string.layout_confirm_title)) },
         text = {
             // Virtualized so a long partition plan cannot outgrow the dialog text slot;
             // the actions stay outside this list and remain reachable.
@@ -3486,12 +3494,22 @@ internal fun LayoutConfirmDialog(
                         )
                     }
                 }
+                if (confirmation.wipe) {
+                    item(key = "wipe-ack") {
+                        AppDialogAckRow(
+                            checked = wipeAck,
+                            onCheckedChange = { wipeAck = it },
+                            label = stringResource(R.string.layout_wipe_ack),
+                            enabled = actionsEnabled,
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = { onConfirm(true) },
-                enabled = actionsEnabled,
+                enabled = actionsEnabled && (!confirmation.wipe || wipeAck),
                 modifier = Modifier.heightIn(min = 48.dp),
                 colors = if (confirmation.wipe) {
                     ButtonDefaults.textButtonColors(

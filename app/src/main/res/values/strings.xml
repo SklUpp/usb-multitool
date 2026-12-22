@@ -702,6 +702,7 @@
     <string name="layout_remaining">Remaining: %1$d MiB</string>
     <string name="layout_total">Partitions total: %1$d MiB.</string>
     <string name="layout_wipe">WillWipeDisk=true: Windows Setup will wipe this disk.</string>
+    <string name="layout_wipe_ack">I understand: applying this layout will wipe the target disk.</string>
     <string name="params_account">Local account</string>
     <string name="params_account_admin">Add to Administrators</string>
     <string name="params_account_name">Account name</string>

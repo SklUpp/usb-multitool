@@ -26,7 +26,7 @@ class DiskController(
 ) : OperationSubmitter, DiskWorkAccess {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + dispatcher)
-    val executor = OperationExecutor(scope, wakeLock = wakeLock, serviceControl = serviceControl)
+    val executor = OperationExecutor(scope, wakeLock = wakeLock, serviceControl = serviceControl, failureReporter = failureReporter)
 
     /**
      * Process-wide exclusive USB claim. Every ViewModel's files session uses this instance,

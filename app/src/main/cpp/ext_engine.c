@@ -47,6 +47,7 @@
 
 typedef struct ExtVolumeContext {
 	uint64_t block_handle;
+	UsbBlockOps ops_value;
 	UsbBlockOps *ops;
 	struct ext4_blockdev bdev;
 	struct ext4_blockdev_iface iface;
@@ -65,6 +66,7 @@ typedef struct ExtVolumeContext {
 
 static pthread_mutex_t g_ext_mu = PTHREAD_MUTEX_INITIALIZER;
 static ExtVolumeContext *g_slots[EXT_MP_MAX];
+static uint32_t g_slot_gen[EXT_MP_MAX];
 
 /*
  * Sequential reads keep one ext4 file open; a random offset seeks it and a
@@ -208,7 +210,8 @@ static void free_volume(ExtVolumeContext *v)
 
 static ExtVolumeContext *alloc_volume(uint64_t block_handle, bool read_only)
 {
-	UsbBlockOps *ops = usb_block_ops(block_handle);
+	UsbBlockOps ops_snapshot;
+	UsbBlockOps *ops = usb_block_snapshot(block_handle, &ops_snapshot) == 0 ? &ops_snapshot : NULL;
 	if (!ops || ops->sector_size < 512 || ops->sector_count == 0 ||
 	    ops->sector_count > UINT64_MAX / (uint64_t)ops->sector_size) return NULL;
 
@@ -230,7 +233,8 @@ static ExtVolumeContext *alloc_volume(uint64_t block_handle, bool read_only)
 		return NULL;
 	}
 	v->block_handle = block_handle;
-	v->ops = ops;
+	v->ops_value = ops_snapshot;
+	v->ops = &v->ops_value;
 	v->read_only = read_only;
 
 	v->iface.open = bdev_open;
@@ -255,6 +259,8 @@ static int take_slot(ExtVolumeContext *v)
 	for (int i = 0; i < EXT_MP_MAX; i++) {
 		if (g_slots[i] == NULL) {
 			g_slots[i] = v;
+			g_slot_gen[i]++;
+			if (g_slot_gen[i] == 0) g_slot_gen[i] = 1;
 			snprintf(v->dev_name, sizeof(v->dev_name), "usbext%d", i);
 			/* lwext4 requires a trailing slash on mount_point (else ENOTSUP). */
 			snprintf(v->mount_point, sizeof(v->mount_point), "/mp%d/", i);
@@ -274,9 +280,23 @@ static void drop_slot(ExtVolumeContext *v)
 	}
 }
 
+static uint64_t handle_of(ExtVolumeContext *v)
+{
+	for (int i = 0; i < EXT_MP_MAX; i++) {
+		if (g_slots[i] == v) {
+			return ((uint64_t)g_slot_gen[i] << 32) | (uint32_t)i;
+		}
+	}
+	return 0;
+}
+
 static ExtVolumeContext *from_handle(uint64_t h)
 {
-	return (ExtVolumeContext *)(uintptr_t)h;
+	uint32_t idx = (uint32_t)h;
+	uint32_t gen = (uint32_t)(h >> 32);
+	if (h == 0 || gen == 0 || idx >= EXT_MP_MAX) return NULL;
+	if (gen != g_slot_gen[idx]) return NULL;
+	return g_slots[idx];
 }
 
 /* Build mount_point + user path into out. User path may be "/" or "/foo". */
@@ -416,8 +436,9 @@ uint64_t ext_engine_mount(uint64_t block_handle, bool read_only, int *out_errno)
 		}
 	}
 
+	uint64_t handle = handle_of(v);
 	pthread_mutex_unlock(&g_ext_mu);
-	return (uint64_t)(uintptr_t)v;
+	return handle;
 }
 
 int ext_engine_close(uint64_t vol_handle)
@@ -594,8 +615,9 @@ int ext_engine_read(uint64_t vol_handle, const char *path, uint64_t offset,
 		    void *buf, size_t count, size_t *out_read)
 {
 	ExtVolumeContext *v = from_handle(vol_handle);
-	if (!v || !v->mounted || !path || !buf || !out_read) return -EINVAL;
+	if (!v || !v->mounted || !path || !out_read || (!buf && count != 0)) return -EINVAL;
 	*out_read = 0;
+	if (count == 0) return 0;
 
 	char full[EXT_PATH_MAX];
 	int j = join_path(full, sizeof(full), v, path);
@@ -735,8 +757,11 @@ int ext_engine_delete(uint64_t vol_handle, const char *path)
 
 	ext4_dir d;
 	if (ext4_dir_open(&d, full) == EOK) {
-		/* Match FAT: non-empty directory → ENOTEMPTY, never recurse. */
+		/* ext4_dir_entry_next() returns NULL on I/O error too: never
+		 * mistake a failed scan for an empty directory. */
+		v->io_error = false;
 		const ext4_direntry *de;
+		/* Match FAT: non-empty directory → ENOTEMPTY, never recurse. */
 		while ((de = ext4_dir_entry_next(&d)) != NULL) {
 			if (de->name[0] == '.' &&
 			    (de->name_length == 1 ||
@@ -745,6 +770,10 @@ int ext_engine_delete(uint64_t vol_handle, const char *path)
 			}
 			ext4_dir_close(&d);
 			return -ENOTEMPTY;
+		}
+		if (v->io_error) {
+			ext4_dir_close(&d);
+			return -EIO;
 		}
 		ext4_dir_close(&d);
 		return map_lw(ext4_dir_rm(full));
@@ -819,7 +848,8 @@ int ext_engine_mkfs(uint64_t block_handle, const char *label)
 
 int ext_engine_probe(uint64_t block_handle)
 {
-	UsbBlockOps *ops = usb_block_ops(block_handle);
+	UsbBlockOps ops_snapshot;
+	UsbBlockOps *ops = usb_block_snapshot(block_handle, &ops_snapshot) == 0 ? &ops_snapshot : NULL;
 	if (!ops || ops->sector_size < 512) return -EINVAL;
 	if (ops->sector_count * ops->sector_size < 2048) return 0;
 

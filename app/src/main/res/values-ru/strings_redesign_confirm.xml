@@ -12,4 +12,12 @@
     <string name="op_result_imported_bytes">Импортировано байт: %1$d</string>
     <string name="op_result_wrote_path">Записано: %1$s</string>
     <string name="op_result_no_ventoy_data_partition">На этом диске нет раздела данных Ventoy</string>
+    <string name="op_result_no_image_selected">Не выбран образ для связи с установкой Windows</string>
+    <string name="op_result_partition_created_formatted">Раздел создан: LBA %1$d (%2$d секторов), отформатирован как %3$s</string>
+    <string name="op_result_partition_created_formatted_label">Раздел создан: LBA %1$d (%2$d секторов), отформатирован как %3$s, метка «%4$s»</string>
+    <string name="op_result_partition_created_unformatted">Раздел создан: LBA %1$d (%2$d секторов), не отформатирован</string>
+    <string name="op_result_partition_renamed">Раздел на LBA %1$d переименован в «%2$s»</string>
+    <string name="op_result_volume_label_changed">Метка тома %1$s изменена на «%2$s» (%3$s)</string>
+    <string name="op_result_gpt_restored">Восстановлено критических секторов GPT: %1$d (источник: %2$s), разделов: %3$d, резервная копия на LBA %4$d проверена</string>
+    <string name="op_result_gpt_relocated">Резервная копия GPT перемещена на LBA %1$d: сохранено разделов — %2$d</string>
 </resources>

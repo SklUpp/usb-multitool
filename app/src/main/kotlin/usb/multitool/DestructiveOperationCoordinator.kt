@@ -86,6 +86,8 @@ internal class DestructiveOperationCoordinator(
     private val timestamp: () -> String,
     private val ventoyAssets: (usb.ventoy.VentoyReleaseSource?) -> VentoyAssets,
     private val settingsSuffix: (Int, Boolean) -> String,
+    /** Closes any mounted files volume (throws on unconfirmed close) before raw repair writes. */
+    private val closeFilesVolume: () -> Unit = {},
 ) {
     private var stagedConsumedPath: String? = null
 
@@ -119,7 +121,7 @@ internal class DestructiveOperationCoordinator(
                         } ?: throw AttachmentChangedException()
                         val dev = raw.device
                         val disk = raw.disk
-                        try {
+                        usb.fs.withCloseSuppressing(close = { disk.close() }) {
                             // Confirmation uses DeviceIdentity.identity (label#serial). RESTORE
                             // resume also requires the checkpoint disk identity to match the
                             // live stick (serial required) plus matching geometry.
@@ -774,7 +776,7 @@ internal class DestructiveOperationCoordinator(
                                         val repairResult = ExfatFsck.repair(
                                             traffic,
                                             ExfatFsck.REPAIR_CONFIRMATION,
-                                            ExfatFsck.MountedVolumeGate {},
+                                            ExfatFsck.MountedVolumeGate { closeFilesVolume() },
                                         )
                                         when (repairResult) {
                                             ExfatFsck.Result.NoErrors,
@@ -863,8 +865,6 @@ internal class DestructiveOperationCoordinator(
                             } else {
                                 syncDestructiveDisk(disk)
                             }
-                        } finally {
-                            disk.close()
                         }
                     }
                 }

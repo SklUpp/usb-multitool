@@ -132,6 +132,22 @@ UsbBlockOps *usb_block_ops(uint64_t handle)
 	return ops;
 }
 
+int usb_block_snapshot(uint64_t handle, UsbBlockOps *out)
+{
+	UsbBlockOps *ops;
+
+	if (!out) return -EINVAL;
+	lock_tables();
+	ops = lookup_locked(handle);
+	if (ops == NULL) {
+		unlock_tables();
+		return -EINVAL;
+	}
+	*out = *ops;
+	unlock_tables();
+	return 0;
+}
+
 int usb_block_register_raw(
         uint64_t handle,
         uint64_t sector_size,
@@ -160,6 +176,7 @@ int usb_block_register_raw(
 	ops->ctx = ctx;
 	ops->sector_size = (uint32_t)sector_size;
 	ops->sector_count = sector_count;
+	g_slot_generation[handle - 1] = 0;
 	g_slot_used[handle - 1] = 1;
 	unlock_tables();
 	return 0;
@@ -180,6 +197,8 @@ int usb_block_take(uint64_t handle, UsbBlockOps *out)
 	*out = g_slots[index];
 	memset(&g_slots[index], 0, sizeof(UsbBlockOps));
 	g_slot_used[index] = 0;
+	g_slot_generation[index]++;
+	if (g_slot_generation[index] == 0) g_slot_generation[index] = 1;
 	unlock_tables();
 	return 0;
 }

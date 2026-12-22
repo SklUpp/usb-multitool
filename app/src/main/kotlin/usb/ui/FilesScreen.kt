@@ -220,10 +220,10 @@ fun FilesScreen(
     ) {
         mutableStateOf<PartitionBinding?>(null)
     }
-    var renameName by remember(renameTarget, renameBinding) {
+    var renameName by rememberSaveable(renameTarget, renameBinding) {
         mutableStateOf(renameTarget?.name.orEmpty())
     }
-    var renameEdited by remember(renameTarget, renameBinding) {
+    var renameEdited by rememberSaveable(renameTarget, renameBinding) {
         mutableStateOf(false)
     }
     var uploadChoiceOpen by rememberSaveable { mutableStateOf(false) }
@@ -722,7 +722,25 @@ fun FilesScreen(
             iconContentColor = MaterialTheme.colorScheme.error,
             tonalElevation = 6.dp,
             title = { Text(stringResource(R.string.action_delete)) },
-            text = { Text(confirmText, modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) },
+            text = {
+                val summary = remember(pinnedEntries) {
+                    pinnedEntries.joinToString("\n") { entry ->
+                        entry.name + if (entry.isDirectory) "/" else ""
+                    }
+                }
+                Column(
+                    modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                ) {
+                    Text(confirmText)
+                    if (summary.isNotEmpty()) {
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1558,6 +1576,13 @@ private fun FolderSubblock(
                 OutlinedTextField(
                     value = filter,
                     onValueChange = onFilterChange,
+                    label = {
+                        Text(
+                            text = searchDescription,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     singleLine = true,
                     placeholder = {
                         Text(

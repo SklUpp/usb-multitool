@@ -149,12 +149,14 @@ private fun SettingsAppearance(
             selected = themeMode,
             onSelect = onSelectThemeMode,
             label = stringResource(R.string.theme_label),
+            enabled = !state.deviceBusy,
         )
         ExposedChoiceDropdown(
             options = AppLanguage.entries.map { it to languageName(it) },
             selected = state.language,
             onSelect = { onIntent(UiIntent.SetLanguage(it)) },
             label = stringResource(R.string.language_label),
+            enabled = !state.deviceBusy,
         )
     }
 }

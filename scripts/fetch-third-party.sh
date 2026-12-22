@@ -31,6 +31,10 @@ LWEXT4_TAG_COMMIT=890484c72dbb321535127625c3686e51f1f424b9
 F3_COMMIT=67b8a5d546cbe41b0072c2e62aefe165e4675b61
 SF_COMMIT=b292a299c18013706e81d670657ced6c43f200ca
 SF_PROGRESS_PATCH_SHA256=0c3dccd3d62551605bb7dbbb333f8482f63033de3f3bc31b2b1fd335f739c203
+NTFS_MKNTFS_PATCH_SHA256=fe63a4b6f85061c60be3104979f37130a79cf599eccdcf45488ea7aa5200b556
+LWEXT4_UMOUNT_PATCH_SHA256=39a42f6320ec1b110d98f0918ac3f41dc1628b2a05ff8ccd7ed861ad9dce100d
+LWEXT4_O_EXCL_PATCH_SHA256=f7d4d6ef657ec4881b124fce7a6a2f7ff28ee350ed53f335676377edb500455c
+LWEXT4_DIR_SIZE_PATCH_SHA256=7e8957572baa2f2368bb80790845c23472d25c30e6d88ff141e3dbc6ebf827a4
 
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -182,6 +186,7 @@ fi
 # point so the app links the real formatter without a path, root or FUSE.
 NTFS_MKNTFS_PATCH="$ROOT/scripts/patches/ntfs-3g-mkntfs-library.patch"
 [[ -f "$NTFS_MKNTFS_PATCH" ]] || { echo "ntfs-3g mkntfs patch missing at $NTFS_MKNTFS_PATCH" >&2; exit 1; }
+require_sha256 "$NTFS_MKNTFS_PATCH" "$NTFS_MKNTFS_PATCH_SHA256" "ntfs-3g-mkntfs-library.patch"
 apply_patch_idempotent "$NTFS_MKNTFS_PATCH" "$TP/ntfs-3g" -p1
 
 echo "Fetching lwext4..."
@@ -191,16 +196,21 @@ LWEXT4_DIR_SIZE_PATCH="$ROOT/scripts/patches/lwext4-dir-entry-size.patch"
 if ! have_marker "$TP/lwext4/include/ext4.h"; then
   # Commit pin first; the documented v1.0.0 tag is the only fallback, and it
   # carries its own commit pin.
-  fetch_pinned_git lwext4 https://github.com/gkostka/lwext4.git "$LWEXT4_COMMIT" \
-      "$LWEXT4_COMMIT" "$TP/lwext4" ||
+  if ! fetch_pinned_git lwext4 https://github.com/gkostka/lwext4.git "$LWEXT4_COMMIT" \
+      "$LWEXT4_COMMIT" "$TP/lwext4"; then
+    echo "lwext4 pinned commit fetch failed; falling back to tag $LWEXT4_TAG (also commit-pinned)" >&2
     fetch_pinned_git lwext4 https://github.com/gkostka/lwext4.git "$LWEXT4_TAG" \
       "$LWEXT4_TAG_COMMIT" "$TP/lwext4" ||
     { echo "lwext4 fetch failed"; exit 1; }
+  fi
   have_marker "$TP/lwext4/include/ext4.h" || { echo "lwext4 fetch failed"; exit 1; }
 fi
 [[ -f "$LWEXT4_UMOUNT_PATCH" ]] || { echo "lwext4 umount patch missing at $LWEXT4_UMOUNT_PATCH" >&2; exit 1; }
 [[ -f "$LWEXT4_O_EXCL_PATCH" ]] || { echo "lwext4 O_EXCL patch missing at $LWEXT4_O_EXCL_PATCH" >&2; exit 1; }
 [[ -f "$LWEXT4_DIR_SIZE_PATCH" ]] || { echo "lwext4 dir-size patch missing at $LWEXT4_DIR_SIZE_PATCH" >&2; exit 1; }
+require_sha256 "$LWEXT4_UMOUNT_PATCH" "$LWEXT4_UMOUNT_PATCH_SHA256" "lwext4-umount-teardown-on-fini-fail.patch"
+require_sha256 "$LWEXT4_O_EXCL_PATCH" "$LWEXT4_O_EXCL_PATCH_SHA256" "lwext4-o-excl-existing.patch"
+require_sha256 "$LWEXT4_DIR_SIZE_PATCH" "$LWEXT4_DIR_SIZE_PATCH_SHA256" "lwext4-dir-entry-size.patch"
 apply_patch_idempotent "$LWEXT4_UMOUNT_PATCH" "$TP/lwext4" -p1
 apply_patch_idempotent "$LWEXT4_O_EXCL_PATCH" "$TP/lwext4" -p1
 apply_patch_idempotent "$LWEXT4_DIR_SIZE_PATCH" "$TP/lwext4" -p1

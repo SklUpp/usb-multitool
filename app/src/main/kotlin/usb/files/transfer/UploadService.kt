@@ -112,7 +112,12 @@ object UploadService {
             } catch (closeFailure: Throwable) {
                 // A close failure after a complete upload must not turn a committed
                 // file into a reported failure; keep it only as a diagnostic.
-                primary?.addSuppressed(closeFailure)
+                val current = primary
+                if (current == null) {
+                    onCleanupFailure(closeFailure)
+                } else if (closeFailure !== current) {
+                    current.addSuppressed(closeFailure)
+                }
             } finally {
                 handle.abandon()
             }
@@ -157,9 +162,7 @@ object UploadService {
                 else offset + data.size.toLong()
                 operation.mutationAttempted = true
                 volume.write(target, data, offset = offset, create = firstWrite, plannedTotalSize = planned, exclusiveCreate = firstWrite)
-                if (firstWrite) {
-                    created = true
-                }
+                if (firstWrite) created = true
                 offset += read
                 operation.report(offset)
             }
@@ -182,7 +185,9 @@ object UploadService {
             if (!operation.isActive()) throw CancellationException("Upload cancelled")
             volume.sync()
         } catch (failure: Throwable) {
-            if (created && !targetAlreadyOwned) {
+            if (created && !targetAlreadyOwned && failure !is usb.fs.FileExistsException &&
+                failure.message?.contains("already exists", ignoreCase = true) != true
+            ) {
                 try {
                     if (volume.statOrNull(target) != null) {
                         runCatching { volume.delete(target); volume.sync() }

@@ -80,7 +80,7 @@ class MountedFilesVolume(
                 try {
                     disk.close()
                 } catch (t: Throwable) {
-                    if (failure == null) failure = t else failure!!.addSuppressed(t)
+                    if (failure == null) failure = t else if (failure !== t) failure!!.addSuppressed(t)
                 }
             }
             if (failure != null) {

@@ -620,9 +620,15 @@ try
     int rc = ntfs_engine_get_label(bhandle, label, sizeof(label));
     usb_block_unregister(bhandle);
     destroy_block_device(env, bdev);
-    if (rc != 0) return nullptr;
+    if (rc != 0) {
+        throw_ntfs(env, "NTFS volume label read failed");
+        return nullptr;
+    }
     std::u16string utf16;
-    if (!utf8_to_utf16(label, utf16)) return nullptr;
+    if (!utf8_to_utf16(label, utf16)) {
+        throw_ntfs(env, "NTFS volume label encoding is invalid");
+        return nullptr;
+    }
     return env->NewString(
         utf16.empty() ? reinterpret_cast<const jchar *>(u"")
                       : reinterpret_cast<const jchar *>(utf16.data()),

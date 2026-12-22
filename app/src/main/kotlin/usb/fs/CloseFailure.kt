@@ -12,13 +12,48 @@ internal fun mergeCloseFailure(
     cleanupError: Throwable? = null,
 ): Throwable {
     val merged = if (primary != null) {
-        primary.addSuppressed(closeError)
+        if (closeError !== primary) primary.addSuppressed(closeError)
         primary
     } else {
         closeError
     }
-    if (cleanupError != null) merged.addSuppressed(cleanupError)
+    if (cleanupError != null && cleanupError !== merged) merged.addSuppressed(cleanupError)
     return merged
+}
+
+/**
+ * Run [block] and always run [close]. A failure from [block] stays primary
+ * (any close failure is attached as suppressed, never replacing it); a close
+ * failure on the success path is thrown. Use instead of
+ * `try { ... } finally { close() }`, where Kotlin would silently replace the
+ * body exception with the close exception.
+ */
+internal inline fun <T> withCloseSuppressing(close: () -> Unit, block: () -> T): T {
+    var primary: Throwable? = null
+    try {
+        return block()
+    } catch (failure: Throwable) {
+        primary = failure
+        throw failure
+    } finally {
+        try {
+            close()
+        } catch (closeFailure: Throwable) {
+            val current = primary
+            if (current == null) throw closeFailure
+            if (closeFailure !== current) current.addSuppressed(closeFailure)
+        }
+    }
+}
+
+/** Finally-block close for try/catch sites: [primary] (body failure) stays primary. */
+internal inline fun closeSuppressingInto(primary: Throwable?, close: () -> Unit) {
+    try {
+        close()
+    } catch (closeFailure: Throwable) {
+        if (primary == null) throw closeFailure
+        if (closeFailure !== primary) primary.addSuppressed(closeFailure)
+    }
 }
 
 /**

@@ -14,9 +14,10 @@
 - Каждый `bulkTransfer` запрашивает не более 16 KiB — предел USBFS. Меньший
   возврат считается настоящим short packet; IN ZLP (`0`) завершает data phase,
   после чего читается CSW. OUT short packet дочитывается, `0` для OUT — ошибка.
-- CSW проверяет signature, tag, status и residue. `PASS` требует доставленных
-  байт ровно по запросу и residue 0; иначе ответ считается недостоверным и
-  сессия закрывается.
+- CSW проверяет signature, tag и статус. Для IN `PASS` сверяется с фактически
+  доставленными байтами (`residue == запрос − доставлено`, иначе `InvalidCsw` →
+  reset и close); блочные READ/WRITE и READ CAPACITY дополнительно требуют
+  ровно запрошенные байты и residue 0.
 - Stalls: при I/O ошибке Bulk-IN сначала `clearHaltIn`, затем читается CSW;
   reset+retry остаётся крайней мерой, второй сбой закрывает сессию; OUT I/O
   ошибка не повторяется. PHASE ERROR и недостоверный CSW → reset и close.

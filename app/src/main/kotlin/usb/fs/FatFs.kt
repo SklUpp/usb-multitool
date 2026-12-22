@@ -1,6 +1,7 @@
 package usb.fs
 
 import usb.device.BlockDevice
+import usb.requireLinkedEngine
 
 /** FatFs R0.16 FR_NO_FILE. */
 internal const val FR_NO_FILE: Int = 4
@@ -369,19 +370,30 @@ class FatVolume internal constructor(
         require(persistenceConfContent == null || '\u0000' !in persistenceConfContent) {
             "persistence.conf content must not contain NUL"
         }
-        FatFsNative.nativeFormatFileAsExt4(volumeHandle, path, label, persistenceConfContent)
+        requireLinkedEngine("lwext4") {
+            FatFsNative.nativeFormatFileAsExt4(volumeHandle, path, label, persistenceConfContent)
+        }
     }
 
     @Synchronized
     override fun close() {
         check(callbackDepth == 0) { "Cannot re-enter FatVolume from allocation callback" }
         if (!open) return
-        val rc = FatFsNative.nativeUmount(volumeHandle)
-        if (rc != 0) {
-            throw FatFsException("volume close failed ($rc); volume remains open")
+        try {
+            closeVolumeResources(
+                umount = {
+                    val rc = FatFsNative.nativeUmount(volumeHandle)
+                    if (rc != 0) {
+                        throw FatFsException("volume close failed ($rc)")
+                    }
+                },
+                closeBlock = {
+                    if (ownsBlock) FatFsNative.nativeCloseBlock(blockHandle)
+                },
+            )
+        } finally {
+            open = false
         }
-        open = false
-        if (ownsBlock) FatFsNative.nativeCloseBlock(blockHandle)
     }
 
     private fun ensureOpen() {
@@ -439,22 +451,25 @@ object FatFs {
         }
     }
 
-    fun probe(callback: FatBlockCallback, sectorSize: Int, sectorCount: Long): FatKind {
-        val block = openBlock(callback, sectorSize, sectorCount)
-        return try {
-            FatKind.fromCode(FatFsNative.nativeProbe(block, sectorSize, sectorCount))
-        } finally {
-            closeBlock(block)
+    fun probe(callback: FatBlockCallback, sectorSize: Int, sectorCount: Long): FatKind =
+        requireLinkedEngine("fatfs") {
+            val block = openBlock(callback, sectorSize, sectorCount)
+            try {
+                FatKind.fromCode(FatFsNative.nativeProbe(block, sectorSize, sectorCount))
+            } finally {
+                closeBlock(block)
+            }
         }
-    }
 
     /** Write the volume label through FatFs `f_setlabel` (FAT and exFAT). */
     fun setLabel(callback: FatBlockCallback, sectorSize: Int, sectorCount: Long, label: String) {
-        val block = openBlock(callback, sectorSize, sectorCount)
-        try {
-            FatFsNative.nativeSetLabel(block, sectorSize, sectorCount, label)
-        } finally {
-            closeBlock(block)
+        requireLinkedEngine("fatfs") {
+            val block = openBlock(callback, sectorSize, sectorCount)
+            try {
+                FatFsNative.nativeSetLabel(block, sectorSize, sectorCount, label)
+            } finally {
+                closeBlock(block)
+            }
         }
     }
 
@@ -474,14 +489,15 @@ object FatFs {
     }
 
     /** Read the volume label through FatFs `f_getlabel`; empty when the volume has none. */
-    fun getLabel(callback: FatBlockCallback, sectorSize: Int, sectorCount: Long): String {
-        val block = openBlock(callback, sectorSize, sectorCount)
-        return try {
-            FatFsNative.nativeGetLabel(block, sectorSize, sectorCount)
-        } finally {
-            closeBlock(block)
+    fun getLabel(callback: FatBlockCallback, sectorSize: Int, sectorCount: Long): String =
+        requireLinkedEngine("fatfs") {
+            val block = openBlock(callback, sectorSize, sectorCount)
+            try {
+                FatFsNative.nativeGetLabel(block, sectorSize, sectorCount)
+            } finally {
+                closeBlock(block)
+            }
         }
-    }
 
     fun maxFileSize(kind: FatKind): Long = FatFsNative.nativeMaxFileSize(kind.code)
 }

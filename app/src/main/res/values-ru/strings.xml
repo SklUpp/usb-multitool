@@ -703,6 +703,7 @@
     <string name="layout_remaining">Остаток: %1$d МиБ</string>
     <string name="layout_total">Сумма разделов: %1$d МиБ</string>
     <string name="layout_wipe">WillWipeDisk=true: Windows Setup очистит этот диск.</string>
+    <string name="layout_wipe_ack">Понимаю: применение этой разметки сотрёт целевой диск.</string>
     <string name="params_account">Локальная учётная запись</string>
     <string name="params_account_admin">Добавить в «Администраторы»</string>
     <string name="params_account_name">Имя учётной записи</string>
