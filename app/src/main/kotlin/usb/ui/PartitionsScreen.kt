@@ -3730,10 +3730,6 @@ private fun PartitionSelectStrip(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val hasSelected = visibleSegments.any { it.partition?.id == state.selectedPartitionId }
-        val hasOtherPartition = visibleSegments.any {
-            it.partition != null && it.partition.id != state.selectedPartitionId
-        }
         val hasSpecial = visibleSegments.any {
             val partition = it.partition
             partition != null && partition.id != state.selectedPartitionId && partition.special
@@ -3748,18 +3744,6 @@ private fun PartitionSelectStrip(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (hasSelected) {
-                StripLegend(
-                    color = selectedFill,
-                    label = stringResource(R.string.partitions_strip_legend_selected),
-                )
-            }
-            if (hasOtherPartition) {
-                StripLegend(
-                    color = partitionFill,
-                    label = stringResource(R.string.partitions_strip_legend_partition),
-                )
-            }
             if (hasSpecial) {
                 StripLegend(
                     color = specialFill,

@@ -139,9 +139,6 @@
 
     <string name="diagnostics_checks_title">Проверки</string>
     <string name="diagnostics_checks_subtitle">Чтение без изменения данных.</string>
-    <string name="diagnostics_steps_title">Как работает диагностика</string>
-    <string name="diagnostics_step1">1. Экспортируйте отчёт и прочитайте, в чём проблема.</string>
-    <string name="diagnostics_step2">2. Запустите проверки для выбранного раздела.</string>
     <string name="diagnostics_step3">3. Используйте исправление и резервные копии только для проблем, которые проверки реально нашли.</string>
     <string name="diagnostics_perf_title">Производительность</string>
     <string name="diagnostics_perf_subtitle">Параметры вступят в силу со следующей операции.</string>

@@ -281,22 +281,6 @@ fun DiagnosticsScreen(
         contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "steps", contentType = "card") {
-            SectionCard(title = stringResource(R.string.diagnostics_steps_title)) {
-                Text(
-                    text = stringResource(R.string.diagnostics_step1),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    text = stringResource(R.string.diagnostics_step2),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    text = stringResource(R.string.diagnostics_step3),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
         item(key = "export", contentType = "card") {
             SectionCard(
                 title = stringResource(R.string.diagnostics_report_title),
@@ -324,6 +308,10 @@ fun DiagnosticsScreen(
                 subtitle = stringResource(R.string.diagnostics_checks_subtitle),
                 initiallyExpanded = false,
             ) {
+                Text(
+                    text = stringResource(R.string.diagnostics_step3),
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 // Busy disables every check below; name the reason instead of leaving
                 // a wall of grey controls with no explanation.
                 if (state.presence == DevicePresence.Busy) {

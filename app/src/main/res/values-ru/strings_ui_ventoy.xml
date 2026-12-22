@@ -28,7 +28,6 @@
     <string name="ui_ventoy_persistence_iso_folder">Папка: %1$s</string>
     <string name="ui_ventoy_bind_pending">Привязать %1$s к %2$s?</string>
     <string name="ui_ventoy_bind_waiting">Чтение %1$s перед привязкой…</string>
-    <string name="ui_ventoy_bind_ack_hint">Отметьте подтверждение ниже, чтобы привязать.</string>
     <string name="ui_ventoy_bind_action">Привязать</string>
     <string name="ui_ventoy_bind_cancel">Отменить привязку</string>
     <string name="ui_ventoy_layout_xml">Файл ответов: %1$s</string>

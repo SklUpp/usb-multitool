@@ -139,9 +139,6 @@
 
     <string name="diagnostics_checks_title">Checks</string>
     <string name="diagnostics_checks_subtitle">Read-only. It does not change data.</string>
-    <string name="diagnostics_steps_title">How Diagnostics works</string>
-    <string name="diagnostics_step1">1. Export a report and read where the problem is.</string>
-    <string name="diagnostics_step2">2. Run the checks for the selected partition.</string>
     <string name="diagnostics_step3">3. Use repair and backup only for problems the checks actually found.</string>
     <string name="diagnostics_perf_title">Performance</string>
     <string name="diagnostics_perf_subtitle">Settings take effect on the next operation.</string>

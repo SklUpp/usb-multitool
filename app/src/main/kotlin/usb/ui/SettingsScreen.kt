@@ -104,11 +104,6 @@ internal fun SettingsScreen(
                             ?: stringResource(R.string.app_version_unknown),
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    Text(
-                        text = stringResource(R.string.about_license),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     AboutLinkRow(

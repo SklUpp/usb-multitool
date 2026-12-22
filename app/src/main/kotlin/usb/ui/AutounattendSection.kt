@@ -614,11 +614,6 @@ internal fun AutounattendSection(
                                     color = MaterialTheme.colorScheme.error,
                                 )
                             }
-                            Text(
-                                text = stringResource(R.string.ui_ventoy_bind_ack_hint),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2143,7 +2138,7 @@ private fun EditablePairRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (description != null || changed) {
+                if (description != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2157,13 +2152,6 @@ private fun EditablePairRow(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (changed) {
-                            Badge(
-                                text = stringResource(R.string.wave4_changed_badge),
-                                container = MaterialTheme.colorScheme.primaryContainer,
-                                content = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
                     }
                 }
                 // Stack key and value so each keeps full width on phones and at large
@@ -2352,13 +2340,6 @@ private fun KnownControlRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (staged != null) {
-                        Badge(
-                            text = stringResource(R.string.wave4_changed_badge),
-                            container = MaterialTheme.colorScheme.primaryContainer,
-                            content = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
                 }
                 description?.let {
                     Text(
@@ -2811,13 +2792,6 @@ private fun ConfigFileStatusRow(
                 },
                 softWrap = true,
             )
-            if (showChanged) {
-                Badge(
-                    text = stringResource(R.string.wave4_changed_badge),
-                    container = MaterialTheme.colorScheme.primaryContainer,
-                    content = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
         }
         if (onPick != null) {
             FilledTonalIconButton(

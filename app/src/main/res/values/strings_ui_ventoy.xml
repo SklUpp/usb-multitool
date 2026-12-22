@@ -28,7 +28,6 @@
     <string name="ui_ventoy_persistence_iso_folder">Folder: %1$s</string>
     <string name="ui_ventoy_bind_pending">Bind %1$s to %2$s?</string>
     <string name="ui_ventoy_bind_waiting">Reading %1$s before binding…</string>
-    <string name="ui_ventoy_bind_ack_hint">Tick the destructive acknowledgement below to bind.</string>
     <string name="ui_ventoy_bind_action">Bind</string>
     <string name="ui_ventoy_bind_cancel">Cancel binding</string>
     <string name="ui_ventoy_layout_xml">Unattend file: %1$s</string>

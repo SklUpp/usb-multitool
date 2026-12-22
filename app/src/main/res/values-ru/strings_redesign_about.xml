@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="about_license">Лицензия: GPL-3.0-or-later</string>
     <string name="about_open_license">Текст лицензии</string>
     <string name="about_source">Исходный код</string>
     <string name="about_third_party">Сторонние компоненты: Ventoy, ntfs-3g, lwext4, exfatprogs, SectorForge.</string>

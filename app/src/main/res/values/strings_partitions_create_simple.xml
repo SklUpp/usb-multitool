@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="partitions_strip_legend_partition">Partitions</string>
-    <string name="partitions_strip_legend_selected">Selected</string>
     <string name="partitions_volume_label_ext_format_only">EXT4 label set during format only.</string>
     <string name="partitions_create_size_input">Size (MiB)</string>
     <string name="partitions_create_size_summary">%1$s (%2$d MiB), LBA %3$d–%4$d</string>

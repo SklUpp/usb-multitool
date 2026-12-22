@@ -834,11 +834,6 @@ private fun WholeDiskImageCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Badge(
-                    text = badge,
-                    container = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    content = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
                 if (typeLabel.isNotEmpty()) {
                     Badge(
                         text = typeLabel,
@@ -2011,9 +2006,6 @@ internal fun PartitionDropdown(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        selected?.takeIf { it.wholeDisk }?.let {
-                            Badge(text = wholeDiskBadge)
-                        }
                         selected?.takeIf { it.filesystemLabel.isNotEmpty() }?.let {
                             Badge(text = it.filesystemLabel)
                         }
@@ -2199,9 +2191,6 @@ private fun PartitionSummaryRow(
                     modifier = Modifier.weight(1f),
                 )
                 partition?.let { current ->
-                    if (current.wholeDisk) {
-                        Badge(text = stringResource(R.string.files_whole_disk_badge))
-                    }
                     if (current.filesystemLabel.isNotEmpty()) {
                         Badge(text = current.filesystemLabel)
                     }
@@ -2261,9 +2250,6 @@ private fun PartitionOptionRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (partition.wholeDisk) {
-                        Badge(text = stringResource(R.string.files_whole_disk_badge))
-                    }
                     if (partition.filesystemLabel.isNotEmpty()) {
                         Badge(text = partition.filesystemLabel)
                     }
@@ -2415,7 +2401,6 @@ private fun FileRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val sizeLabel = rememberFileSize(entry.sizeBytes, numberLocale)
-    val folderTypeLabel = stringResource(R.string.files_preview_type_folder)
     val bodySmall = MaterialTheme.typography.bodySmall
     val sizeTextStyle = remember(bodySmall) {
         bodySmall.monoTnum()
@@ -2444,19 +2429,19 @@ private fun FileRow(
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        supportingContent = {
-            Text(
-                text = if (entry.isDirectory) folderTypeLabel else sizeLabel,
-                style = if (entry.isDirectory) {
-                    MaterialTheme.typography.bodySmall
-                } else {
-                    sizeTextStyle
-                },
-                color = supportingColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                softWrap = false,
-            )
+        supportingContent = if (entry.isDirectory) {
+            null
+        } else {
+            {
+                Text(
+                    text = sizeLabel,
+                    style = sizeTextStyle,
+                    color = supportingColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                )
+            }
         },
         leadingContent = {
             Row(
