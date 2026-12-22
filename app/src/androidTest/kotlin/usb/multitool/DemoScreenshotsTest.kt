@@ -82,12 +82,14 @@ class DemoScreenshotsTest {
         }
     }
 
-    private fun clickText(label: String) {
+    private fun clickText(label: String) = clickBy(hasText(label) and hasClickAction())
+
+    private fun clickBy(matcher: androidx.compose.ui.test.SemanticsMatcher) {
         // Lazy-list items can exist in semantics while partially off-screen: touch
         // injection then lands outside the window. Swipe until fully visible.
         repeat(16) {
             try {
-                val interaction = composeRule.onAllNodes(hasText(label) and hasClickAction())[0]
+                val interaction = composeRule.onAllNodes(matcher)[0]
                 val node = interaction.fetchSemanticsNode()
                 if (node != null && isFullyVisible(node.boundsInRoot)) {
                     interaction.performClick()
@@ -105,7 +107,7 @@ class DemoScreenshotsTest {
             }
             composeRule.waitForIdle()
         }
-        composeRule.onAllNodes(hasText(label) and hasClickAction())[0].performClick()
+        composeRule.onAllNodes(matcher)[0].performClick()
         composeRule.waitForIdle()
     }
 
@@ -154,7 +156,10 @@ class DemoScreenshotsTest {
         awaitText(string(R.string.partitions_layout_title))
         saveScreenshot("01-partitions.png")
 
-        clickText(string(R.string.partitions_create_action))
+        // The create editor opens from a creatable free segment of the strip.
+        val freeSuffix = string(R.string.partitions_strip_free_tap_a11y)
+            .substringAfter("%1\$s").trim()
+        clickBy(hasContentDescription(freeSuffix, substring = true) and hasClickAction())
         awaitText(string(R.string.partitions_create_title))
         saveScreenshot("02-partition-create.png")
         composeRule.onAllNodes(
