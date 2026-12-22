@@ -1,10 +1,7 @@
 package usb.multitool
 
 import android.content.Context
-import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -27,7 +24,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Captures the main surfaces and nested screens in demo mode (fake stick, no
@@ -74,12 +70,14 @@ class DemoScreenshotsTest {
     }
 
     private fun saveScreenshot(name: String) {
-        val bitmap: Bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
+        // Whole-display capture: dialog windows are separate roots that the
+        // semantics captureToImage cannot reach.
+        val device = androidx.test.uiautomator.UiDevice.getInstance(
+            InstrumentationRegistry.getInstrumentation(),
+        )
         val dir = File(context.getExternalFilesDir(null), "screenshots")
         dir.mkdirs()
-        FileOutputStream(File(dir, name)).use { out ->
-            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
-        }
+        assertTrue(device.takeScreenshot(File(dir, name)))
     }
 
     private fun clickText(label: String) = clickBy(hasText(label) and hasClickAction())
