@@ -951,6 +951,9 @@
     <string name="settings_title_screen">Settings</string>
     <string name="settings_back">Back</string>
     <string name="settings_appearance_title">Appearance</string>
+    <string name="settings_demo_title">Demo mode</string>
+    <string name="settings_demo_enable">Demo stick</string>
+    <string name="settings_demo_hint">Fake USB stick for interface preview without hardware. Debug builds only.</string>
     <string name="settings_about_title">About</string>
     <string name="more_actions">More actions</string>
     <string name="settings_toggle_values">Show value options</string>

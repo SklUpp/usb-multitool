@@ -78,6 +78,19 @@ internal fun SettingsScreen(
                 }
             }
             PerformanceSettingsSection(enabled = !state.deviceBusy)
+            val debuggable = (androidx.compose.ui.platform.LocalContext.current.applicationInfo.flags and
+                android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            if (debuggable) {
+                SectionCard(title = stringResource(R.string.settings_demo_title)) {
+                    SwitchRow(
+                        label = stringResource(R.string.settings_demo_enable),
+                        checked = state.demoMode,
+                        onCheckedChange = { onIntent(UiIntent.SetDemoMode(it)) },
+                        enabled = !state.deviceBusy,
+                        hint = stringResource(R.string.settings_demo_hint),
+                    )
+                }
+            }
             // The backup folder is chosen where backups run (Diagnostics) so the two
             // screens cannot disagree about the current grant.
             SectionCard(

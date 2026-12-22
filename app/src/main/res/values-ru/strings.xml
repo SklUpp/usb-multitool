@@ -952,6 +952,9 @@
     <string name="settings_title_screen">Настройки</string>
     <string name="settings_back">Назад</string>
     <string name="settings_appearance_title">Внешний вид</string>
+    <string name="settings_demo_title">Демо-режим</string>
+    <string name="settings_demo_enable">Демо-флешка</string>
+    <string name="settings_demo_hint">Фейковая флешка для проверки интерфейса без устройства. Только в debug-сборках.</string>
     <string name="settings_about_title">О приложении</string>
     <string name="more_actions">Другие действия</string>
     <string name="settings_toggle_values">Показать варианты значения</string>

@@ -1358,6 +1358,11 @@ data class AppUiState(
     val ventoyControlKeyCatalogError: String? = null,
     val ventoyControlKeyCatalogRequest: Long = 0L,
     val ventoyControlKeyCatalogLoading: Boolean = false,
+    /**
+     * Debug-only demo mode: the host seeds a fake attached stick so every screen
+     * renders without hardware. Persisted by the host; a real attach replaces it.
+     */
+    val demoMode: Boolean = false,
 ) {
     /** Number formatting for the selected app language; RU uses comma decimals. */
     val numberLocale: Locale

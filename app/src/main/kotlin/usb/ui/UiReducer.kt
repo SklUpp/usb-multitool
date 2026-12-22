@@ -739,6 +739,9 @@ sealed class UiIntent {
     /** Switch the in-app language; persisted by the host. */
     data class SetLanguage(val language: AppLanguage) : UiIntent()
 
+    /** Toggle debug demo mode; the host persists the flag and seeds/clears fake state. */
+    data class SetDemoMode(val enabled: Boolean) : UiIntent()
+
     /** Run the automated self-test suite over all functional engines. */
     data object RunSelfTest : UiIntent()
 
@@ -2460,6 +2463,8 @@ object UiReducer {
         }
 
         is UiIntent.SetLanguage -> ReduceResult(state.copy(language = intent.language))
+
+        is UiIntent.SetDemoMode -> ReduceResult(state.copy(demoMode = intent.enabled))
 
         is UiIntent.SetThemeMode -> ReduceResult(state.copy(themeMode = intent.mode))
 

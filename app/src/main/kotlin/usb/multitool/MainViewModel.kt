@@ -77,6 +77,7 @@ import usb.ui.toOperationResult
 import usb.ui.OperationState
 import usb.ui.UiEffect
 import usb.ui.UiIntent
+import usb.ui.demoAppUiState
 import usb.ui.UiMessage
 import usb.ui.UiMessageKey
 import usb.ui.UiReducer
@@ -151,6 +152,7 @@ class MainViewModel(
         /** Four-state theme selection (System, Dark, Light, Amoled). */
         const val THEME_MODE_KEY = "theme_mode"
         const val FILES_SORT_KEY = "files_sort_order"
+        const val DEMO_MODE_KEY = "demo_mode"
         /** Persisted SAF tree shared by image+map folders and GPT copies. */
         const val BACKUP_FOLDER_URI_KEY = "backup_folder_uri"
         const val BACKUP_FOLDER_NAME_KEY = "backup_folder_name"
@@ -529,6 +531,10 @@ class MainViewModel(
         stateFlow.value = state.copy(tab = restoredTab)
         // Seed the handle so a kill before any SelectTab still restores the same tab.
         ShellTabPersistence.write(savedStateHandle, restoredTab)
+        // Demo mode (debug UI preview): seed the fake stick before startup prefs copy over.
+        if (languagePrefs.getBoolean(DEMO_MODE_KEY, false)) {
+            stateFlow.value = demoAppUiState(state)
+        }
         DiskService.initialize(application)
         // Download results are produced by the foreground service, not this scope.
         scope.launch {
@@ -800,6 +806,22 @@ class MainViewModel(
         val mainLooper = Looper.getMainLooper()
         if (mainLooper != null && Thread.currentThread() !== mainLooper.thread) {
             onIntentDeferred(intent)
+            return
+        }
+        // Demo mode is host-owned seeding, not a reducer transition: persist the flag
+        // and swap the whole fake attachment in/out without touching disk state.
+        if (intent is UiIntent.SetDemoMode) {
+            languagePrefs.edit().putBoolean(DEMO_MODE_KEY, intent.enabled).apply()
+            stateFlow.value = if (intent.enabled) {
+                demoAppUiState(state.copy(demoMode = true))
+            } else {
+                AppUiState(
+                    language = state.language,
+                    themeMode = state.themeMode,
+                    tab = state.tab,
+                )
+            }
+            syncProgressFlow()
             return
         }
         // Keep the out-of-state journal current before any reducer work: append/clear
