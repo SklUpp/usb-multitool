@@ -68,6 +68,79 @@ class UploadCursorTest {
     }
 
     @Test
+    fun snapshotDoesNotAliasMutableParkLists() {
+        val roots = mutableListOf("dir", "next")
+        val park = UploadParkState(roots)
+        val relative = mutableListOf("b.bin")
+        val children = mutableListOf("b.bin", "c.bin")
+        val ancestors = mutableListOf("content://tree/dir")
+        park.remainingRelative = relative
+        park.remainingChildren = children
+        park.ancestorUris = ancestors
+        val snapshot = park.snapshot()
+        // Mutating the lists handed to the park must not rewrite a published cursor.
+        roots.removeAt(0)
+        relative.clear()
+        children.clear()
+        ancestors.clear()
+        assertEquals(
+            UploadCursor(
+                remainingRoots = listOf("dir", "next"),
+                remainingRelative = listOf("b.bin"),
+                remainingChildren = listOf("b.bin", "c.bin"),
+                ancestorUris = listOf("content://tree/dir"),
+            ),
+            snapshot,
+        )
+    }
+
+    @Test
+    fun pendingDoesNotAliasCallerLists() {
+        val park = UploadParkState(listOf("dir"))
+        val path = mutableListOf("sub", "file.bin")
+        val ancestors = mutableListOf("content://tree/dir")
+        park.pending(path, ancestors)
+        path.clear()
+        ancestors.clear()
+        val snapshot = park.snapshot()
+        assertEquals(listOf("sub", "file.bin"), snapshot.remainingRelative)
+        assertEquals(listOf("content://tree/dir"), snapshot.ancestorUris)
+    }
+
+    @Test
+    fun nestedLevelChildrenSnapshotStaysAtItsOwnLevel() {
+        val park = UploadParkState(listOf("dir"))
+        park.beginRoot("dir", "content://tree/dir")
+        val parentChildren = mutableListOf("sub", "z.bin")
+        park.remainingChildren = parentChildren
+        val parentSnapshot = park.snapshot()
+        // Descending overwrites remainingChildren with the nested level; the
+        // already-published parent snapshot must keep its own sibling list.
+        val nestedChildren = mutableListOf("a.bin", "b.bin")
+        park.remainingChildren = nestedChildren
+        park.pending(listOf("sub", "a.bin"), listOf("content://tree/dir", "content://tree/sub"))
+        val nestedSnapshot = park.snapshot()
+        parentChildren.clear()
+        nestedChildren.clear()
+        assertEquals(listOf("sub", "z.bin"), parentSnapshot.remainingChildren)
+        assertEquals(listOf("a.bin", "b.bin"), nestedSnapshot.remainingChildren)
+    }
+
+    @Test
+    fun finishingRootClearsRemainingChildren() {
+        val park = UploadParkState(listOf("dir", "next"))
+        park.beginRoot("dir", "content://tree/dir")
+        park.remainingChildren = listOf("deep.bin")
+        park.finishRoot()
+        val snapshot = park.snapshot()
+        assertEquals(listOf("next"), snapshot.remainingRoots)
+        assertTrue(snapshot.remainingChildren.isEmpty())
+        // Entering the next root must not resurrect the previous root's children.
+        park.beginRoot("next", "content://tree/next")
+        assertTrue(park.snapshot().remainingChildren.isEmpty())
+    }
+
+    @Test
     fun settlingUnknownChildKeepsCursorStable() {
         val park = UploadParkState(listOf("dir"))
         park.beginRoot("dir", "content://tree/dir")

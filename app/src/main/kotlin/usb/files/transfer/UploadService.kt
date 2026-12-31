@@ -41,6 +41,9 @@ object UploadService {
          * closed, because `.name.part` is a legal user file name.
          */
         reclaimStalePart: Boolean = false,
+        /** User-visible name shown while [target] (or a short staging sibling for a long
+         *  name) is being written; replacement uploads pass the real target name. */
+        displayName: String? = null,
     ) {
         // Allocate/validate the staging name before taking an admission slot: the
         // fallback allocator probes the volume (stat/list) and may fail.
@@ -83,7 +86,7 @@ object UploadService {
                 chunkBytes,
                 expected,
                 onCleanupFailure,
-                displayName = target.substringAfterLast('/'),
+                displayName = displayName ?: target.substringAfterLast('/'),
             )
             if (atomicNewUpload) {
                 partOwned = true
@@ -296,10 +299,13 @@ object UploadService {
                 // Replacements already own a `t` staging sibling; keep the old direct
                 // write contract instead of nesting a `.part` inside the `t` temp.
                 atomicNewUpload = false,
+                // The stream writes the `.up-t-…` temp; progress must show the real
+                // (possibly long) target name, not the staging sibling.
+                displayName = target.substringAfterLast('/'),
             )
             tempOwned = true
             if (!operation.isActive()) throw CancellationException("Upload cancelled")
-            volume.sync()
+            // No sync here: upload() already synced the completed temp before returning.
             if (volume.statOrNull(target) != null) {
                 volume.rename(target, backup)
                 backedUp = true
