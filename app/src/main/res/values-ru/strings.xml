@@ -785,7 +785,6 @@
     <string name="settings_apply_review_write">Записать</string>
     <string name="settings_discard">Сбросить правку</string>
     <string name="settings_apply_now">Обновить выбранный файл</string>
-    <string name="settings_retry_pending_action">Повторить настройки</string>
     <string name="settings_validation">Нельзя подготовить: %1$s</string>
     <string name="settings_known_bypass_checks">Проверки Windows 11</string>
     <string name="settings_known_bypass_nro">Локальная учётная запись Windows 11</string>

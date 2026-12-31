@@ -21,7 +21,7 @@
     <string name="ui_ventoy_persistence_dat_required">Укажите путь .dat или выберите образ.</string>
     <string name="ui_ventoy_persistence_dat_absolute">Путь .dat должен начинаться с /.</string>
     <string name="ui_ventoy_persistence_size_invalid">Размер должен быть от 1 до 4095 МиБ.</string>
-    <string name="ui_ventoy_persistence_conf_required">Подтвердите, что профиль может стереть файловую систему.</string>
+    <string name="ui_ventoy_persistence_conf_required">Подтвердите создание файла /persistence.conf (требуется для этого пресета).</string>
     <string name="ui_ventoy_persistence_iso_required">Выберите исходный образ.</string>
     <string name="ui_ventoy_persistence_iso_folder">Папка: %1$s</string>
     <string name="ui_ventoy_bind_pending">Привязать %1$s к %2$s?</string>

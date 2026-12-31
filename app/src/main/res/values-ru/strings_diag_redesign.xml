@@ -5,7 +5,7 @@
     <string name="diagnostics_backup_restore_subtitle_compact">Сохранение и восстановление секторов и GPT накопителя.</string>
     <string name="diagnostics_backup_save_image_title">Сохранить образ восстановления</string>
     <string name="diagnostics_backup_save_gpt_title">Сохранить копию GPT</string>
-    <string name="diagnostics_file_not_selected_short">Не выбран</string>
+    <string name="diagnostics_file_not_selected_short">Ничего не выбрано</string>
     <string name="diagnostics_clear_selection">Очистить выбор</string>
     <string name="diagnostics_restore_pick_folder">Выбрать папку…</string>
     <string name="diagnostics_pick_file_compact">Выбрать…</string>

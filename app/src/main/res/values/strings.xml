@@ -784,7 +784,6 @@
     <string name="settings_apply_review_write">Write</string>
     <string name="settings_discard">Discard change</string>
     <string name="settings_apply_now">Update the selected file</string>
-    <string name="settings_retry_pending_action">Retry settings</string>
     <string name="settings_validation">Cannot stage: %1$s</string>
     <string name="settings_known_bypass_checks">Windows 11 checks</string>
     <string name="settings_known_bypass_nro">Windows 11 local account</string>

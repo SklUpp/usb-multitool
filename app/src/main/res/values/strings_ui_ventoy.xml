@@ -21,7 +21,7 @@
     <string name="ui_ventoy_persistence_dat_required">Enter a .dat path or choose an image.</string>
     <string name="ui_ventoy_persistence_dat_absolute">The .dat path must start with /.</string>
     <string name="ui_ventoy_persistence_size_invalid">Size must be from 1 to 4095 MiB.</string>
-    <string name="ui_ventoy_persistence_conf_required">Confirm that this preset may erase the filesystem.</string>
+    <string name="ui_ventoy_persistence_conf_required">Confirm creation of /persistence.conf (required by this preset).</string>
     <string name="ui_ventoy_persistence_iso_required">Choose the source image.</string>
     <string name="ui_ventoy_persistence_iso_folder">Folder: %1$s</string>
     <string name="ui_ventoy_bind_pending">Bind %1$s to %2$s?</string>

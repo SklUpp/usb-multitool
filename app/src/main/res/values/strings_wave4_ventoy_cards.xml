@@ -27,7 +27,7 @@
     <string name="wave4_catalog_keys_title">Official control keys</string>
     <string name="wave4_catalog_refresh">Refresh key list</string>
     <string name="wave4_catalog_refreshing">Refreshing…</string>
-    <string name="wave4_catalog_idle">Catalogue not loaded</string>
+    <string name="wave4_catalog_idle">Catalog not loaded</string>
     <string name="wave4_catalog_empty">No keys</string>
     <string name="wave4_catalog_loaded">%1$d keys, Ventoy %2$s</string>
     <string name="wave4_catalog_error">Could not refresh keys: %1$s</string>

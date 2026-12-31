@@ -107,17 +107,35 @@ class StringResourceParityTest {
         }
     }
 
+    // Java Formatter specifier: %[argument$][flags][width][.precision]conversion, or literal %%.
+    // The full token is compared, so flags/width/precision differences (e.g. %3$.1f) also fail.
+    private val formatSpecifierPattern =
+        Regex("%(\\d+\\\$)?[-#+ 0,(]*\\d*(?:\\.\\d+)?[a-zA-Z%]")
+
+    private fun formatSpecifiersIn(body: String): Set<String> =
+        formatSpecifierPattern.findAll(body).map { it.value }.toSet()
+
     private fun formatSpecifiers(file: File): Map<String, Set<String>> {
         val text = file.readText()
         val result = mutableMapOf<String, Set<String>>()
         val pattern = Regex("<(?:string|plurals) name=\"([^\"]+)\"[^>]*>(.*?)</(?:string|plurals)>", RegexOption.DOT_MATCHES_ALL)
         pattern.findAll(text).forEach { match ->
-            val specifiers = Regex("%(\\d+)\\\$[a-zA-Z]|[%%]|%[a-zA-Z]").findAll(match.groupValues[2])
-                .map { it.value }
-                .toSet()
-            result[match.groupValues[1]] = specifiers
+            result[match.groupValues[1]] = formatSpecifiersIn(match.groupValues[2])
         }
         return result
+    }
+
+    @Test
+    fun formatSpecifierPatternIncludesFlagsWidthAndPrecision() {
+        assertEquals(
+            setOf("%3\$.1f", "%%"),
+            formatSpecifiersIn("%3\$.1f%%"),
+        )
+        assertEquals(
+            setOf("%1\$-10s", "%05d", "%+d", "%d", "%2\$s"),
+            formatSpecifiersIn("%1\$-10s %05d %+d %d %2\$s"),
+        )
+        assertEquals(emptySet<String>(), formatSpecifiersIn("no placeholders here"))
     }
 
     @Test
@@ -135,5 +153,58 @@ class StringResourceParityTest {
                 )
             }
         }
+    }
+
+    private fun pluralsByKey(file: File): Map<String, Map<String, String>> {
+        val result = mutableMapOf<String, Map<String, String>>()
+        val pluralsPattern = Regex(
+            "<plurals name=\"([^\"]+)\"[^>]*>(.*?)</plurals>",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+        val itemPattern = Regex(
+            "<item quantity=\"([^\"]+)\"[^>]*>(.*?)</item>",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+        pluralsPattern.findAll(file.readText()).forEach { match ->
+            result[match.groupValues[1]] = itemPattern.findAll(match.groupValues[2])
+                .associate { it.groupValues[1] to it.groupValues[2] }
+        }
+        return result
+    }
+
+    @Test
+    fun russianPluralsDeclareAllQuantitiesWithMatchingPlaceholders() {
+        val englishDir = stringFiles("app/src/main/res/values/strings.xml")
+        val russianDir = stringFiles("app/src/main/res/values-ru/strings.xml")
+        var checked = 0
+        englishDir.zip(russianDir).forEach { (english, russian) ->
+            val englishPlurals = pluralsByKey(english)
+            pluralsByKey(russian).forEach { (key, quantities) ->
+                checked++
+                assertTrue(
+                    "RU plurals \"$key\" in ${russian.name} must declare one/few/many/other, declares ${quantities.keys}",
+                    quantities.keys.containsAll(setOf("one", "few", "many", "other")),
+                )
+                val englishQuantities = englishPlurals[key]
+                assertTrue(
+                    "no EN plurals \"$key\" for RU plurals in ${russian.name}",
+                    englishQuantities != null,
+                )
+                quantities.forEach { (quantity, body) ->
+                    // EN declares one/other; RU few/many fall back to the EN other form.
+                    val expectedBody = englishQuantities!![quantity] ?: englishQuantities["other"]
+                    assertTrue(
+                        "EN plurals \"$key\" in ${english.name} has no \"$quantity\" or \"other\" form for RU quantity",
+                        expectedBody != null,
+                    )
+                    assertEquals(
+                        "placeholders differ for \"$key\" quantity \"$quantity\" in ${english.name}/${russian.name}",
+                        formatSpecifiersIn(expectedBody!!),
+                        formatSpecifiersIn(body),
+                    )
+                }
+            }
+        }
+        assertTrue("no RU plurals parsed", checked > 0)
     }
 }

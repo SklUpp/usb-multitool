@@ -12,5 +12,5 @@
     <string name="partitions_redesign_usage">Free %1$s, used %2$s</string>
     <!-- Help for map colours and minimum segment width. -->
     <string name="partitions_redesign_map_help_title">Map colours</string>
-    <string name="partitions_redesign_map_help_text">Selected partition is highlighted; others have distinct tones. «+» marks free space — tap to create. Narrow partitions stay tappable; details in the list below.</string>
+    <string name="partitions_redesign_map_help_text">Selected partition is highlighted; others have distinct tones. &quot;+&quot; marks free space — tap to create. Narrow partitions stay tappable; details in the list below.</string>
 </resources>
