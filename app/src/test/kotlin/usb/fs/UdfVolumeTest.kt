@@ -146,10 +146,66 @@ class UdfVolumeTest {
         )
     }
 
+    @Test
+    fun anchorWithBadTagChecksumIsRejected() {
+        val valid = udfImage()
+        assertTrue(
+            "valid anchor with valid checksum must pass",
+            UdfVolume.probe(ImageBlockDevice(valid, 512, (valid.size / 512).toULong())),
+        )
+
+        val image = udfImage()
+        val anchorOffset = ANCHOR_SECTOR * BLOCK_SIZE
+        // Corrupt a tag byte covered by the checksum without restamping byte 4.
+        image[anchorOffset + 2] = (image[anchorOffset + 2] + 1).toByte()
+        val device = ImageBlockDevice(image, 512, (image.size / 512).toULong())
+        assertFalse(
+            "bad anchor checksum must fail closed despite the recognition sequence",
+            UdfVolume.probe(device),
+        )
+        assertTrue(runCatching { UdfVolume(device) }.exceptionOrNull() is IOException)
+    }
+
+    @Test
+    fun anchorWithWrongTagLocationIsRejected() {
+        val image = udfImage()
+        val anchorOffset = ANCHOR_SECTOR * BLOCK_SIZE
+        putLe32(image, anchorOffset + 12, (ANCHOR_SECTOR - 1).toLong())
+        stampTagChecksum(image, anchorOffset) // isolate TagLocation: checksum stays valid
+        val device = ImageBlockDevice(image, 512, (image.size / 512).toULong())
+        assertFalse(
+            "anchor TagLocation other than 256 must fail closed",
+            UdfVolume.probe(device),
+        )
+        assertTrue(runCatching { UdfVolume(device) }.exceptionOrNull() is IOException)
+    }
+
+    @Test
+    fun metadataPartitionMapIsRejected() {
+        val failure = runCatching { volume(udfImage(metadataPartition = true)) }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertEquals("UDF 2.50+ metadata partition is not supported", failure?.message)
+    }
+
+    @Test
+    fun icbEqualityUsesBlockAndPartitionRef() {
+        val icb = Icb(block = 7, partitionRef = 2)
+        val same = Icb(block = 7, partitionRef = 2)
+        assertEquals(icb, same)
+        assertEquals(icb.hashCode(), same.hashCode())
+        assertTrue(icb != Icb(block = 8, partitionRef = 2))
+        assertTrue(icb != Icb(block = 7, partitionRef = 3))
+
+        val cache = HashMap<Icb, String>()
+        cache[icb] = "entry"
+        assertEquals("entry", cache[same])
+        assertNull(cache[Icb(block = 8, partitionRef = 2)])
+    }
+
     private fun volume(image: ByteArray): UdfVolume =
         UdfVolume(ImageBlockDevice(image, 512, (image.size / 512).toULong()))
 
-    private fun udfImage(): ByteArray {
+    private fun udfImage(metadataPartition: Boolean = false): ByteArray {
         val image = ByteArray(BLOCK_SIZE * 400)
         putRecognition(image, 16, "BEA01")
         putRecognition(image, 17, "NSR02")
@@ -173,12 +229,18 @@ class UdfVolumeTest {
         putDString(logical, 84, 128, "UDFVOL")
         putLe32(logical, 212, BLOCK_SIZE.toLong())
         putLongAd(logical, 248, BLOCK_SIZE.toLong(), 0, 0)
-        putLe32(logical, 264, 6)
+        putLe32(logical, 264, if (metadataPartition) 40 else 6)
         putLe32(logical, 268, 1)
-        logical[440] = 1 // type 1 partition map
-        logical[441] = 6
-        putLe16(logical, 442, 1)
-        putLe16(logical, 444, 0)
+        if (metadataPartition) {
+            logical[440] = 2 // type 2 partition map
+            logical[441] = 40
+            putLe16(logical, 478, 0)
+        } else {
+            logical[440] = 1 // type 1 partition map
+            logical[441] = 6
+            putLe16(logical, 442, 1)
+            putLe16(logical, 444, 0)
+        }
         logical.copyInto(image, block(33))
 
         val terminating = ByteArray(512)
@@ -345,6 +407,15 @@ class UdfVolumeTest {
         putLe16(bytes, offset + 8, 0)
         putLe16(bytes, offset + 10, 0)
         putLe32(bytes, offset + 12, location.toLong())
+        stampTagChecksum(bytes, offset)
+    }
+
+    private fun stampTagChecksum(bytes: ByteArray, offset: Int) {
+        var sum = 0
+        for (index in 0 until 16) {
+            if (index != 4) sum += bytes[offset + index].toInt() and 0xFF
+        }
+        bytes[offset + 4] = (sum and 0xFF).toByte()
     }
 
     private fun putLe16(bytes: ByteArray, offset: Int, value: Int) {

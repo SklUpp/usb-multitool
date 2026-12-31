@@ -38,6 +38,9 @@ private const val AD_TYPE_LONG = 1
 private const val AD_TYPE_EXTENDED = 2
 private const val AD_TYPE_EMBEDDED = 3
 
+/** Information Control Block address. A data class so equal addresses share fileEntryCache entries. */
+internal data class Icb(val block: Long, val partitionRef: Int)
+
 /**
  * Read-only ECMA-167 / UDF volume reader for pure-UDF images (for example Windows ISOs
  * that have no ISO9660 primary descriptor) and as a fallback for hybrid images.
@@ -50,8 +53,6 @@ private const val AD_TYPE_EMBEDDED = 3
 class UdfVolume(
     private val device: BlockDevice,
 ) : UsbFsVolume {
-    private class Icb(val block: Long, val partitionRef: Int)
-
     private class Extent(
         val block: Long,
         val partitionRef: Int,
@@ -432,6 +433,13 @@ class UdfVolume(
         if (udfLe16(anchor, 0) != TAG_ANCHOR_VOLUME_DESCRIPTOR_POINTER) {
             throw IOException("missing UDF anchor volume descriptor pointer")
         }
+        if (!hasValidDescriptorTagChecksum(anchor, 0)) {
+            throw IOException("bad UDF anchor descriptor tag checksum")
+        }
+        val tagLocation = udfLe32(anchor, 12)
+        if (tagLocation != UDF_ANCHOR_BLOCK.toLong()) {
+            throw IOException("bad UDF anchor descriptor TagLocation: $tagLocation")
+        }
         val mainLength = udfLe32(anchor, 16)
         val mainLocation = udfLe32(anchor, 20)
         if (mainLength < UDF_DESCRIPTOR_SIZE || mainLength > UDF_MAX_VDS_BYTES) {
@@ -522,14 +530,10 @@ class UdfVolume(
             if (length < 2 || position + length > end) break
             val partitionNumber = when (type) {
                 1 -> if (length >= 6) udfLe16(logicalVolume, position + 4) else null
-                // Type 2 (virtual/metadata) map: EntityID occupies bytes 4..35, the volume
-                // sequence number sits at 36, and the partition number at 38 (OSTA UDF 2.00
-                // §2.2.8). 0xFFFF means the map does not name a usable partition.
-                2 -> when {
-                    length >= 40 -> udfLe16(logicalVolume, position + 38)
-                        .takeIf { it != 0xFFFF }
-                    else -> null
-                }
+                // Type 2 (*UDF Metadata Partition, UDF 2.50+): block numbers address the
+                // metadata file, not the physical partition directly, so mapping the
+                // reference onto that partition would read the wrong blocks.
+                2 -> throw IOException("UDF 2.50+ metadata partition is not supported")
                 else -> null
             }
             if (partitionNumber != null) result[reference] = partitionNumber
@@ -583,12 +587,18 @@ class UdfVolume(
     }
 
     companion object {
-        /** Signature probe: UDF volume recognition sequence or the anchor descriptor at sector 256. */
+        /**
+         * Signature probe: UDF volume recognition sequence or the anchor descriptor at sector 256.
+         * When an anchor descriptor is present it must carry a valid ECMA-167 tag checksum and
+         * TagLocation 256; a mismatch fails closed even if the recognition sequence matched.
+         * A device too small to hold the anchor (or without one) keeps the recognition verdict.
+         */
         fun probe(device: BlockDevice): Boolean {
             return try {
                 val recognition = runCatching {
                     readDeviceBytes(device, UDF_VRS_OFFSET, UDF_VRS_SCAN_BYTES)
                 }.getOrDefault(ByteArray(0))
+                var hasRecognition = false
                 var position = 0
                 while (position + 6 <= recognition.size) {
                     val atIdentifier = String(recognition, position + 1, 5, Charsets.US_ASCII)
@@ -596,12 +606,19 @@ class UdfVolume(
                     if (atIdentifier == "NSR02" || atIdentifier == "NSR03" ||
                         atStart == "NSR02" || atStart == "NSR03"
                     ) {
-                        return true
+                        hasRecognition = true
+                        break
                     }
                     position += UDF_ANCHOR_BLOCK_SIZE
                 }
-                val anchor = readDeviceBytes(device, UDF_ANCHOR_OFFSET, UDF_DESCRIPTOR_SIZE)
-                udfLe16(anchor, 0) == TAG_ANCHOR_VOLUME_DESCRIPTOR_POINTER
+                val anchor = runCatching {
+                    readDeviceBytes(device, UDF_ANCHOR_OFFSET, UDF_DESCRIPTOR_SIZE)
+                }.getOrNull() ?: return hasRecognition
+                if (udfLe16(anchor, 0) != TAG_ANCHOR_VOLUME_DESCRIPTOR_POINTER) {
+                    return hasRecognition
+                }
+                hasValidDescriptorTagChecksum(anchor, 0) &&
+                    udfLe32(anchor, 12) == UDF_ANCHOR_BLOCK.toLong()
             } catch (_: Throwable) {
                 false
             }
@@ -654,6 +671,16 @@ private fun readDeviceInto(
     val raw = ByteArray(sectors * sectorSize)
     device.read(startSector.toULong(), ByteBuffer.wrap(raw))
     raw.copyInto(destination, destinationOffset, offsetInSector, offsetInSector + length)
+}
+
+/** ECMA-167 descriptor tag checksum: byte 4 is the sum (mod 256) of tag bytes 0..3 and 5..15. */
+private fun hasValidDescriptorTagChecksum(bytes: ByteArray, offset: Int): Boolean {
+    if (offset < 0 || bytes.size - offset < 16) return false
+    var sum = 0
+    for (index in 0 until 16) {
+        if (index != 4) sum += bytes[offset + index].toInt() and 0xFF
+    }
+    return (sum and 0xFF) == (bytes[offset + 4].toInt() and 0xFF)
 }
 
 private fun udfLe16(bytes: ByteArray, offset: Int): Int =
