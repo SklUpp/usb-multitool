@@ -99,30 +99,87 @@ class SmartAttributeCatalogTest {
     }
 
     @Test
-    fun wearIndicatorsUseRemainingLifePercent() {
+    fun e6IsRawGmrHeadAmplitudeNeverTemperature() {
+        val definition = SmartAttributeCatalog.definitionFor(0xE6)
+        assertEquals("GMR Head Amplitude / Drive Life Protection", definition.label)
+        assertEquals(SmartValueKind.RAW, definition.kind)
+        assertEquals("smart.attr.gmr_head_amplitude_drive_life_protection", definition.nameKey)
+
+        // current=15, raw=45000 deliberately diverge: 0xE6 must display the raw value
+        // and stay Normal, never "200 C" from the raw low byte or a life percentage.
+        val detail = SmartAttributeCatalog.detail(attribute(0xE6, current = 15, raw = 45_000L))
+        assertEquals("GMR Head Amplitude / Drive Life Protection", detail.label)
+        assertEquals(15, detail.current)
+        assertEquals(45_000L, detail.rawValue)
+        assertEquals(45_000L, detail.decodedValue)
+        assertNull(detail.decodedUnit)
+        assertEquals("raw 0xAFC8", detail.parsedNote)
+        assertEquals(SmartHealthStatus.Normal, detail.healthStatus)
+
+        // raw=100 used to decode as a critical 100 C temperature on a healthy drive.
+        val hot = SmartAttributeCatalog.detail(attribute(0xE6, raw = 100L))
+        assertEquals(SmartHealthStatus.Normal, hot.healthStatus)
+        assertEquals("raw 0x64", hot.parsedNote)
+
+        // The temperature helper must ignore 0xE6 entirely.
+        assertNull(SmartAttributeCatalog.temperatureCelsius(telemetry(attribute(0xE6, raw = 40))))
         assertEquals(
-            SmartHealthStatus.Warning,
-            SmartAttributeCatalog.detail(attribute(0xE7, current = 15, raw = 15)).healthStatus,
-        )
-        assertEquals(
-            SmartHealthStatus.Critical,
-            SmartAttributeCatalog.detail(attribute(0xE9, current = 5, raw = 5)).healthStatus,
-        )
-        assertEquals(
-            "88% remaining life",
-            SmartAttributeCatalog.detail(attribute(0xE7, current = 88, raw = 88)).parsedNote,
+            35,
+            SmartAttributeCatalog.temperatureCelsius(
+                telemetry(attribute(0xE6, raw = 100), attribute(0xC2, raw = 35)),
+            ),
         )
     }
 
     @Test
-    fun lbasDecodeIntoSectorsAndBinarySize() {
-        val writes = SmartAttributeCatalog.detail(attribute(0xF1, raw = 2_000_000L))
-        assertEquals(2_000_000L, writes.decodedValue)
-        assertEquals("LBA", writes.decodedUnit)
-        assertEquals("2000000 LBAs written (976.56 MiB)", writes.parsedNote)
+    fun wearIndicatorsUseRemainingLifePercent() {
+        // current deliberately differs from raw (45000): display and health must use
+        // `current`, never the raw counter, for both 0xE7 and 0xE9.
+        val e7Warning = SmartAttributeCatalog.detail(attribute(0xE7, current = 15, raw = 45_000L))
+        assertEquals(SmartHealthStatus.Warning, e7Warning.healthStatus)
+        assertEquals(15, e7Warning.current)
+        assertEquals(45_000L, e7Warning.rawValue)
+        assertEquals(15L, e7Warning.decodedValue)
+        assertEquals("%", e7Warning.decodedUnit)
+        assertEquals("15% remaining life", e7Warning.parsedNote)
 
-        val reads = SmartAttributeCatalog.detail(attribute(0xF2, raw = 512L))
-        assertEquals("512 LBAs read (256.0 KiB)", reads.parsedNote)
+        val e9Warning = SmartAttributeCatalog.detail(attribute(0xE9, current = 15, raw = 45_000L))
+        assertEquals(SmartHealthStatus.Warning, e9Warning.healthStatus)
+        assertEquals(15L, e9Warning.decodedValue)
+        assertEquals("15% remaining life", e9Warning.parsedNote)
+
+        val e9Critical = SmartAttributeCatalog.detail(attribute(0xE9, current = 5, raw = 45_000L))
+        assertEquals(SmartHealthStatus.Critical, e9Critical.healthStatus)
+        assertEquals(5L, e9Critical.decodedValue)
+
+        assertEquals(
+            "88% remaining life",
+            SmartAttributeCatalog.detail(attribute(0xE7, current = 88, raw = 45_000L)).parsedNote,
+        )
+
+        // Converse: a small raw must not drag a healthy `current` down.
+        val e9Healthy = SmartAttributeCatalog.detail(attribute(0xE9, current = 100, raw = 5L))
+        assertEquals(SmartHealthStatus.Normal, e9Healthy.healthStatus)
+        assertEquals(100L, e9Healthy.decodedValue)
+        assertEquals("100% remaining life", e9Healthy.parsedNote)
+    }
+
+    @Test
+    fun hostWriteReadCountersStayRawWithoutByteConversion() {
+        // Vendor units for 0xF1/0xF2 vary; never present raw*512 as bytes or LBAs.
+        val writes = SmartAttributeCatalog.detail(attribute(0xF1, current = 100, raw = 2_000_000L))
+        assertEquals(2_000_000L, writes.decodedValue)
+        assertEquals(2_000_000L, writes.rawValue)
+        assertNull(writes.decodedUnit)
+        assertEquals("2000000 written", writes.parsedNote)
+        assertEquals(SmartHealthStatus.Normal, writes.healthStatus)
+
+        val reads = SmartAttributeCatalog.detail(attribute(0xF2, current = 100, raw = 512L))
+        assertEquals(512L, reads.decodedValue)
+        assertEquals(512L, reads.rawValue)
+        assertNull(reads.decodedUnit)
+        assertEquals("512 read", reads.parsedNote)
+        assertEquals(SmartHealthStatus.Normal, reads.healthStatus)
     }
 
     @Test
@@ -165,7 +222,7 @@ class SmartAttributeCatalogTest {
     @Test
     fun catalogCoversTheDocumentedStandardIds() {
         val required = listOf(
-            0x01, 0x05, 0x09, 0x0C, 0xBB, 0xC2, 0xC4, 0xC5, 0xC6, 0xE7, 0xE9, 0xF1, 0xF2,
+            0x01, 0x05, 0x09, 0x0C, 0xBB, 0xC2, 0xC4, 0xC5, 0xC6, 0xE6, 0xE7, 0xE9, 0xF1, 0xF2,
         )
         for (id in required) {
             val definition = SmartAttributeCatalog.definitions[id]

@@ -1,7 +1,5 @@
 package usb.device
 
-import usb.formatBinarySize
-
 /** Advisory severity for one decoded SMART attribute. */
 enum class SmartHealthStatus { Normal, Warning, Critical }
 
@@ -17,8 +15,6 @@ enum class SmartValueKind {
     HOURS,
     /** Normalized `current` value is remaining life percentage. */
     PERCENT_REMAINING,
-    /** Raw value is a 512-byte LBA count. */
-    LBA_COUNT,
 }
 
 data class SmartAttributeDefinition(
@@ -149,15 +145,15 @@ object SmartAttributeCatalog {
         definition(0xE3, "Torque Amplification Count", SmartValueKind.COUNTER),
         definition(0xE4, "Power-Off Retract Count", SmartValueKind.COUNTER),
         definition(0xE5, "GMR Head Amplitude", SmartValueKind.RAW),
-        definition(0xE6, "Temperature", SmartValueKind.TEMPERATURE),
+        definition(0xE6, "GMR Head Amplitude / Drive Life Protection", SmartValueKind.RAW),
         definition(0xE7, "SSD Life Left", SmartValueKind.PERCENT_REMAINING),
         definition(0xE8, "Available Reserved Space", SmartValueKind.RAW),
         definition(0xE9, "Media Wearout Indicator", SmartValueKind.PERCENT_REMAINING),
         definition(0xEA, "Average Erase Count", SmartValueKind.RAW),
         definition(0xEB, "Unexpected Power Loss Count", SmartValueKind.COUNTER),
         definition(0xF0, "Head Flying Hours", SmartValueKind.HOURS),
-        definition(0xF1, "Total Host Writes", SmartValueKind.LBA_COUNT),
-        definition(0xF2, "Total Host Reads", SmartValueKind.LBA_COUNT),
+        definition(0xF1, "Total Host Writes", SmartValueKind.COUNTER),
+        definition(0xF2, "Total Host Reads", SmartValueKind.COUNTER),
         definition(0xFA, "Read Error Retry Rate", SmartValueKind.RAW),
         definition(0xFB, "Minimum Spare", SmartValueKind.RAW),
         definition(0xFC, "Newly Added Bad Flash Block", SmartValueKind.RAW),
@@ -214,15 +210,6 @@ object SmartAttributeCatalog {
             SmartValueKind.HOURS -> Decoded(raw, "h", "$raw h")
             SmartValueKind.PERCENT_REMAINING ->
                 Decoded(attribute.current.toLong(), "%", "${attribute.current}% remaining life")
-            SmartValueKind.LBA_COUNT -> {
-                val bytes = raw * 512L
-                val direction = if (def.id == 0xF1) "written" else "read"
-                Decoded(
-                    raw,
-                    "LBA",
-                    "$raw LBAs $direction (${formatBinarySize(bytes)})",
-                )
-            }
             SmartValueKind.COUNTER -> Decoded(raw, counterUnit(def.id), counterNote(def.id, raw))
             SmartValueKind.RAW -> Decoded(raw, null, rawNote(attribute))
         }
@@ -246,6 +233,8 @@ object SmartAttributeCatalog {
         0xC7 -> "$raw UltraDMA CRC errors"
         0x0C -> "$raw power cycles"
         0x04 -> "$raw start/stop cycles"
+        0xF1 -> "$raw written"
+        0xF2 -> "$raw read"
         else -> "$raw"
     }
 
@@ -266,7 +255,7 @@ object SmartAttributeCatalog {
                 else -> SmartHealthStatus.Normal
             }
             0xC4 -> if (raw > 0L) SmartHealthStatus.Warning else SmartHealthStatus.Normal
-            0xBE, 0xC2, 0xE6 -> when (val celsius = (raw and 0xFF).toInt()) {
+            0xBE, 0xC2 -> when (val celsius = (raw and 0xFF).toInt()) {
                 in 65..255 -> SmartHealthStatus.Critical
                 in 55..64 -> SmartHealthStatus.Warning
                 else -> SmartHealthStatus.Normal
