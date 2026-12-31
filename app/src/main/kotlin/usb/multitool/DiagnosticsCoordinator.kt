@@ -16,6 +16,7 @@ import usb.partition.GptBackup
 import usb.saf.SafArchiveTarget
 import usb.saf.SafBackupFolder
 import usb.saf.SafPositionalImage
+import usb.ui.DeviceIdentity
 import usb.ui.DevicePresence
 import usb.ui.ExfatCheckOutcome
 import usb.ui.OperationProgress
@@ -76,78 +77,58 @@ internal fun MainViewModel.rangeProbe(effect: UiEffect.RangeProbe) {
 }
 
 internal fun MainViewModel.rescueBackup() {
-    var prepared: SafPositionalImage? = null
-    lateinit var preparedTarget: SafArchiveTarget
     var preparedFolder: SafBackupFolder? = null
-    var preparedArchive: Uri? = null
-    var preparedImage: Uri? = null
     submitReadOnlyDiskOperation(
         OperationTitle.RescueBackup,
-        // SAF create/probe runs before the USB claim so a slow provider cannot
-        // hold the stick; only the attachment check stays inside the claimed open.
+        // Preflight that needs no disk geometry runs before the USB claim: the folder
+        // handle (creates nothing) plus the stable-serial gate, so a serial-less stick
+        // fails fast. SAF artifacts are created only inside the claimed section, after
+        // the geometry-based free-space check, so a refusal leaves no empty archive
+        // folder/image behind. Only the attachment-pin revalidation stays pre-open.
         beforeClaim = {
-            try {
-                val folder = requireBackupFolder()
-                preparedFolder = folder
-                val folderName =
-                    BackupArchive.folderName("${timestamp()}-${System.nanoTime()}")
-                val archive = folder.createExclusiveSubfolder(folderName)
-                preparedArchive = archive
-                val imageUri = folder.createExclusiveFile(
-                    archive,
-                    BackupArchive.IMAGE_NAME,
-                    "application/octet-stream",
-                )
-                preparedImage = imageUri
-                val image = folder.openPositionalImage(imageUri)
-                prepared = image
-                preparedTarget = SafArchiveTarget(
-                    image,
-                    usb.diagnostics.CheckpointPublisher(
-                        store = usb.saf.SafCheckpointStore(folder, archive),
-                        baseName = BackupArchive.MAP_NAME,
-                    ),
-                )
-            } catch (failure: Throwable) {
-                runCatching { prepared?.close() }.onFailure(failure::addSuppressed)
-                failure.addSuppressed(
-                    IOException(
-                        "SAF backup retained after setup failure: " +
-                            (preparedArchive?.toString() ?: "(no archive)") +
-                            (preparedImage?.let { ", $it" } ?: ""),
-                    ),
-                )
-                throw failure
-            }
+            preparedFolder = requireBackupFolder()
+            requireRescueDeviceIdentity(state.device)
         },
         beforeOpen = { snapshot -> backupActions.requirePinned(snapshot) },
-        onOpenFailure = { runCatching { prepared?.close() } },
     ) { disk, operation, _ ->
         val folder = requireNotNull(preparedFolder)
-        val archiveUri = requireNotNull(preparedArchive)
+        var prepared: SafPositionalImage? = null
+        var preparedArchive: Uri? = null
+        var preparedImage: Uri? = null
+        var setupComplete = false
         try {
+            // Re-check inside the claim (the pin fences the same device): a refusal
+            // here still precedes any SAF creation.
+            val deviceId = requireRescueDeviceIdentity(state.device)
             val sectorSize = disk.geometry.sectorSize
-            val deviceId = state.device
-                ?: throw IllegalStateException("no device identity for rescue map")
-            if (!deviceId.hasStableSerial) {
-                throw IllegalStateException(
-                    "USB serial unavailable; refuse rescue map without stable identity " +
-                        "(resume and backup maps would be ambiguous across same-model sticks)",
-                )
-            }
             val need = RescueRangePolicy.requireSignedBytes(
                 disk.geometry.sectorCount,
                 disk.geometry.sectorSize,
             )
             operation.bytesTotal = need
-            folder.availableBytes()?.let { usable ->
-                if (usable >= 0 && usable < need) {
-                    throw IOException(
-                        "not enough free space in the selected folder: " +
-                            "usable=$usable, need≈$need (provider estimate)",
-                    )
-                }
-            }
+            requireRescueFreeSpace(folder.availableBytes(), need)
+            val folderName =
+                BackupArchive.folderName("${timestamp()}-${System.nanoTime()}")
+            // createExclusiveSubfolder returns the tree-scoped archive URI; the
+            // display name is the created folder name, not the URI document-id segment.
+            val archive = folder.createExclusiveSubfolder(folderName)
+            preparedArchive = archive
+            val imageUri = folder.createExclusiveFile(
+                archive,
+                BackupArchive.IMAGE_NAME,
+                "application/octet-stream",
+            )
+            preparedImage = imageUri
+            val image = folder.openPositionalImage(imageUri)
+            prepared = image
+            val preparedTarget = SafArchiveTarget(
+                image,
+                usb.diagnostics.CheckpointPublisher(
+                    store = usb.saf.SafCheckpointStore(folder, archive),
+                    baseName = BackupArchive.MAP_NAME,
+                ),
+            )
+            setupComplete = true
             val copyMap = RescueMap.forCopy(
                 disk.geometry.sectorCount,
                 sectorSize = sectorSize,
@@ -168,23 +149,69 @@ internal fun MainViewModel.rescueBackup() {
             scope.launch(Dispatchers.Main.immediate) {
                 onRescueArchiveFolderPicked(folder.treeUri, quiet = true)
             }
-            "Rescue backup: archive ${archiveUri.lastPathSegment}: " +
+            "Rescue backup: archive $folderName: " +
                 "(${BackupArchive.IMAGE_NAME} + ${BackupArchive.MAP_NAME}): " +
                 "$copied copied, $unreadable unreadable of ${copyMap.sectorCount} sectors$note"
         } catch (failure: Throwable) {
-            if (!operation.mutationAttempted) {
-                prepared?.let { runCatching { it.close() }.onFailure(failure::addSuppressed) }
-                failure.addSuppressed(
-                    IOException(
-                        "SAF backup retained after failure: " +
-                            "$archiveUri${preparedImage?.let { ", $it" } ?: ""}",
-                    ),
-                )
+            when {
+                preparedArchive == null -> Unit // preflight refusal: nothing was created
+                !setupComplete -> {
+                    runCatching { prepared?.close() }.onFailure(failure::addSuppressed)
+                    failure.addSuppressed(
+                        IOException(
+                            "SAF backup retained after setup failure: " +
+                                (preparedArchive?.toString() ?: "(no archive)") +
+                                (preparedImage?.let { ", $it" } ?: ""),
+                        ),
+                    )
+                }
+                !operation.mutationAttempted -> {
+                    prepared?.let { runCatching { it.close() }.onFailure(failure::addSuppressed) }
+                    failure.addSuppressed(
+                        IOException(
+                            "SAF backup retained after failure: " +
+                                "$preparedArchive${preparedImage?.let { ", $it" } ?: ""}",
+                        ),
+                    )
+                }
+                else -> Unit
             }
             throw failure
         } finally {
             runCatching { prepared?.close() }
         }
+    }
+}
+
+/**
+ * Fail-closed stable-identity gate for rescue maps, with the historical messages:
+ * without a USB serial a backup/restore map would be ambiguous across same-model
+ * sticks. Returns [device] when acceptable. Runs before any SAF creation.
+ */
+internal fun requireRescueDeviceIdentity(device: DeviceIdentity?): DeviceIdentity {
+    val resolved = device
+        ?: throw IllegalStateException("no device identity for rescue map")
+    if (!resolved.hasStableSerial) {
+        throw IllegalStateException(
+            "USB serial unavailable; refuse rescue map without stable identity " +
+                "(resume and backup maps would be ambiguous across same-model sticks)",
+        )
+    }
+    return resolved
+}
+
+/**
+ * Fail-closed free-space gate against the provider estimate: known free bytes below
+ * [needBytes] refuse before any SAF artifact is created. Null or negative means the
+ * provider estimate is unknown (the folder's `availableBytes()` never yields a
+ * negative), so the check is skipped rather than guessed, as before.
+ */
+internal fun requireRescueFreeSpace(availableBytes: Long?, needBytes: Long) {
+    if (availableBytes != null && availableBytes >= 0L && availableBytes < needBytes) {
+        throw IOException(
+            "not enough free space in the selected folder: " +
+                "usable=$availableBytes, need≈$needBytes (provider estimate)",
+        )
     }
 }
 
