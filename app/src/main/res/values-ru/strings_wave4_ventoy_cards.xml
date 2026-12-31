@@ -9,13 +9,11 @@
     <string name="wave4_win11_bypass_tpm">Пропуск проверки TPM и Secure Boot.</string>
     <string name="wave4_win11_local_account">Локальная учётная запись без интернета.</string>
     <string name="wave4_official_section">Официальные ключи</string>
-    <string name="wave4_official_section_hint">Ключи из закреплённого релиза Ventoy. Выбор — в отдельном окне официальных ключей; список обновляется с сервера по запросу.</string>
     <string name="wave4_add_official">Добавить официальный ключ</string>
     <string name="wave4_custom_section">Пользовательские ключи</string>
     <string name="wave4_custom_section_hint">Любая другая пара ключ/значение сохраняется как есть. Используйте, только если официальный ключ не подходит.</string>
     <string name="wave4_add_custom">Добавить кастомный ключ</string>
     <string name="wave4_add_param_confirm">Добавить</string>
-    <string name="wave4_catalog_source">Официальный каталог</string>
     <string name="wave4_catalog_bundled">%1$d встроенных ключей, Ventoy %2$s</string>
     <string name="wave4_catalog_already_set">Задан</string>
     <string name="wave4_catalog_value_title">Значение</string>

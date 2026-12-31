@@ -141,7 +141,6 @@
     <string name="diagnostics_checks_subtitle">Чтение без изменения данных.</string>
     <string name="diagnostics_step3">3. Используйте исправление и резервные копии только для проблем, которые проверки реально нашли.</string>
     <string name="diagnostics_perf_title">Производительность</string>
-    <string name="diagnostics_perf_subtitle">Параметры вступят в силу со следующей операции.</string>
     <string name="diagnostics_perf_scsi_title">Размер блока SCSI</string>
     <string name="diagnostics_perf_scsi_hint">Размер блока SCSI (16–512 КиБ): ускоряет передачу больших файлов на SSD.</string>
     <string name="diagnostics_perf_jni_title">Лимит чтения/записи JNI</string>
@@ -185,7 +184,6 @@
     <string name="usb_empty_otg">Подключите накопитель через совместимый USB OTG-адаптер.</string>
     <string name="usb_empty_permission">Разрешите доступ к USB в запросе Android.</string>
     <string name="usb_empty_checklist_title">Проверьте перед подключением</string>
-    <string name="usb_empty_checklist_otg">Адаптер или кабель USB OTG поддерживает передачу данных, а не только зарядку.</string>
     <string name="usb_empty_checklist_power">Для дисков без своего питания используйте хаб с питанием.</string>
     <string name="usb_empty_filesystems">Поддерживаемые ФС: FAT, exFAT, NTFS, ext4.</string>
     <string name="usb_empty_bot_note">Приложение использует USB BOT (bulk-only transport). Мосты только с UAS не поддерживаются.</string>
@@ -258,8 +256,6 @@
     <string name="files_delete_confirm">Удалить %1$s?</string>
     <string name="files_open_folder">Открыть папку</string>
     <string name="files_select_file">Выбрать файл</string>
-    <string name="files_pick_hint">Выберите файл</string>
-    <string name="files_pick_folder_hint">Выберите целевую папку</string>
     <string name="files_pick_device">Выбрать с устройства</string>
     <string name="files_pick_use_file">Использовать файл</string>
     <string name="files_pick_close">Закрыть выбор</string>
@@ -307,7 +303,6 @@
     <string name="raw_write_error_busy">Идёт замер образа.</string>
     <string name="raw_write_error_close_capacity">Таймаут закрытия потоков.</string>
     <string name="raw_write_warning_unaligned">Начальный LBA %1$d не выровнен по %2$d секторам.</string>
-    <string name="raw_write_warning_scheme">Разметка не подтверждена: проверка защиты разделов отключена.</string>
     <string name="raw_probe_action">Проверить на данные</string>
     <string name="raw_probe_data_present">Данные найдены в %1$d из %2$d проверенных секторов.</string>
     <string name="raw_probe_no_data_sampled">В %1$d проверенных секторах данных нет; остальной диапазон не читался.</string>
@@ -328,7 +323,7 @@
     <string name="raw_map_overlaps_title">Пересечения с разделами</string>
     <string name="raw_map_summary_start_only">Начало: LBA %1$d. Конец — по размеру образа.</string>
     <string name="partitions_raw_info_title">Посекторная запись</string>
-    <string name="partitions_raw_info_text">Пишет секторы напрямую: раздел и файловая система не создаются, байты не видны как файлы. Диапазон следует размеру образа; перетащите маркер или введите начальный LBA (привязка к разделам и сетке 1 МиБ). Запись перезапишет выбранный диапазон после подтверждения. Примеры: Linux ISO → раздел или свободный диапазон; Windows ISO → весь диск; прошивка → точный диапазон из документации.</string>
+    <string name="partitions_raw_info_text">Прямая запись секторов: без раздела и ФС, байты не видны как файлы. Диапазон — по размеру образа; перетащите маркер или задайте начальный LBA (привязка к разделам и сетке 1 МиБ). Перезаписывает диапазон после подтверждения. Например: Linux ISO → раздел/свободный диапазон; Windows ISO → весь диск; прошивка → точный диапазон из документации.</string>
     <string name="raw_map_metadata_hybrid">Обнаружен гибридный MBR: список пересечений с разделами может быть неполным.</string>
     <string name="raw_map_metadata_backup_unknown">Смещение резервной GPT неизвестно: список пересечений может быть неполным.</string>
     <string name="partitions_delete_staged">Удалить подготовленный файл</string>
@@ -338,7 +333,7 @@
     <string name="partitions_repair_info_title">Исправление резервной GPT</string>
     <string name="partitions_repair_info_text">Резервная GPT синхронизируется с основной. Разделы не меняются.</string>
     <string name="ventoy_section_title">Ventoy</string>
-    <string name="ventoy_wipe_warning">Установка Ventoy стирает все данные на целевом устройстве; обновление сохраняет раздел данных. Сначала сохраните нужные файлы.</string>
+    <string name="ventoy_wipe_warning">Установка Ventoy стирает все данные; обновление сохраняет раздел данных. Сначала сделайте копию файлов.</string>
     <string name="ventoy_version_subtitle">Версия</string>
     <string name="ventoy_help_title">Установка и обновление Ventoy</string>
     <string name="ventoy_help_details">Релизы Ventoy кэшируются на телефоне и проверяются по SHA-256.</string>
@@ -358,7 +353,7 @@
     <string name="ventoy_upstream_check_failed">Не удалось проверить версию upstream.</string>
     <string name="ventoy_install">Установить</string>
     <string name="ventoy_download_unpinned_warning_title">Загрузить неподписанный релиз?</string>
-    <string name="ventoy_download_unpinned_warning_body">Для релиза %1$s отсутствует доверенный хеш SHA-256. Целостность архива проверяется только локально. Загрузка во внутреннюю память безопасна; запись на USB выполняется отдельным подтверждаемым действием.</string>
+    <string name="ventoy_download_unpinned_warning_body">Нет доверенного SHA-256 для %1$s; архив проверяется только локально. Загрузка в телефон безопасна; запись на USB — по подтверждению.</string>
     <string name="ventoy_update_from_to">Обновить, %1$s → %2$s</string>
     <string name="ventoy_update_to">Обновить, %1$s</string>
     <string name="ventoy_download">Загрузить проверенный релиз</string>
@@ -375,9 +370,7 @@
     <string name="ventoy_promotion_unconfirmed">Сбой фиксации релиза %1$s: ФС не подтвердила каталог; сохранённым остаётся %2$s.</string>
     <string name="ventoy_update">Обновить</string>
     <string name="diagnostics_self_test">Самотест</string>
-    <string name="diagnostics_self_test_hint">SCSI, GPT, ФС</string>
     <string name="diagnostics_read_scan">Скан чтения</string>
-    <string name="diagnostics_read_scan_hint">Битые сектора</string>
     <string name="diagnostics_smart">SMART</string>
     <string name="smart_row_model">Модель</string>
     <string name="smart_row_serial">Серийный номер</string>
@@ -390,7 +383,6 @@
     <string name="smart_status_normal">Норма</string>
     <string name="smart_status_warning">Предупреждение</string>
     <string name="smart_status_critical">Критично</string>
-    <string name="diagnostics_smart_hint">ATA identify</string>
     <string name="diagnostics_smart_available">доступен</string>
     <string name="diagnostics_smart_unsupported">не поддерживается</string>
     <string name="diagnostics_smart_unavailable">недоступен</string>
@@ -410,13 +402,13 @@
     <string name="diagnostics_gpt_copy_hint">Сохранить структуру</string>
     <string name="diagnostics_rescue_title">Восстановление из образа</string>
     <string name="diagnostics_rescue_subtitle">Геометрия должна совпадать с образом.</string>
-    <string name="diagnostics_rescue_note">Восстановление сверяет Serial, Disk ID и размер сектора, пишет только диапазоны .map и перепроверяет контрольные суммы. Не изменяйте образ во время восстановления.</string>
+    <string name="diagnostics_rescue_note">Сверяет Serial, Disk ID и размер сектора; пишет только диапазоны .map; перепроверяет суммы. Образ не менять.</string>
     <string name="diagnostics_image_named">Образ: %1$s</string>
     <string name="diagnostics_pick_image">Выбрать образ…</string>
     <string name="diagnostics_pick_restore_file">Выбрать образ или карту</string>
     <string name="diagnostics_map_named">Карта: %1$s</string>
     <string name="diagnostics_pick_map">Выбрать карту…</string>
-    <string name="diagnostics_gpt_restore_info_text">Пишет секторы основной (LBA 1–33) и резервной GPT из дампа. Используйте только дампы с диска с той же геометрией и размером сектора.</string>
+    <string name="diagnostics_gpt_restore_info_text">Пишет основную (LBA 1–33) и резервную GPT из дампа. Только та же геометрия и размер сектора.</string>
     <string name="diagnostics_inspection_unavailable">Данные недоступны — файл будет проверен ещё раз при восстановлении.</string>
     <string name="diagnostics_inspection_failed">Выбранный файл отклонён: %1$s</string>
     <string name="diagnostics_file_size">Размер исходного файла: %1$s</string>
@@ -595,8 +587,6 @@
     <string name="confirm_initialize_scheme">Новая схема: %1$s</string>
     <string name="confirm_initialize_partitions">Будет удалено разделов: %1$d</string>
     <string name="confirm_initialize_unrecognized">Таблица не распознана. Инициализация сотрёт диск.</string>
-    <string name="raw_map_legend_range">Диапазон</string>
-    <string name="raw_map_legend_partition">Раздел</string>
     <string name="raw_map_legend_boot">Загрузочная область</string>
     <string name="raw_map_legend_table">Служебная область таблицы</string>
     <string name="raw_map_object_partition">Раздел %1$d</string>
@@ -759,8 +749,8 @@
     <string name="settings_win11_hint">1 — пропуск проверок Windows 11 (наличие TPM 2.0, Secure Boot, ОЗУ, CPU)</string>
     <string name="settings_win11_nro_hint">1 — локальная учётная запись без интернета и аккаунта MS (BypassNRO)</string>
     <string name="settings_help_title">Глобальные настройки Ventoy</string>
-    <string name="settings_help_text">Параметры считываются из секции control конфигурационного файла /ventoy/ventoy.json. Известные ключи Ventoy редактируются переключателями, остальные — вручную в формате ключ/значение. Нераспознанные секции JSON сохраняются при перезаписи без изменений.</string>
-    <string name="settings_missing">Файла /ventoy/ventoy.json ещё нет. Действуют встроенные значения Ventoy: оба ключа обхода Windows 11 включены. Применение изменений создаст файл.</string>
+    <string name="settings_help_text">Читается из секции control в /ventoy/ventoy.json. Известные ключи — переключатели, остальные — вручную. Нераспознанные секции JSON сохраняются.</string>
+    <string name="settings_missing">Файла /ventoy/ventoy.json ещё нет — действуют значения Ventoy (оба ключа обхода Windows 11 включены). Применение изменений создаст файл.</string>
     <string name="settings_read_error">Ошибка чтения ventoy.json.</string>
     <string name="settings_damaged_layout">Разметка Ventoy повреждена.</string>
     <string name="settings_retry">Повторить</string>
@@ -869,7 +859,6 @@
     <string name="unattend_unknown_note">Пользовательские XML-теги сохраняются при записи (форматирование может измениться)</string>
     <string name="unattend_open_editor">Открыть редактор</string>
     <string name="unattend_editor_title">Редактирование unattend XML</string>
-    <string name="unattend_editor_help">Редактор XML ответов.</string>
     <string name="unattend_editor_invalid">Ошибка XML: DOCTYPE и ENTITY запрещены.</string>
     <string name="unattend_editor_destructive_ack">Разметка сотрёт диски целевого ПК.</string>
     <string name="editor_discard_title">Отменить несохранённые изменения?</string>
@@ -979,8 +968,8 @@
     <string name="action_exfat_repair">Исправить exFAT</string>
     <string name="status_title_exfat_repair">Исправление exFAT</string>
     <string name="confirm_title_exfat_repair">Исправить файловую систему exFAT?</string>
-    <string name="confirm_f3_probe_note">Проверка записывает тестовые блоки по всему носителю и восстанавливает сохранённые секторы. Не отключайте флешку до завершения; сбой восстановления будет показан явно.</string>
-    <string name="confirm_exfat_repair_note">Исправление перезаписывает метаданные exFAT через exfatprogs. Сначала выполните проверку; исправление может изменить каталоги и состояние размещения и необратимо.</string>
+    <string name="confirm_f3_probe_note">Записывает тестовые блоки по носителю и восстанавливает секторы. Не отключайте флешку; сбой восстановления показывается явно.</string>
+    <string name="confirm_exfat_repair_note">Перезаписывает метаданные exFAT (exfatprogs). Сначала проверка; может изменить каталоги и размещение; необратимо.</string>
 
     <string name="diagnostics_exfat_title">Проверка и исправление exFAT</string>
     <string name="diagnostics_exfat_subtitle">Сначала проверка только для чтения; исправление требует отдельного подтверждения.</string>
@@ -1028,7 +1017,6 @@
     <string name="ventoy_iso_sha256">SHA-256</string>
     <string name="ventoy_iso_sha256_busy">Вычисление…</string>
     <string name="ventoy_iso_sha256_value">SHA-256: %1$s</string>
-    <string name="ventoy_iso_sha256_missing">Дайджеста пока нет</string>
 
     <string name="files_reconnect_usb">Переподключить USB</string>
     <string name="uas_device_unsupported">Этот диск поддерживает только UAS; приложение работает с дисками BOT mass storage.</string>
@@ -1127,7 +1115,6 @@
     <string name="diagnostics_self_test_action">Запустить самотест</string>
     <string name="diagnostics_read_scan_action">Запустить чтение</string>
     <string name="settings_performance_busy_hint">Настройки производительности станут доступны после завершения текущей операции с устройством.</string>
-    <string name="files_upload_choose_title">Копировать с телефона</string>
     <string name="section_expand">Развернуть раздел</string>
     <string name="section_collapse">Свернуть раздел</string>
     <string name="section_expanded">Развёрнут</string>

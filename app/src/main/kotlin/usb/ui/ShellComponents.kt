@@ -554,7 +554,6 @@ internal fun UsbEmptyState(
                     style = MaterialTheme.typography.labelLarge,
                 )
                 listOf(
-                    R.string.usb_empty_checklist_otg,
                     R.string.usb_empty_checklist_power,
                 ).forEach { line ->
                     Row(

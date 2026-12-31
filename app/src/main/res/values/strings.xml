@@ -141,7 +141,6 @@
     <string name="diagnostics_checks_subtitle">Read-only. It does not change data.</string>
     <string name="diagnostics_step3">3. Use repair and backup only for problems the checks actually found.</string>
     <string name="diagnostics_perf_title">Performance</string>
-    <string name="diagnostics_perf_subtitle">Settings take effect on the next operation.</string>
     <string name="diagnostics_perf_scsi_title">SCSI chunk</string>
     <string name="diagnostics_perf_scsi_hint">SCSI CDB transfer size (16–512 KiB): accelerates large transfers on SSDs.</string>
     <string name="diagnostics_perf_jni_title">JNI read/write cap</string>
@@ -185,7 +184,6 @@
     <string name="usb_empty_otg">Connect a drive using a compatible USB OTG adapter.</string>
     <string name="usb_empty_permission">Allow USB access when Android asks.</string>
     <string name="usb_empty_checklist_title">Check before reconnecting</string>
-    <string name="usb_empty_checklist_otg">USB OTG adapter or cable supports data, not charge-only.</string>
     <string name="usb_empty_checklist_power">For bus-powered drives use a powered hub.</string>
     <string name="usb_empty_filesystems">Supported filesystems: FAT, exFAT, NTFS, ext4.</string>
     <string name="usb_empty_bot_note">This app uses USB BOT (bulk-only transport). UAS-only bridges are not supported.</string>
@@ -258,8 +256,6 @@
     <string name="files_delete_confirm">Delete %1$s?</string>
     <string name="files_open_folder">Open folder</string>
     <string name="files_select_file">Select file</string>
-    <string name="files_pick_hint">Choose a file</string>
-    <string name="files_pick_folder_hint">Select destination folder</string>
     <string name="files_pick_device">Choose from device</string>
     <string name="files_pick_use_file">Use file</string>
     <string name="files_pick_close">Close picker</string>
@@ -307,7 +303,6 @@
     <string name="raw_write_error_busy">Measuring image size.</string>
     <string name="raw_write_error_close_capacity">Stream close timeout.</string>
     <string name="raw_write_warning_unaligned">Start LBA %1$d is not aligned to %2$d sectors.</string>
-    <string name="raw_write_warning_scheme">Partition layout unconfirmed: partition protection disabled.</string>
     <string name="raw_probe_action">Check for data</string>
     <string name="raw_probe_data_present">Data found in %1$d of %2$d sampled sectors.</string>
     <string name="raw_probe_no_data_sampled">No data in %1$d sampled sectors; the rest of the range was not read.</string>
@@ -328,7 +323,7 @@
     <string name="raw_map_overlaps_title">Overlaps with partitions</string>
     <string name="raw_map_summary_start_only">Start: LBA %1$d. End follows image size.</string>
     <string name="partitions_raw_info_title">Sector-by-sector write</string>
-    <string name="partitions_raw_info_text">Writes sectors directly: no partition or filesystem is created, and the bytes are not visible as files. The range follows the image size; drag the map or type the start LBA (snaps to partitions and the 1 MiB grid). Writing overwrites the chosen range after confirmation. Examples: Linux ISO → partition or free range; Windows ISO → whole disk; firmware → exact range from its docs.</string>
+    <string name="partitions_raw_info_text">Direct sector write: no partition or filesystem; bytes are not visible as files. Range follows image size; drag the map or set start LBA (snaps to partitions, 1 MiB grid). Overwrites the range after confirmation. E.g.: Linux ISO → partition/free range; Windows ISO → whole disk; firmware → exact range from its docs.</string>
     <string name="raw_map_metadata_hybrid">Hybrid MBR detected: partition overlap detection may be incomplete.</string>
     <string name="raw_map_metadata_backup_unknown">Backup GPT offset unknown: overlap detection may be incomplete.</string>
     <string name="partitions_delete_staged">Delete staged file</string>
@@ -338,7 +333,7 @@
     <string name="partitions_repair_info_title">Backup GPT repair</string>
     <string name="partitions_repair_info_text">Backup GPT synced with primary. Partitions untouched.</string>
     <string name="ventoy_section_title">Ventoy</string>
-    <string name="ventoy_wipe_warning">Installing Ventoy erases all data on the target device; updating keeps the data partition. Back up files you need first.</string>
+    <string name="ventoy_wipe_warning">Installing Ventoy erases all data; updating keeps the data partition. Back up first.</string>
     <string name="ventoy_version_subtitle">Version</string>
     <string name="ventoy_help_title">Ventoy install and update</string>
     <string name="ventoy_help_details">Ventoy releases cached on phone and verified with SHA-256.</string>
@@ -368,15 +363,13 @@
     <string name="ventoy_download_warning_confirm">Download</string>
     <string name="ventoy_download">Download release</string>
     <string name="ventoy_download_warning_body">Downloading archive to phone storage.</string>
-    <string name="ventoy_download_unpinned_warning_body">No trusted SHA-256 hash available for upstream %1$s. Archive integrity is verified only locally. Download to phone storage is safe; writing to USB requires explicit confirmation.</string>
+    <string name="ventoy_download_unpinned_warning_body">No trusted SHA-256 for upstream %1$s; archive checked only locally. Downloading to phone is safe; writing to USB needs confirmation.</string>
     <string name="ventoy_download_unconfirmed">Release %1$s downloaded, but cache directory is not yet synced to disk.</string>
     <string name="ventoy_download_recovered">%1$s was not saved; stored %2$s remains available.</string>
     <string name="ventoy_promotion_unconfirmed">Failed to persist release %1$s: filesystem did not confirm the directory; stored release remains %2$s.</string>
     <string name="ventoy_download_unknown">Release %1$s unverified.</string>
     <string name="diagnostics_self_test">Self-test</string>
-    <string name="diagnostics_self_test_hint">SCSI, GPT, FS</string>
     <string name="diagnostics_read_scan">Read scan</string>
-    <string name="diagnostics_read_scan_hint">Bad sectors</string>
     <string name="diagnostics_smart">SMART</string>
     <string name="smart_row_model">Model</string>
     <string name="smart_row_serial">Serial</string>
@@ -389,7 +382,6 @@
     <string name="smart_status_normal">Normal</string>
     <string name="smart_status_warning">Warning</string>
     <string name="smart_status_critical">Critical</string>
-    <string name="diagnostics_smart_hint">ATA identify</string>
     <string name="diagnostics_smart_available">available</string>
     <string name="diagnostics_smart_unsupported">unsupported</string>
     <string name="diagnostics_smart_unavailable">unavailable</string>
@@ -409,13 +401,13 @@
     <string name="diagnostics_gpt_copy_hint">Save the structure</string>
     <string name="diagnostics_rescue_title">Restore from image</string>
     <string name="diagnostics_rescue_subtitle">Geometry must match the image.</string>
-    <string name="diagnostics_rescue_note">Restore verifies drive Serial, Disk ID and sector size, writes only .map ranges, and re-checks checksums. Do not edit the image during restore.</string>
+    <string name="diagnostics_rescue_note">Verifies Serial, Disk ID, sector size; writes only .map ranges; re-checks checksums. Don\'t edit the image during restore.</string>
     <string name="diagnostics_image_named">Image: %1$s</string>
     <string name="diagnostics_pick_image">Pick image…</string>
     <string name="diagnostics_pick_restore_file">Choose image or map file</string>
     <string name="diagnostics_map_named">Map: %1$s</string>
     <string name="diagnostics_pick_map">Pick map…</string>
-    <string name="diagnostics_gpt_restore_info_text">Writes primary (LBA 1–33) and backup GPT sectors from the dump. Use only dumps from a disk with identical geometry and sector size.</string>
+    <string name="diagnostics_gpt_restore_info_text">Writes primary (LBA 1–33) and backup GPT from the dump. Same geometry/sector size only.</string>
     <string name="diagnostics_inspection_unavailable">Details unavailable — the file will be validated again at restore.</string>
     <string name="diagnostics_inspection_failed">Selected file rejected: %1$s</string>
     <string name="diagnostics_file_size">Source file size: %1$s</string>
@@ -594,8 +586,6 @@
     <string name="confirm_initialize_scheme">New scheme: %1$s</string>
     <string name="confirm_initialize_partitions">Partitions to erase: %1$d</string>
     <string name="confirm_initialize_unrecognized">Unrecognized table. Initialization will erase drive.</string>
-    <string name="raw_map_legend_range">Range</string>
-    <string name="raw_map_legend_partition">Partition</string>
     <string name="raw_map_legend_boot">Boot area</string>
     <string name="raw_map_legend_table">Table metadata</string>
     <string name="raw_map_object_partition">Partition %1$d</string>
@@ -758,8 +748,8 @@
     <string name="settings_win11_hint">1 — bypass Windows 11 requirements (TPM 2.0, Secure Boot, RAM, CPU)</string>
     <string name="settings_win11_nro_hint">1 — allow local account creation without internet or MS account (BypassNRO)</string>
     <string name="settings_help_title">Global Ventoy settings</string>
-    <string name="settings_help_text">Settings are read from the control section of /ventoy/ventoy.json. Known keys are edited via toggles; custom keys are edited manually. Unrecognized JSON sections are preserved.</string>
-    <string name="settings_missing">No /ventoy/ventoy.json yet; Ventoy\'s built-in defaults still apply: both Windows 11 bypass keys are enabled. Applying staged changes creates the file.</string>
+    <string name="settings_help_text">Read from the control section of /ventoy/ventoy.json. Known keys: toggles; custom keys: manual edit. Unknown JSON sections are preserved.</string>
+    <string name="settings_missing">No /ventoy/ventoy.json yet — Ventoy defaults apply (both Windows 11 bypass keys on). Applying changes creates the file.</string>
     <string name="settings_read_error">Failed to read ventoy.json.</string>
     <string name="settings_damaged_layout">Ventoy layout damaged.</string>
     <string name="settings_retry">Retry</string>
@@ -868,7 +858,6 @@
     <string name="unattend_unknown_note">Custom XML tags are preserved upon saving (formatting indentation may change)</string>
     <string name="unattend_open_editor">Open editor</string>
     <string name="unattend_editor_title">Edit unattend XML</string>
-    <string name="unattend_editor_help">Unattend XML editor.</string>
     <string name="unattend_editor_invalid">XML error: DOCTYPE and ENTITY forbidden.</string>
     <string name="unattend_editor_destructive_ack">Layout will erase target PC disks.</string>
     <string name="editor_discard_title">Discard unsaved changes?</string>
@@ -978,8 +967,8 @@
     <string name="action_exfat_repair">Repair exFAT</string>
     <string name="status_title_exfat_repair">exFAT repair</string>
     <string name="confirm_title_exfat_repair">Repair this exFAT filesystem?</string>
-    <string name="confirm_f3_probe_note">The probe writes test blocks across the medium and restores the saved sectors. Keep the stick connected until it finishes; a failed restore is reported explicitly.</string>
-    <string name="confirm_exfat_repair_note">Repair rewrites exFAT metadata using exfatprogs. Run Check first; repair can change directory and allocation state and cannot be undone.</string>
+    <string name="confirm_f3_probe_note">Writes test blocks across the medium, then restores saved sectors. Keep the stick connected; a failed restore is reported.</string>
+    <string name="confirm_exfat_repair_note">Rewrites exFAT metadata (exfatprogs). Run Check first; may change directories/allocation; irreversible.</string>
 
     <string name="diagnostics_exfat_title">exFAT Check &amp; Repair</string>
     <string name="diagnostics_exfat_subtitle">Read-only check first; repair needs a separate confirmation.</string>
@@ -1027,7 +1016,6 @@
     <string name="ventoy_iso_sha256">SHA-256</string>
     <string name="ventoy_iso_sha256_busy">Hashing…</string>
     <string name="ventoy_iso_sha256_value">SHA-256: %1$s</string>
-    <string name="ventoy_iso_sha256_missing">No digest yet</string>
 
     <string name="files_reconnect_usb">Reconnect USB</string>
     <string name="uas_device_unsupported">This drive exposes only UAS; the app can use BOT mass-storage drives.</string>
@@ -1126,7 +1114,6 @@
     <string name="diagnostics_self_test_action">Run self-test</string>
     <string name="diagnostics_read_scan_action">Run read scan</string>
     <string name="settings_performance_busy_hint">Performance controls unlock when the current device operation finishes.</string>
-    <string name="files_upload_choose_title">Copy from phone</string>
     <string name="section_expand">Expand section</string>
     <string name="section_collapse">Collapse section</string>
     <string name="section_expanded">Expanded</string>

@@ -651,12 +651,6 @@ internal fun VentoyMokGuideRoute(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
-                                    text = stringResource(R.string.dialog_mok_note_heading),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.semantics { heading() },
-                                )
-                                Text(
                                     text = stringResource(R.string.ventoy_mok_note),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -1460,7 +1460,6 @@ private fun StatusDialog(
     val cancelable = OperationPresentation.isCancelable(op)
     var cancelTarget by remember(op?.token) { mutableStateOf<OperationProgress?>(null) }
     val closeLabel = stringResource(R.string.shell_status_close)
-    val journalLabel = stringResource(R.string.status_dialog_open_journal)
     val statusLine = state.statusMessage?.localized()
     val statusAlreadyShown = statusLine != null && facts?.result == statusLine
     val running = op?.state == OperationState.Running || op?.state == OperationState.Queued
@@ -1536,13 +1535,6 @@ private fun StatusDialog(
             }
         },
         dismissButton = {
-            AppDialogActionButton(
-                text = journalLabel,
-                onClick = {
-                    closeAndRetire()
-                    onOpenJournal()
-                },
-            )
             AppDialogActionButton(
                 text = closeLabel,
                 onClick = closeAndRetire,

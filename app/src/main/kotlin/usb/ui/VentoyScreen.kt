@@ -380,14 +380,12 @@ fun VentoyScreen(
                                 VentoyToolRow(
                                     glyph = Glyph.File,
                                     title = stringResource(R.string.ventoy_plugins_open),
-                                    description = stringResource(R.string.redesign_ventoy_plugins_hint),
                                     enabled = state.actionsEnabled,
                                     onClick = onOpenPlugins,
                                 )
                                 VentoyToolRow(
                                     glyph = Glyph.Shield,
                                     title = stringResource(R.string.ventoy_mok_open),
-                                    description = stringResource(R.string.redesign_ventoy_mok_hint),
                                     enabled = true,
                                     onClick = onOpenMokGuide,
                                 )
@@ -420,7 +418,7 @@ fun VentoyScreen(
 private fun VentoyToolRow(
     glyph: Glyph,
     title: String,
-    description: String,
+    description: String? = null,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -457,13 +455,15 @@ private fun VentoyToolRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                description?.let { text ->
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -818,19 +818,6 @@ private fun VentoyVersionRow(
                             .heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(R.string.ventoy_check_download))
-                    }
-                    if (recoveryPinned != true && !state.ventoyUpstreamChecking) {
-                        Text(
-                            text = stringResource(
-                                if (recoveryUpstream == null) {
-                                    R.string.ui_ventoy_recovery_check_first
-                                } else {
-                                    R.string.ui_ventoy_recovery_unpinned
-                                },
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             OperationAction(
@@ -1486,11 +1473,7 @@ private fun PersistenceIsoStep(
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                else -> Text(
-                    text = stringResource(R.string.ventoy_iso_sha256_missing),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                else -> Unit
             }
             FilledTonalButton(
                 onClick = { onIntent(UiIntent.ComputeVentoyIsoSha256(isoPath)) },
@@ -1499,14 +1482,7 @@ private fun PersistenceIsoStep(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp),
             ) {
-                if (hashing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    GlyphIcon(glyph = Glyph.Refresh, size = 18.dp)
-                }
+                GlyphIcon(glyph = Glyph.Refresh, size = 18.dp)
                 Text(
                     text = stringResource(
                         if (digest != null) {

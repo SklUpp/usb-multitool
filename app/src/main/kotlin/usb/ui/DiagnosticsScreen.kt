@@ -284,7 +284,6 @@ fun DiagnosticsScreen(
         item(key = "export", contentType = "card") {
             SectionCard(
                 title = stringResource(R.string.diagnostics_report_title),
-                subtitle = stringResource(R.string.diagnostics_report_subtitle),
             ) {
                 FilledTonalButton(
                     onClick = { exportConfirmOpen = true },
@@ -324,7 +323,6 @@ fun DiagnosticsScreen(
                     DiagTile(
                         glyph = Glyph.Shield,
                         title = stringResource(R.string.diagnostics_self_test),
-                        hint = stringResource(R.string.diagnostics_self_test_hint),
                         enabled = state.actionsEnabled,
                         highlighted = true,
                         actionLabel = stringResource(R.string.diagnostics_self_test_action),
@@ -334,7 +332,6 @@ fun DiagnosticsScreen(
                     DiagTile(
                         glyph = Glyph.Scan,
                         title = stringResource(R.string.diagnostics_read_scan),
-                        hint = stringResource(R.string.diagnostics_read_scan_hint),
                         enabled = state.actionsEnabled,
                         actionLabel = stringResource(R.string.diagnostics_read_scan_action),
                         onClick = { onIntent(UiIntent.StartReadScan) },
@@ -344,7 +341,6 @@ fun DiagnosticsScreen(
                 DiagTile(
                     glyph = Glyph.Pulse,
                     title = stringResource(R.string.diagnostics_smart),
-                    hint = stringResource(R.string.diagnostics_smart_hint),
                     enabled = state.actionsEnabled,
                     onClick = { onIntent(UiIntent.StartSmartRead) },
                     modifier = Modifier.fillMaxWidth(),
@@ -723,10 +719,6 @@ fun DiagnosticsScreen(
             item(key = "gpt-repair", contentType = "card") {
                 GptRepairCard(state = state, onIntent = onIntent)
             }
-        } else {
-            item(key = "presence-hint", contentType = "hint") {
-                PresenceHint(state.presence)
-            }
         }
 
         if (usbPresent) {
@@ -1067,12 +1059,6 @@ private fun RestoreContent(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = stringResource(R.string.diagnostics_restore_source_selector),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
         if (!restoreFromGpt) {
             FilledTonalIconButton(
                 onClick = onPickRescueFolder,
@@ -1364,7 +1350,6 @@ private fun GptRepairCard(
 private fun DiagTile(
     glyph: Glyph,
     title: String,
-    hint: String,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1440,17 +1425,6 @@ private fun DiagTile(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = content,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = hint,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (highlighted) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

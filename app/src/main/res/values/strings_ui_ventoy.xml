@@ -15,8 +15,6 @@
     <string name="ui_ventoy_settings_retry_install">Settings were not written. Run Install or Update again.</string>
     <string name="ui_ventoy_staged_value">Staged: %1$s</string>
     <string name="ui_ventoy_upstream_checking">Checking the server version…</string>
-    <string name="ui_ventoy_recovery_unpinned">The server release is not pinned, so the download opens the confirmation dialog.</string>
-    <string name="ui_ventoy_recovery_check_first">The server version is not checked yet; the button checks it first.</string>
     <string name="ui_ventoy_persistence_preset">Preset: %1$s</string>
     <string name="ui_ventoy_persistence_label_required">Enter a label.</string>
     <string name="ui_ventoy_persistence_label_too_long">Label is longer than 16 bytes in UTF-8.</string>

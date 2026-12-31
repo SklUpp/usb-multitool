@@ -145,17 +145,8 @@ internal fun RawPlanMap(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (count != null) {
-                LegendItem(rangeColor, stringResource(R.string.raw_map_legend_range))
-            }
-            if (hasPartition) {
-                LegendItem(partitionColor, stringResource(R.string.raw_map_legend_partition))
-            }
             if (hasService) {
                 LegendItem(serviceColor, stringResource(R.string.raw_map_legend_service))
-            }
-            if (hasFree) {
-                LegendItem(freeColor, stringResource(R.string.partitions_strip_free))
             }
         }
         if (overlaps.isNotEmpty()) {

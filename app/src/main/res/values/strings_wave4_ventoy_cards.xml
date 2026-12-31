@@ -9,13 +9,11 @@
     <string name="wave4_win11_bypass_tpm">Skip TPM and Secure Boot checks.</string>
     <string name="wave4_win11_local_account">Local account without internet.</string>
     <string name="wave4_official_section">Official keys</string>
-    <string name="wave4_official_section_hint">Keys published for the pinned Ventoy release. Pick one in the official-key window; the list refreshes from upstream on demand.</string>
     <string name="wave4_add_official">Add official key</string>
     <string name="wave4_custom_section">Custom keys</string>
     <string name="wave4_custom_section_hint">Any other key/value pair, preserved exactly. Use this only when no official key fits.</string>
     <string name="wave4_add_custom">Add custom key</string>
     <string name="wave4_add_param_confirm">Add</string>
-    <string name="wave4_catalog_source">Official catalogue</string>
     <string name="wave4_catalog_bundled">%1$d bundled keys, Ventoy %2$s</string>
     <string name="wave4_catalog_already_set">Set</string>
     <string name="wave4_catalog_value_title">Value</string>

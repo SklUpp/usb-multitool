@@ -2,6 +2,5 @@
 <resources>
     <string name="about_open_license">Текст лицензии</string>
     <string name="about_source">Исходный код</string>
-    <string name="about_third_party">Сторонние компоненты: Ventoy, ntfs-3g, lwext4, exfatprogs, SectorForge.</string>
     <string name="about_privacy">Все данные остаются на устройстве. Сеть используется только для загрузки Ventoy и необязательного каталога ключей.</string>
 </resources>

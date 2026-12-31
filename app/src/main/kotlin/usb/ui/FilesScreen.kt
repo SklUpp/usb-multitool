@@ -524,13 +524,6 @@ fun FilesScreen(
                     .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.files_upload_choose_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier
-                        .padding(bottom = 8.dp)
-                        .semantics { heading() },
-                )
                 sheetActionRow(
                     label = stringResource(R.string.files_copy_from_phone),
                     glyph = Glyph.File,
@@ -822,13 +815,6 @@ private fun WholeDiskImageCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
-            if (noPartitions) {
-                Text(
-                    text = stringResource(R.string.files_whole_disk_no_table),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -878,9 +864,6 @@ private fun FilesPickActionBar(
             ?.takeIf { name ->
                 state.filesScreen.files.any { it.name == name && !it.isDirectory }
             }
-    val hint = stringResource(
-        if (selectsFile) R.string.files_pick_hint else R.string.files_pick_folder_hint,
-    )
     val fileConfirmLabel = stringResource(
         if (mode.purpose == FilesPickPurpose.WindowsImage) {
             R.string.files_pick_confirm_windows_image
@@ -916,13 +899,6 @@ private fun FilesPickActionBar(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
                 if (selectsFile) {
                     Text(
                         text = selectedName?.let {
@@ -1747,16 +1723,6 @@ private fun FolderSubblock(
                                 onRefresh()
                             },
                         )
-                        if (hasSelectableFiles) {
-                            DropdownMenuItem(
-                                text = { Text(selectDescription) },
-                                leadingIcon = { GlyphIcon(Glyph.Check, size = 20.dp) },
-                                onClick = {
-                                    folderMoreOpen = false
-                                    onStartSelection()
-                                },
-                            )
-                        }
                         DropdownMenuItem(
                             text = { Text(newFolderDescription) },
                             leadingIcon = { GlyphIcon(Glyph.FolderPlus, size = 20.dp) },
@@ -1812,11 +1778,6 @@ private fun FolderBreadcrumbs(
             // open the deepest path after the loop finishes.
             val target = current
             val isCurrent = index == parts.lastIndex
-            Text(
-                text = "/",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             TextButton(
                 onClick = { onOpen(target) },
                 enabled = enabled,
@@ -2914,13 +2875,6 @@ private fun FileActionSheet(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { heading() },
-                    )
-                },
-                supportingContent = {
-                    Text(
-                        DeviceIdentity.formatCapacity(entry.sizeBytes, numberLocale),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall.monoTnum(),
                     )
                 },
                 colors = ListItemDefaults.colors(

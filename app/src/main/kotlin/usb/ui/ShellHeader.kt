@@ -92,10 +92,6 @@ internal fun ShellHeader(
     val logLabel = stringResource(R.string.log_screen_title)
     val moreLabel = stringResource(R.string.more_actions)
     val settingsLabel = stringResource(R.string.settings_title_screen)
-    var subtitleExpanded by remember { mutableStateOf(false) }
-    val subtitleToggleLabel = stringResource(
-        if (subtitleExpanded) R.string.diagnostics_collapse else R.string.diagnostics_expand,
-    )
     TopAppBar(
         modifier = modifier,
         expandedHeight = adaptiveTopAppBarHeight(),
@@ -108,27 +104,13 @@ internal fun ShellHeader(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() },
                 )
-                Row(
-                    modifier = Modifier.clickable(
-                        role = Role.Button,
-                        onClickLabel = subtitleToggleLabel,
-                    ) { subtitleExpanded = !subtitleExpanded },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = subtitle,
-                        maxLines = if (subtitleExpanded) Int.MAX_VALUE else 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    GlyphIcon(
-                        glyph = if (subtitleExpanded) Glyph.ChevronUp else Glyph.ChevronDown,
-                        size = 16.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = subtitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
         actions = {

@@ -2,8 +2,6 @@
 <resources>
     <!-- Collapsed header for sector-by-sector image write. -->
     <string name="partitions_raw_redesign_title">Raw write</string>
-    <string name="partitions_raw_redesign_source">Source</string>
-    <string name="partitions_raw_redesign_destination">Destination</string>
     <string name="partitions_raw_redesign_replace">Replace image</string>
     <!-- One-line target summary: LBA start–end, sectors, write size. -->
     <string name="partitions_raw_redesign_range">LBA %1$s–%2$s, %3$s sectors, %4$s</string>

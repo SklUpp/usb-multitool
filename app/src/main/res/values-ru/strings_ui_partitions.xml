@@ -8,7 +8,6 @@
     <string name="partitions_create_size_basis">Размер, МиБ от начала раздела</string>
     <string name="partitions_create_abs_start">Абсолютный LBA %1$s.</string>
     <string name="partitions_create_abs_end">Абсолютный LBA %1$s (включительно).</string>
-    <string name="partitions_create_abs_range">Абсолютный LBA %1$s–%2$s.</string>
     <string name="partitions_create_reason_no_space">Нет свободного места размером от 1 МиБ. Сначала уменьшите или удалите раздел.</string>
     <string name="partitions_create_reason_table">Таблица разделов не читается; создание раздела заблокировано.</string>
     <string name="partitions_create_reason_damaged">Сначала восстановите повреждённую таблицу разделов.</string>
@@ -24,7 +23,6 @@
     <!-- Прямая запись: причины блокировки, ошибки полей и сводка перед подтверждением. -->
     <string name="partitions_raw_write_blocked_heading">Запись недоступна:</string>
     <string name="partitions_raw_write_reason_start">Укажите корректный начальный LBA.</string>
-    <string name="partitions_raw_write_reason_source">Размер образа ещё неизвестен; повторите измерение.</string>
     <string name="partitions_raw_write_reason_unaligned">Диапазон начинается не с выровненного LBA.</string>
     <string name="partitions_raw_field_lba_invalid">Укажите целое число логических блоков.</string>
     <string name="partitions_raw_field_mib_invalid">Укажите значение в МиБ, например 512 или 512,5.</string>

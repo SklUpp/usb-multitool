@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Выбор источника восстановления и причины недоступности действий. -->
-    <string name="diagnostics_restore_source_selector">Источник</string>
     <string name="diagnostics_restore_choose_files_reason">Сначала выберите образ и карту секторов.</string>
     <string name="diagnostics_restore_validation_pending">Восстановление недоступно, пока не проверены оба файла.</string>
 
@@ -16,7 +15,6 @@
 
     <!-- Экспорт отчёта диагностики без накопителя. -->
     <string name="diagnostics_report_title">Отчёт диагностики</string>
-    <string name="diagnostics_report_subtitle">Работает без накопителя; данные диска добавляются при подключении.</string>
     <string name="diagnostics_restore_gpt_validation_pending">Восстановление заблокировано, пока дамп GPT не проверен.</string>
 
     <!-- Заголовок объединённой карточки резервной копии и восстановления. -->

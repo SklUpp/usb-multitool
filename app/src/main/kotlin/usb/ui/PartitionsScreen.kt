@@ -504,18 +504,6 @@ fun PartitionsScreen(
                                 liveRegion = LiveRegionMode.Polite
                             },
                         )
-                        val sizeAbsRange = if (parsedStart != null && parsedCount != null &&
-                            parsedCount > 0UL &&
-                            parsedStart <= ULong.MAX_VALUE - (parsedCount - 1UL)
-                        ) {
-                            stringResource(
-                                R.string.partitions_create_abs_range,
-                                formatGroupedULong(parsedStart),
-                                formatGroupedULong(parsedStart + parsedCount - 1UL),
-                            )
-                        } else {
-                            null
-                        }
                         val maxMibFloat = availableMib.toFloat()
                         val safeStart = sliderStart.toFloat()
                         val safeEnd = sliderEnd.toFloat()
@@ -679,8 +667,7 @@ fun PartitionsScreen(
                                 ),
                                 isError = sizeProblem != null,
                                 supportingText = {
-                                    val message = sizeProblem ?: sizeAbsRange
-                                    if (message != null) Text(message)
+                                    sizeProblem?.let { Text(it) }
                                 },
                             )
                             TextButton(
@@ -813,13 +800,9 @@ fun PartitionsScreen(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                 isError = nameProblem != null,
                                 supportingText = {
-                                    Text(
-                                        if (nameProblem != null) {
-                                            stringResource(R.string.ui_partitions_name_invalid)
-                                        } else {
-                                            stringResource(R.string.partitions_name_support)
-                                        },
-                                    )
+                                    nameProblem?.let {
+                                        Text(stringResource(R.string.ui_partitions_name_invalid))
+                                    }
                                 },
                             )
                         }
@@ -2336,11 +2319,6 @@ private fun RawWriteSection(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(R.string.partitions_raw_redesign_source),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             if (!hasImage) {
                 Text(
                     text = stringResource(R.string.wave4_file_not_selected),
@@ -2478,6 +2456,9 @@ private fun RawWriteSection(
                             text = stringResource(R.string.raw_write_size_measuring),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
                         )
                         TextButton(onClick = { onIntent(UiIntent.CancelRawSourceMeasurement) }) {
                             Text(stringResource(R.string.raw_write_cancel_measure))
@@ -2487,6 +2468,9 @@ private fun RawWriteSection(
                             text = stringResource(R.string.raw_write_size_waiting_previous),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
                         )
                         TextButton(onClick = { onIntent(UiIntent.CancelRawSourceMeasurement) }) {
                             Text(stringResource(R.string.raw_write_cancel_measure))
@@ -2496,6 +2480,9 @@ private fun RawWriteSection(
                             text = stringResource(R.string.raw_write_size_waiting),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
                         )
                     } else if (state.rawDecodedSizeError != null ||
                         state.rawDecodedErrorKind != null
@@ -2537,11 +2524,6 @@ private fun RawWriteSection(
                     }
                 }
 
-                Text(
-                    text = stringResource(R.string.partitions_raw_redesign_destination),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
 
                 val selected = state.selectedPartition()
 
@@ -2650,12 +2632,6 @@ private fun RawWriteSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.partitions_raw_start_units),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.width(172.dp)) {
                         SegmentedButton(
                             selected = rawUnit == RawStartUnit.Lba,
@@ -3045,16 +3021,10 @@ private fun RawWriteSection(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                is RawRangeWarning.SchemeNotTrusted -> Text(
-                                    text = stringResource(R.string.raw_write_warning_scheme),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                is RawRangeWarning.MetadataCoverageUnknown -> Text(
-                                    text = stringResource(R.string.raw_map_metadata_incomplete),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                // Scheme/metadata gaps are already called out inside
+                                // the map notes above; repeating them here duplicated.
+                                is RawRangeWarning.SchemeNotTrusted,
+                                is RawRangeWarning.MetadataCoverageUnknown -> Unit
                                 // The map above already lists every covered object with
                                 // the same LBAs; printing them again duplicated the block.
                                 is RawRangeWarning.OverlapsObjects -> Unit
@@ -3096,40 +3066,11 @@ private fun RawWriteSection(
                         // too large, ...) in the error block above.
                         null
                     }
-                    val sourceReason = if (sourceBytes == null &&
-                        !state.rawSizeMeasuring &&
-                        !state.rawMeasurementPending &&
-                        !state.rawMeasurementWaitingForPrevious
-                    ) {
-                        stringResource(R.string.partitions_raw_write_reason_source)
-                    } else {
-                        null
-                    }
                     val blockedReasons = listOfNotNull(
                         unalignedReason,
                         busyReason,
                         rangeReason,
-                        sourceReason,
                     )
-                    val measuringReason = when {
-                        state.rawSizeMeasuring ->
-                            stringResource(R.string.raw_write_size_measuring)
-                        state.rawMeasurementWaitingForPrevious ->
-                            stringResource(R.string.raw_write_size_waiting_previous)
-                        state.rawMeasurementPending ->
-                            stringResource(R.string.raw_write_size_waiting)
-                        else -> null
-                    }
-                    if (measuringReason != null) {
-                        Text(
-                            text = measuringReason,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                        )
-                    }
                     if (!writeEnabled && blockedReasons.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.partitions_raw_write_blocked_heading),

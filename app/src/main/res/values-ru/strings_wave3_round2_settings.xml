@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="diagnostics_perf_scsi_help_body">Крупные блоки ускоряют передачу, но задерживают отмену и теряют больше прогресса при сбое.</string>
-    <string name="diagnostics_perf_jni_help_body">Большой буфер ускоряет I/O, но тратит ОЗУ и теряет больше данных при сбое.</string>
+    <string name="diagnostics_perf_scsi_help_body">Крупнее блоки — быстрее передача, но дольше отмена и больше потерь при сбое.</string>
+    <string name="diagnostics_perf_jni_help_body">Больше буфер — быстрее I/O, но больше ОЗУ и потерь при сбое.</string>
     <string name="diagnostics_perf_rescue_help_body">Частое сохранение карты спасает прогресс при сбое, но замедляет копирование.</string>
 </resources>

@@ -15,8 +15,6 @@
     <string name="ui_ventoy_settings_retry_install">Настройки не записаны. Запустите «Установить» или «Обновить» ещё раз.</string>
     <string name="ui_ventoy_staged_value">Подготовлено: %1$s</string>
     <string name="ui_ventoy_upstream_checking">Проверка версии на сервере…</string>
-    <string name="ui_ventoy_recovery_unpinned">Релиз на сервере не закреплён, поэтому загрузка откроет диалог подтверждения.</string>
-    <string name="ui_ventoy_recovery_check_first">Версия на сервере ещё не проверена; кнопка сначала проверит её.</string>
     <string name="ui_ventoy_persistence_preset">Профиль: %1$s</string>
     <string name="ui_ventoy_persistence_label_required">Введите метку.</string>
     <string name="ui_ventoy_persistence_label_too_long">Метка длиннее 16 байт в UTF-8.</string>

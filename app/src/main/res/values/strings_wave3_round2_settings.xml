@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="diagnostics_perf_scsi_help_body">Large blocks accelerate transfer, but delay cancel and lose more progress on error.</string>
-    <string name="diagnostics_perf_jni_help_body">Large buffer speeds up I/O, but uses more RAM and loses more data on error.</string>
-    <string name="diagnostics_perf_rescue_help_body">Frequent map saving preserves progress on crash, but slows down copying.</string>
+    <string name="diagnostics_perf_scsi_help_body">Larger blocks are faster, but slower to cancel and lose more progress on error.</string>
+    <string name="diagnostics_perf_jni_help_body">Larger buffer is faster, but uses more RAM and loses more data on error.</string>
+    <string name="diagnostics_perf_rescue_help_body">Frequent map saving preserves progress on crash, but slows copying.</string>
 </resources>

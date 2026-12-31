@@ -1162,7 +1162,6 @@ internal fun GlobalSettingsCard(
             if (!editorEnabled) {
                 Text(
                     text = when {
-                        sourceLoading -> stringResource(R.string.settings_source_status_reading)
                         settings == null -> stringResource(R.string.settings_not_loaded)
                         else -> stringResource(R.string.msg_wait_for_operation)
                     },
@@ -1596,11 +1595,6 @@ private fun GlobalSettingsEditorDialog(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                Text(
-                                    text = stringResource(R.string.wave4_official_section_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                                 if (officialRows.isEmpty()) {
                                     Text(
                                         text = stringResource(R.string.redesign_ventoy_official_empty),
@@ -1973,11 +1967,6 @@ private fun AutounattendRawEditorDialog(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        stringResource(R.string.unattend_editor_help),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     if (!actionsEnabled) {
                         Text(
                             text = stringResource(R.string.msg_wait_for_operation),
@@ -2874,12 +2863,6 @@ private fun OfficialControlKeyPickerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.wave4_catalog_source),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
                     val searchLabel = stringResource(
                         if (picker.searchOpen) {
                             R.string.keys_polish4_search_close

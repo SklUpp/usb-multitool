@@ -80,7 +80,6 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
     // SectionCard owns the collapsible header (whole row + chevron + semantics).
     SectionCard(
         title = stringResource(R.string.diagnostics_perf_title),
-        subtitle = stringResource(R.string.diagnostics_perf_subtitle),
         initiallyExpanded = false,
     ) {
         PerfSlider(
