@@ -5,6 +5,7 @@ import usb.formatBinaryBytesPerSecond
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,6 +118,55 @@ class ReadScanTest {
         val disk = Probe(16UL) { _, _ -> DiskException.SenseError(0x70, 0x06, 0x29, 0x00) }
         assertThrows(DiskException.SenseError::class.java) { Diagnostics.readScan(disk) }
         assertEquals(1, disk.calls.size)
+    }
+
+    @Test fun mediumErrorBisectsDownToBadSectorsOnly() {
+        val bad = setOf(5UL, 6UL, 1500UL)
+        val disk = Probe(chunk.toULong()) { lba, sectors ->
+            val end = lba + sectors.toULong()
+            if (bad.any { it >= lba && it < end }) medium() else null
+        }
+        val report = Diagnostics.readScan(disk)
+        assertEquals(chunk.toULong(), report.sectorsRead)
+        assertEquals(listOf(5UL..6UL, 1500UL..1500UL), report.failed)
+        assertEquals((chunk - bad.size).toLong() * 512L, report.successfulBytes)
+        // Bisection resolves each bad cluster in O(log2(chunk)) splits and reads
+        // healthy halves in bulk; sector-by-sector retry of the whole 1 MiB chunk
+        // would take ~2*chunk read calls. First attempt is the whole chunk.
+        assertEquals(0UL to chunk, disk.calls.first())
+        assertTrue(disk.calls.size < chunk / 10)
+        assertTrue(disk.calls.contains(512UL to 512))
+        assertTrue(disk.calls.contains(1536UL to 512))
+    }
+
+    @Test fun nonMediumSenseDuringBisectionPropagatesUnchanged() {
+        val boom = DiskException.SenseError(0x70, 0x06, 0x29, 0x00)
+        val disk = Probe(chunk.toULong()) { lba, sectors ->
+            val end = lba + sectors.toULong()
+            when {
+                lba == 1024UL && sectors == 1024 -> boom
+                5UL >= lba && 5UL < end -> medium()
+                else -> null
+            }
+        }
+        val thrown =
+            assertThrows(DiskException.SenseError::class.java) { Diagnostics.readScan(disk) }
+        assertSame(boom, thrown)
+    }
+
+    @Test fun disconnectDuringBisectionPropagatesUnchanged() {
+        val boom = DiskException.Disconnected()
+        val disk = Probe(chunk.toULong()) { lba, sectors ->
+            val end = lba + sectors.toULong()
+            when {
+                lba == 512UL && sectors == 512 -> boom
+                5UL >= lba && 5UL < end -> medium()
+                else -> null
+            }
+        }
+        val thrown =
+            assertThrows(DiskException.Disconnected::class.java) { Diagnostics.readScan(disk) }
+        assertSame(boom, thrown)
     }
 
     @Test fun averageSpeedUsesOnlySuccessfulBytesOverMonotonicElapsed() {

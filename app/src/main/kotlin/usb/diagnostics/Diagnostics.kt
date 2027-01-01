@@ -6,7 +6,6 @@ import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import usb.device.DiskException
-import usb.device.TransferPlan
 import usb.device.TransferTuning
 import usb.device.UsbDisk
 import usb.image.CountedInputStream
@@ -29,12 +28,18 @@ class UnsafeBenchmarkTargetException(message: String) : Exception(message)
 private const val ZERO_READ_LIMIT = 8
 
 object Diagnostics {
-    /** One SCSI-sized batch per iteration; per-sector reads only after a medium error. */
+    /** One SCSI-sized batch per iteration; on a medium error the chunk is bisected down to single sectors. */
     internal const val SCAN_CHUNK_BYTES = 1024 * 1024
 
+    /** Hard ceiling for one wipe batch buffer, independent of the tuning ceiling. */
+    internal const val WIPE_MAX_BATCH_BYTES = 1024 * 1024
+
     /**
-     * Read-only surface scan. Reads [SCAN_CHUNK_BYTES] at a time and falls back to
-     * sector-by-sector inside a chunk only when the device reports a medium error.
+     * Read-only surface scan. Reads [SCAN_CHUNK_BYTES] at a time; when the device
+     * reports a medium error it bisects the chunk in half until single sectors
+     * remain, so healthy neighbours are re-read in multi-sector requests instead
+     * of a sector-by-sector retry of the whole chunk. Only single sectors that
+     * still report a medium error are marked failed.
      * Disconnect, closed session and every other non-medium error abort the scan
      * instead of painting the rest of the disk as unreadable.
      *
@@ -67,33 +72,46 @@ object Diagnostics {
         while (lba < total) {
             if (!operation.isActive()) break
             val n = minOf(chunkSectors, total - lba).toInt()
-            buf.clear()
-            buf.limit(n * sectorSize)
-            try {
-                disk.read(lba, buf) // never writes
-                successfulBytes += n.toLong() * sectorSize.toLong()
-            } catch (e: DiskException.SenseError) {
-                if (!e.isMediumError) throw e
-                for (i in 0 until n) {
-                    if (!operation.isActive()) {
-                        val scanned = lba + i.toULong()
-                        operation.report((scanned * sectorSize.toULong()).toLong())
-                        val elapsed = (monotonicNanos() - started).coerceAtLeast(0L)
-                        return ScanReport(
-                            sectorsRead = scanned,
-                            failed = failed,
-                            successfulBytes = successfulBytes,
-                            elapsedNanos = elapsed,
-                        )
-                    }
-                    buf.clear()
-                    buf.limit(sectorSize)
-                    try {
-                        disk.read(lba + i.toULong(), buf)
-                        successfulBytes += sectorSize.toLong()
-                    } catch (inner: DiskException.SenseError) {
-                        if (!inner.isMediumError) throw inner
-                        markFailed(lba + i.toULong())
+            // Iterative bisection of this chunk on medium errors. The explicit
+            // stack holds at most log2(chunkSectors) + 1 pending segments (each
+            // split keeps one right sibling per level), so depth is bounded and
+            // off the call stack however large the chunk is. Segments are visited
+            // left-to-right, so they resolve contiguously from the chunk start:
+            // `resolvedSectors` is exactly the scanned count on cancellation and
+            // `failed` stays ordered for merging.
+            var resolvedSectors = 0
+            val pending = ArrayDeque<Pair<ULong, Int>>()
+            pending.addLast(lba to n)
+            while (pending.isNotEmpty()) {
+                if (!operation.isActive()) {
+                    val scanned = lba + resolvedSectors.toULong()
+                    operation.report((scanned * sectorSize.toULong()).toLong())
+                    val elapsed = (monotonicNanos() - started).coerceAtLeast(0L)
+                    return ScanReport(
+                        sectorsRead = scanned,
+                        failed = failed,
+                        successfulBytes = successfulBytes,
+                        elapsedNanos = elapsed,
+                    )
+                }
+                val (segmentLba, segmentSectors) = pending.removeLast()
+                buf.clear()
+                buf.limit(segmentSectors * sectorSize)
+                try {
+                    disk.read(segmentLba, buf) // never writes
+                    successfulBytes += segmentSectors.toLong() * sectorSize.toLong()
+                    resolvedSectors += segmentSectors
+                } catch (e: DiskException.SenseError) {
+                    if (!e.isMediumError) throw e
+                    if (segmentSectors == 1) {
+                        markFailed(segmentLba)
+                        resolvedSectors++
+                    } else {
+                        val leftSectors = segmentSectors / 2
+                        val rightSectors = segmentSectors - leftSectors
+                        // Right half first so the left half is popped and resolved first.
+                        pending.addLast((segmentLba + leftSectors.toULong()) to rightSectors)
+                        pending.addLast(segmentLba to leftSectors)
                     }
                 }
             }
@@ -173,7 +191,14 @@ object Diagnostics {
     ) {
         confirmation.requireMatch(identity, disk)
         val sectorSize = disk.geometry.sectorSize
-        val chunkSectors = (TransferPlan.MAX_CHUNK / sectorSize).coerceAtLeast(1)
+        // Batched writes of the tuned SCSI chunk, sector aligned and capped at
+        // [WIPE_MAX_BATCH_BYTES] so the single preallocated buffer (and the one
+        // request handed to the transport per batch) stays bounded even if the
+        // tuning ceiling grows. Read once here, like writeBenchmark, so a
+        // settings change cannot resize an in-flight wipe.
+        val tunedSectors = (TransferTuning.scsiChunkBytes / sectorSize).coerceAtLeast(1)
+        val maxBatchSectors = (WIPE_MAX_BATCH_BYTES / sectorSize).coerceAtLeast(1)
+        val chunkSectors = minOf(tunedSectors, maxBatchSectors)
         val zeros = ByteBuffer.allocate(chunkSectors * sectorSize)
         var lba = 0UL
         try {
