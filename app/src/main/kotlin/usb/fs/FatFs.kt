@@ -356,6 +356,8 @@ class FatVolume internal constructor(
      * writes [persistenceConfContent] to `/persistence.conf`. The file must be
      * at least 1 MiB and 512-byte aligned; create it with [allocateFilledFile].
      * [label] is limited to 15 UTF-8 bytes. Requires the ext engine at build time.
+     * A failed format leaves the file in place; deleting a file this caller
+     * created is the caller's job (see VentoyPersistence createdByUs).
      */
     @Synchronized
     fun formatFileAsExt4(

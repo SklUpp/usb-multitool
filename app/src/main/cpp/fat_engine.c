@@ -430,15 +430,24 @@ int fat_engine_mount(uint64_t block_handle, uint32_t sector_size, uint64_t secto
 
 int fat_engine_umount(uint64_t volume)
 {
-	FatVolume *v = vol_from(volume);
+	FatVolume *v;
 	char path[8];
 	FRESULT fr;
 	uint64_t bh;
 	int rc = 0;
 
-	if (!v) return (int)FR_INVALID_OBJECT;
+	/* Look the volume up only under FAT_LOCK -> g_vols_mu (the order mount
+	 * uses): vol_from reads in_use, and a concurrent umount memsets the slot,
+	 * so checking before the locks races that teardown. FAT_LOCK also makes
+	 * a re-entrant call from a block callback fail fast with BUSY. */
 	FAT_LOCK();
 	pthread_mutex_lock(&g_vols_mu);
+	v = vol_from(volume);
+	if (!v) {
+		pthread_mutex_unlock(&g_vols_mu);
+		pthread_mutex_unlock(&g_fat_mu);
+		return (int)FR_INVALID_OBJECT;
+	}
 	/* Retry a pending exclusive cleanup before the volume object disappears.
 	 * Teardown below always runs; only the first error is kept (later errors
 	 * cannot be retried once the drive is unbound). */
@@ -1281,6 +1290,7 @@ int fat_engine_format_file_as_ext4(uint64_t volume, const char *path,
 	char full[1024];
 	FIL *fil = NULL;
 	FRESULT fr;
+	FILINFO fno;
 	FatFileBlock file_ctx;
 	UsbBlockOps ops;
 	uint64_t handle = 0;
@@ -1311,6 +1321,14 @@ int fat_engine_format_file_as_ext4(uint64_t volume, const char *path,
 		pthread_mutex_unlock(&g_fat_mu);
 		return rc;
 	}
+
+	/* Fail-closed pre-existence tracking: this call creates nothing (f_open
+	 * without FA_CREATE below), so a pre-existing image must survive any
+	 * mkfs/write failure. Only a definitive FR_NO_FILE may arm
+	 * remove_on_error, and f_open cannot succeed for such a path. The caller
+	 * owns deletion of files it created (Kotlin VentoyPersistence). */
+	fr = f_stat(full, &fno);
+	remove_on_error = (fr == FR_NO_FILE);
 
 	v->mutated = 1;
 	fil = (FIL *)calloc(1, sizeof(*fil));
@@ -1392,7 +1410,6 @@ int fat_engine_format_file_as_ext4(uint64_t volume, const char *path,
 	}
 
 #ifdef USB_WITH_LWEXT4
-	remove_on_error = 1;
 	rc = ext_engine_mkfs(handle, (label && *label) ? label : NULL);
 	if (rc == 0 && persistence_conf) {
 		uint64_t ext_vol;

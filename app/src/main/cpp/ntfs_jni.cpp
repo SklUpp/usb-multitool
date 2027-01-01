@@ -211,6 +211,18 @@ void throw_ntfs(JNIEnv *env, const char *msg)
     }
 }
 
+void throw_file_exists(JNIEnv *env, const char *msg)
+{
+    jclass exCls = env->FindClass("usb/fs/FileExistsException");
+    if (exCls) {
+        env->ThrowNew(exCls, msg);
+        env->DeleteLocalRef(exCls);
+        return;
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    throw_ntfs(env, msg);
+}
+
 } // namespace
 
 extern "C" {
@@ -805,10 +817,11 @@ try
     std::string to_path;
     if (!path_from_jstring(env, from, from_path) || !path_from_jstring(env, to, to_path)) return;
     int rc = ntfs_engine_rename(w->vol_handle, from_path.c_str(), to_path.c_str());
-    if (rc != 0) {
+    if (rc == -EEXIST) {
+        throw_file_exists(env, ("rename failed, destination exists: " + to_path).c_str());
+    } else if (rc != 0) {
         const char *msg = "rename failed";
-        if (rc == -EEXIST) msg = "Destination exists";
-        else if (rc == -ENOENT) msg = "Path not found";
+        if (rc == -ENOENT) msg = "Path not found";
         else if (rc == -EROFS) msg = "Read-only NTFS volume";
         else if (rc == -EXDEV) msg = "Cross-directory directory rename not supported";
         else if (rc == -EPERM) msg = "Refusing to mutate NTFS metadata";

@@ -734,6 +734,57 @@ int main(void)
 		if (rc != 0) return fail("frag delete", rc);
 	}
 
+	/*
+	 * Format failure must not unlink a pre-existing image. This call creates
+	 * nothing (f_open without FA_CREATE); Kotlin VentoyPersistence owns
+	 * deletion of files it created (createdByUs), so the native layer must
+	 * leave a pre-existing .dat in place and let the owner delete it (a
+	 * second delete is FR_NO_FILE, which Kotlin ignores).
+	 */
+	{
+		rc = fat_engine_allocate_filled_file(vol, "/keep.dat", 2u * 1024u * 1024u,
+						     0xABu, NULL, NULL, NULL);
+		if (rc != 0) return fail("keep.dat allocate", rc);
+		/* One-shot underlying write failure makes lwext4 mkfs fail; without
+		 * the ext engine the -ENOTSUP return is the failure path. Reset the
+		 * injection so it cannot poison later writes in the no-engine build. */
+		g_fail_write_at = 0;
+		rc = fat_engine_format_file_as_ext4(vol, "/keep.dat", "HOSTTEST", NULL);
+		g_fail_write_at = -1;
+#ifdef USB_WITH_LWEXT4
+		if (rc == 0) return fail("keep.dat injected mkfs failure", rc);
+#else
+		if (rc != -ENOTSUP) return fail("keep.dat format without engine", rc);
+#endif
+		rc = fat_engine_stat(vol, "/keep.dat", &st);
+		if (rc != 0 || st.size != 2u * 1024u * 1024u)
+			return fail("pre-existing dat removed on format failure", rc);
+#ifndef USB_WITH_LWEXT4
+		{
+			uint8_t byte = 0;
+			size_t readn = 0;
+
+			rc = fat_engine_read_file(vol, "/keep.dat", 0, &byte, 1, &readn);
+			if (rc != 0 || readn != 1 || byte != 0xAB)
+				return fail("pre-existing dat content changed", rc);
+		}
+#endif
+		/* A missing path fails without creating a stray file; removal of a
+		 * freshly created .dat stays with its owner, as in Kotlin. */
+		rc = fat_engine_format_file_as_ext4(vol, "/missing.dat", "HOSTTEST", NULL);
+		if (rc == 0) return fail("missing.dat format accepted", rc);
+		rc = fat_engine_stat(vol, "/missing.dat", &st);
+		if (rc == 0) return fail("missing.dat created by failed format", rc);
+		/* Owner cleanup still works, and a repeat delete is a harmless
+		 * FR_NO_FILE (Kotlin runCatching ignores it; no double-unlink harm). */
+		rc = fat_engine_delete(vol, "/keep.dat");
+		if (rc != 0) return fail("keep.dat owner delete", rc);
+		rc = fat_engine_delete(vol, "/keep.dat");
+		if (rc != (int)FR_NO_FILE) return fail("keep.dat double delete", rc);
+		rc = fat_engine_sync(vol);
+		if (rc != 0) return fail("keep.dat sync", rc);
+	}
+
 	/* unmount alone must close the writer, not discard the last chunk. */
 	rc = fat_engine_write_file(vol, "/nosync.bin", 0, chunk, CHUNK_SIZE, &written,
 				   CHUNK_SIZE, 2);

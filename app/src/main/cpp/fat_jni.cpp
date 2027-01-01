@@ -8,6 +8,7 @@
 
 #include "ff.h"
 
+#include "ext_name_utf8.h"
 #include "fat_engine.h"
 #include "jni_thread_env.h"
 #include "usb_block.h"
@@ -104,60 +105,26 @@ int jni_sync(void *ctx)
 	return 0;
 }
 
+/* Defined below; declared here so the strict decoder can fail closed. */
+void throw_fat(JNIEnv *env, const char *cls, const char *msg);
+
 jstring to_jstring(JNIEnv *env, const char *s)
 {
 	if (!s) return env->NewString(nullptr, 0);
-	std::vector<jchar> u16;
-	const auto *p = reinterpret_cast<const uint8_t *>(s);
-	while (*p) {
-		uint32_t cp = 0;
-		int need = 0;
-		uint32_t min_value = 0;
-		if (*p < 0x80) {
-			cp = *p++;
-		} else if ((*p & 0xE0) == 0xC0) {
-			need = 1; cp = *p & 0x1F; min_value = 0x80;
-		} else if ((*p & 0xF0) == 0xE0) {
-			need = 2; cp = *p & 0x0F; min_value = 0x800;
-		} else if ((*p & 0xF8) == 0xF0) {
-			need = 3; cp = *p & 0x07; min_value = 0x10000;
-		} else {
-			/* Invalid lead byte: replacement char, consume one byte so
-			 * distinct malformed names cannot alias a valid name. */
-			u16.push_back(static_cast<jchar>(0xFFFD));
-			p++;
-			continue;
-		}
-		if (need > 0) {
-			bool valid = true;
-			for (int i = 1; i <= need; i++) {
-				if (p[i] == 0 || (p[i] & 0xC0) != 0x80) { valid = false; break; }
-			}
-			if (!valid) {
-				u16.push_back(static_cast<jchar>(0xFFFD));
-				p++;
-				continue;
-			}
-			for (int i = 1; i <= need; i++) cp = (cp << 6) | (p[i] & 0x3F);
-			if (cp < min_value || cp > 0x10FFFF ||
-					(cp >= 0xD800 && cp <= 0xDFFF)) {
-				/* Byte-by-byte substitution: replace only the lead byte;
-				 * each continuation byte is replaced on its own iteration. */
-				u16.push_back(static_cast<jchar>(0xFFFD));
-				p++;
-				continue;
-			}
-			p += need + 1;
-		}
-		if (cp <= 0xFFFF) {
-			u16.push_back(static_cast<jchar>(cp));
-		} else {
-			cp -= 0x10000;
-			u16.push_back(static_cast<jchar>(0xD800 + (cp >> 10)));
-			u16.push_back(static_cast<jchar>(0xDC00 + (cp & 0x3FF)));
-		}
+	/* Strict RFC 3629 decode (same helper EXT/NTFS use): malformed bytes fail
+	 * closed with FatFsException instead of U+FFFD substitution, which would
+	 * alias two distinct on-disk names under one display name. Every caller
+	 * either checks ExceptionCheck (list/stat) or returns this result
+	 * directly (getLabel), so the pending exception propagates. */
+	std::vector<uint16_t> u16(std::strlen(s) + 1);
+	size_t len = 0;
+	if (!ext_utf8_to_utf16_strict(s, u16.data(), u16.size(), &len)) {
+		throw_fat(env, "usb/fs/FatFsException",
+			  "invalid UTF-8 string returned by volume");
+		return nullptr;
 	}
-	return env->NewString(u16.data(), static_cast<jsize>(u16.size()));
+	return env->NewString(reinterpret_cast<const jchar *>(u16.data()),
+			      static_cast<jsize>(len));
 }
 
 /* Java UTF-16 -> standard UTF-8. Returns false on embedded NUL or unpaired

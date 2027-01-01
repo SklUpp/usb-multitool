@@ -542,7 +542,9 @@ try
     std::string to_path;
     if (!path_from_jstring(env, from, from_path) || !path_from_jstring(env, to, to_path)) return;
     int rc = ext_engine_rename(w->vol_handle, from_path.c_str(), to_path.c_str());
-    if (rc != 0) throw_ext(env, "rename failed");
+    if (rc == -EEXIST) {
+        throw_file_exists(env, ("rename failed, destination exists: " + to_path).c_str());
+    } else if (rc != 0) throw_ext(env, "rename failed");
 }
 catch (...) {
     throw_ext(env, "native operation failed: out of memory");
