@@ -18,8 +18,6 @@
     <string name="vd_diag_repair_hint">Moves the backup GPT to the disk end; partitions stay intact.</string>
     <string name="vd_diag_backup_folder_change">Change…</string>
     <string name="vd_diag_backup_folder_hint">Rescue images and GPT copies are written here.</string>
-    <string name="vd_diag_create_rescue_hint">Save the current stick sectors and map.</string>
-    <string name="vd_diag_create_gpt_hint">Save the primary and backup GPT headers.</string>
     <string name="vd_diag_restore_files_hint">Files are read from the stick or the phone.</string>
     <string name="vd_diag_pick_rescue_file">Choose image or map…</string>
     <string name="vd_diag_pick_rescue_folder">Choose folder…</string>

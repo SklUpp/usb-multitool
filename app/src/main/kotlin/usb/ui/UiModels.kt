@@ -919,23 +919,6 @@ data class FilesUiState(
     val filesSearchRoot: String = "",
     val filesSearchHits: List<FilesSearchHit>? = null,
 ) {
-    /** Pure sorted view: folders first, then [filesSortOrder], never mutating [files]. */
-    fun sortedFiles(): List<FileEntry> {
-        val comparator: Comparator<FileEntry> = when (filesSortOrder) {
-            FilesSortOrder.NameAsc -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FilesSortOrder.NameDesc ->
-                compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FilesSortOrder.SizeDesc ->
-                compareByDescending<FileEntry> { it.sizeBytes }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FilesSortOrder.Type ->
-                compareBy<FileEntry> { it.isDirectory.not() }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { typeKey(it) }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-        }
-        val foldersFirst = compareBy<FileEntry> { it.isDirectory.not() }
-        return files.sortedWith(foldersFirst.then(comparator))
-    }
-
     /** Selected entries resolved against this directory; other folders keep no ticks. */
     fun selectedFileEntries(): List<FileEntry> =
         if (selection.directory != currentPath) {
@@ -1417,7 +1400,6 @@ data class AppUiState(
     val darkTheme: Boolean
         get() = themeMode != AppThemeMode.Light
 
-    fun sortedFiles(): List<FileEntry> = filesScreen.sortedFiles()
 
     fun selectedFileEntries(): List<FileEntry> = filesScreen.selectedFileEntries()
 

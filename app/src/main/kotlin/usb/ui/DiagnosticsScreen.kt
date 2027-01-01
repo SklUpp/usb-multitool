@@ -168,6 +168,11 @@ private fun RestoreFileRow(
                     },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = if (fileName != null) {
+                        Modifier.semantics { contentDescription = fileName }
+                    } else {
+                        Modifier
+                    },
                 )
             }
             FilledTonalIconButton(

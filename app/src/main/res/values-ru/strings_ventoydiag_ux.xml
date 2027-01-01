@@ -18,8 +18,6 @@
     <string name="vd_diag_repair_hint">Переносит резервную GPT в конец диска; разделы не меняются.</string>
     <string name="vd_diag_backup_folder_change">Изменить…</string>
     <string name="vd_diag_backup_folder_hint">Сюда записываются образы восстановления и копии GPT.</string>
-    <string name="vd_diag_create_rescue_hint">Сохранить текущие секторы и карту накопителя.</string>
-    <string name="vd_diag_create_gpt_hint">Сохранить основную и резервную таблицы GPT.</string>
     <string name="vd_diag_restore_files_hint">Файлы читаются с накопителя или телефона.</string>
     <string name="vd_diag_pick_rescue_file">Выбрать образ или карту…</string>
     <string name="vd_diag_pick_rescue_folder">Выбрать папку…</string>

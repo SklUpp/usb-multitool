@@ -17,13 +17,11 @@
     <string name="ui_ventoy_upstream_checking">Checking the server version…</string>
     <string name="ui_ventoy_persistence_preset">Preset: %1$s</string>
     <string name="ui_ventoy_persistence_label_required">Enter a label.</string>
-    <string name="ui_ventoy_persistence_label_too_long">Label is longer than 16 bytes in UTF-8.</string>
     <string name="ui_ventoy_persistence_dat_required">Enter a .dat path or choose an image.</string>
     <string name="ui_ventoy_persistence_dat_absolute">The .dat path must start with /.</string>
     <string name="ui_ventoy_persistence_size_invalid">Size must be from 1 to 4095 MiB.</string>
     <string name="ui_ventoy_persistence_conf_required">Confirm creation of /persistence.conf (required by this preset).</string>
     <string name="ui_ventoy_persistence_iso_required">Choose the source image.</string>
-    <string name="ui_ventoy_persistence_iso_folder">Folder: %1$s</string>
     <string name="ui_ventoy_bind_pending">Bind %1$s to %2$s?</string>
     <string name="ui_ventoy_bind_waiting">Reading %1$s before binding…</string>
     <string name="ui_ventoy_bind_action">Bind</string>

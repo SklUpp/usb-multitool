@@ -26,7 +26,7 @@ JNI-движки; UI не имеет доступа к устройствам н
 Файловый экран держит свои поля в `AppUiState.filesScreen: FilesUiState`. Экраны получают `state` и `onIntent`, не создают сервисы и не
 читают USB. Composition root — `viewModelFactory` в `MainActivity`; `MainViewModel`
 исполняет `UiEffect` и держит `DiskWorkAccess`-порт (`DiskController.get()`).
-Тяжёлая работа вынесена из VM в lazy-координаторы (`usb.multitool`, без
+Тяжёлая работа вынесена из VM в координаторы (`usb.multitool`, без
 DI-контейнера): `FilesCoordinator` (файловые операции, parked batch upload),
 `DestructiveOperationCoordinator` (format/raw/F3/Ventoy destructive-пути),
 `SafBackupCoordinator`+`BackupActionCoordinator` (SAF-папка, гранты),
@@ -34,8 +34,10 @@ DI-контейнера): `FilesCoordinator` (файловые операции,
 `FilesystemUsageCoordinator`, `RawSourceMeasurementCoordinator`;
 `DiagnosticsCoordinator.kt` — extension-функции на `MainViewModel`
 (host-эффекты диагностики, включая GPT/rescue capture в SAF-папку).
-Координаторы получают scope, state-лямбды и интенты от VM и возвращают
-результат только reducer-интентами.
+Большинство координаторов создаётся лениво и получает scope, state-лямбды
+и интенты от VM; исключения: `safPicker` создаётся сразу, а
+`SafPickerCoordinator`/`BackupActionCoordinator` работают без scope, и
+`FilesystemUsageCoordinator` пишет state напрямую через `updateState`.
 Reducer (`usb.ui.UiReducer.reduce`) чистый: он меняет состояние и возвращает
 эффекты, но не выполняет I/O.
 

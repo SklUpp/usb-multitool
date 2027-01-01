@@ -80,8 +80,6 @@
     <string name="partitions_info_help_title">Partition information</string>
     <string name="partitions_info_help_text">Name is in GPT (up to 36 chars). Label is in FS. RO/RW shows hardware/driver access.</string>
     <string name="partitions_info_name_label">Name</string>
-    <string name="files_write_short_ro">RO</string>
-    <string name="files_write_short_rw">RW</string>
     <string name="efi_write_policy_allowed">Write permission allowed</string>
     <string name="efi_write_policy_protected">Write-protected</string>
     <string name="partitions_efi_blocked">Partition %1$s is write-protected by EFI safety policy. Unlock write access in partition properties.</string>
@@ -154,12 +152,10 @@
     <string name="diagnostics_backup_folder">Backup folder</string>
     <string name="diagnostics_backup_folder_none">Not selected</string>
     <string name="diagnostics_backup_choose_folder">Choose folder</string>
-    <string name="diagnostics_backups_no_device">Connect a USB drive to start a backup. Folder and restore-file selection stay available.</string>
     <string name="diagnostics_reset_selection">Reset selection</string>
     <string name="diagnostics_pick_folder">Choose folder…</string>
     <string name="diagnostics_change_folder">Change…</string>
     <string name="diagnostics_create_image">Create image + map</string>
-    <string name="diagnostics_create_gpt_copy">Save GPT copy</string>
     <string name="diagnostics_gpt_restore_title">Restore GPT from file</string>
     <string name="diagnostics_gpt_restore_subtitle">Write primary and backup GPT from dump.</string>
     <string name="tab_files">Files</string>
@@ -397,7 +393,6 @@
     <string name="diagnostics_rescue_backup">Image + map</string>
     <string name="diagnostics_rescue_backup_hint">Rescue backup</string>
     <string name="diagnostics_gpt_copy">GPT copy</string>
-    <string name="diagnostics_gpt_copy_hint">Save the structure</string>
     <string name="diagnostics_rescue_title">Restore from image</string>
     <string name="diagnostics_rescue_subtitle">Geometry must match the image.</string>
     <string name="diagnostics_rescue_note">Verifies Serial, Disk ID, sector size; writes only .map ranges; re-checks checksums. Don\'t edit the image during restore.</string>

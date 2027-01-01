@@ -22,14 +22,14 @@ fun registerSfBridgeBuild(target: String, output: Provider<RegularFile>, suffix:
         group = "build"
         description = "Builds the SectorForge sf-core rescue bridge for $target"
         workingDir = sfBridgeDir.asFile
-        // Provider value: resolved at execution time, keeps the task configuration-cache compatible.
-        environment("CARGO_TARGET_DIR", layout.buildDirectory.dir("rust").map { it.asFile.absolutePath })
+        // Exec environment values are stored as Object and stringified at execution time;
+        // passing a Provider would become "provider(java.lang.String)" and misdirect cargo.
+        environment("CARGO_TARGET_DIR", layout.buildDirectory.dir("rust").get().asFile.absolutePath)
         commandLine("cargo", "+$sfRustToolchain", "build", "--locked", "--release", "--target", target)
         inputs.dir(sfBridgeDir)
-        // sf-bridge builds `--locked` against its own Cargo.lock; name both lockfiles explicitly
-        // (the dir input above already hashes the sf-bridge one) so lockfile edits invalidate the task.
+        // sf-bridge builds `--locked` against its own Cargo.lock (sf-core is a path dependency);
+        // name it explicitly so lockfile edits invalidate the task.
         inputs.file(sfBridgeDir.file("Cargo.lock"))
-        inputs.file(layout.projectDirectory.file("../third_party/sectorforge/Cargo.lock"))
         inputs.dir(layout.projectDirectory.dir("../third_party/sectorforge/crates/sf-core/src"))
         inputs.file(layout.projectDirectory.file("../third_party/sectorforge/crates/sf-core/Cargo.toml"))
         inputs.file(layout.projectDirectory.file("../scripts/patches/sectorforge-progress-map.patch"))
@@ -88,9 +88,10 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
-                // Provider-backed ListProperty entries: resolved lazily, configuration-cache friendly.
-                arguments.add(sfBridgeLib.map { "-DSF_BRIDGE_LIB=${it.asFile.absolutePath}" })
-                arguments.add(sfBridgeX86Lib.map { "-DSF_BRIDGE_LIB_X86_64=${it.asFile.absolutePath}" })
+                // CMake arguments are plain List<String>; layout buildDirectory providers are
+                // fixed at configuration time, so eager resolution is configuration-cache safe.
+                arguments += "-DSF_BRIDGE_LIB=${sfBridgeLib.get().asFile.absolutePath}"
+                arguments += "-DSF_BRIDGE_LIB_X86_64=${sfBridgeX86Lib.get().asFile.absolutePath}"
                 fun flag(prop: String, cmake: String) {
                     if (project.findProperty(prop) == "true") {
                         arguments += "-D$cmake=ON"
@@ -239,7 +240,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.offline", "true")
     systemProperty(
         "robolectric.dependency.dir",
-        layout.buildDirectory.dir("robolectric-sdks").map { it.asFile.absolutePath },
+        layout.buildDirectory.dir("robolectric-sdks").get().asFile.absolutePath,
     )
 }
 

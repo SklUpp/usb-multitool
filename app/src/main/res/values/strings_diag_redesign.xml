@@ -2,9 +2,6 @@
 <resources>
     <!-- Backup & restore redesign -->
     <string name="diagnostics_backup_restore_title_compact">Backup &amp; restore</string>
-    <string name="diagnostics_backup_restore_subtitle_compact">Save or restore stick sectors and GPT.</string>
-    <string name="diagnostics_backup_save_image_title">Save rescue image</string>
-    <string name="diagnostics_backup_save_gpt_title">Save GPT copy</string>
     <string name="diagnostics_file_not_selected_short">Not selected</string>
     <string name="diagnostics_clear_selection">Clear selection</string>
     <string name="diagnostics_restore_pick_folder">Choose folder…</string>

@@ -3073,7 +3073,7 @@ private fun FileActionSheet(
             )
             if (!canWrite) {
                 Text(
-                    text = stringResource(R.string.files_read_only_actions_hint),
+                    text = effectiveWriteBlockedReason,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

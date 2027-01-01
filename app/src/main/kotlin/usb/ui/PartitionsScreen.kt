@@ -164,11 +164,6 @@ fun PartitionsScreen(
     ) {
         mutableStateOf(false)
     }
-    // A device swap (or detach) drops any open actions sheet outright; the remember
-    // keys above already reset on selection change, this pins the device re-attach case.
-    LaunchedEffect(state.device?.identity, state.device?.attachGeneration) {
-        actionsSheetOpen = false
-    }
     val partitionGeometryKey = remember(state.partitions) {
         state.partitions.tablePartitions().map { it.id to (it.startLba to it.sectorCount) }
     }
@@ -2091,17 +2086,6 @@ private fun SelectedPartitionActionsSheet(
                 null
             }
             val labelFs = selected.filesystemId
-            val sharedReason = accessReason
-            if (sharedReason != null) {
-                Text(
-                    text = sharedReason,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(horizontal = 24.dp, vertical = 4.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
             PartitionActionRow(
                 label = stringResource(R.string.partitions_actions_format),
                 enabled = editable && binding != null,
@@ -3772,7 +3756,8 @@ private fun PartitionSelectStrip(
             val partition = it.partition
             partition != null && partition.id != state.selectedPartitionId && partition.reserved
         }
-        val hasFree = visibleSegments.any { it.free != null || it.gapStart != null }
+        val hasCreatableFree = visibleSegments.any { it.free != null }
+        val hasUnallocated = visibleSegments.any { it.free == null && it.gapStart != null }
         FlowRow(
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -3790,16 +3775,17 @@ private fun PartitionSelectStrip(
                     label = stringResource(R.string.partitions_strip_legend_reserved),
                 )
             }
-            if (hasFree) {
+            if (hasCreatableFree) {
                 StripLegend(
                     color = freeFill,
-                    label = stringResource(
-                        if (visibleSegments.any { it.free != null }) {
-                            R.string.partitions_strip_free
-                        } else {
-                            R.string.partitions_strip_unallocated
-                        },
-                    ),
+                    label = stringResource(R.string.partitions_strip_free),
+                    hatchInk = freeInk,
+                )
+            }
+            if (hasUnallocated) {
+                StripLegend(
+                    color = freeFill,
+                    label = stringResource(R.string.partitions_strip_unallocated),
                     hatchInk = freeInk,
                 )
             }

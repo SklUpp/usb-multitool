@@ -1,5 +1,6 @@
 package usb.ui
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -114,28 +115,11 @@ class NavigationStateBehaviorTest {
             FileEntry("a.bin", false, 30uL),
             FileEntry("a", true, 0uL),
         )
-        val base = ready().copy(
-            filesScreen = ready().filesScreen.copy(
-                files = files,
-            )
-        )
-        val byName = base.copy(
-            filesScreen = base.filesScreen.copy(
-                filesSortOrder = FilesSortOrder.NameAsc,
-            )
-        ).sortedFiles()
+        val byName = sortFileEntries(files, FilesSortOrder.NameAsc, Locale.US)
         assertEquals(listOf("a", "B", "a.bin", "z.iso"), byName.map { it.name })
-        val bySize = base.copy(
-            filesScreen = base.filesScreen.copy(
-                filesSortOrder = FilesSortOrder.SizeDesc,
-            )
-        ).sortedFiles()
+        val bySize = sortFileEntries(files, FilesSortOrder.SizeDesc, Locale.US)
         assertEquals(listOf("a", "B", "a.bin", "z.iso"), bySize.map { it.name })
-        val byType = base.copy(
-            filesScreen = base.filesScreen.copy(
-                filesSortOrder = FilesSortOrder.Type,
-            )
-        ).sortedFiles()
+        val byType = sortFileEntries(files, FilesSortOrder.Type, Locale.US)
         assertEquals(listOf("a", "B", "a.bin", "z.iso"), byType.map { it.name })
     }
 

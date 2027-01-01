@@ -73,8 +73,8 @@ object VentoyPersistence {
         require(isoPath != "/") { "image path must name a file" }
         val labelBytes = spec.label.toByteArray(Charsets.UTF_8)
         require(labelBytes.isNotEmpty()) { "persistence label must not be empty" }
-        require(labelBytes.size <= 16) {
-            "persistence label is ${labelBytes.size} UTF-8 bytes; limit is 16"
+        require(labelBytes.size <= 15) {
+            "persistence label is ${labelBytes.size} UTF-8 bytes; limit is 15"
         }
         require(spec.label.none { it.code < 0x20 || it.code == 0x7F }) {
             "persistence label must not contain control characters"

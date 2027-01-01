@@ -80,8 +80,6 @@
     <string name="partitions_info_help_title">Информация о разделе</string>
     <string name="partitions_info_help_text">Имя — в таблице GPT (до 36 симв.). Метка — внутри ФС. RO/RW — статус доступа контроллера/драйвера.</string>
     <string name="partitions_info_name_label">Имя</string>
-    <string name="files_write_short_ro">RO</string>
-    <string name="files_write_short_rw">RW</string>
     <string name="efi_write_policy_allowed">Запись разрешена</string>
     <string name="efi_write_policy_protected">Защищён от записи</string>
     <string name="partitions_efi_blocked">Раздел %1$s защищён от записи политикой безопасности EFI. Снять защиту можно в свойствах раздела.</string>
@@ -154,12 +152,10 @@
     <string name="diagnostics_backup_folder">Папка резервных копий</string>
     <string name="diagnostics_backup_folder_none">Не выбрана</string>
     <string name="diagnostics_backup_choose_folder">Выбрать папку</string>
-    <string name="diagnostics_backups_no_device">Подключите USB-накопитель, чтобы создать резервную копию. Выбор папки и файлов восстановления доступен.</string>
     <string name="diagnostics_reset_selection">Сбросить выбор</string>
     <string name="diagnostics_pick_folder">Выбрать папку…</string>
     <string name="diagnostics_change_folder">Изменить…</string>
     <string name="diagnostics_create_image">Создать образ и карту</string>
-    <string name="diagnostics_create_gpt_copy">Сохранить копию GPT</string>
     <string name="diagnostics_gpt_restore_title">Восстановить GPT из файла</string>
     <string name="diagnostics_gpt_restore_subtitle">Запись основной и резервной GPT из дампа.</string>
     <string name="tab_files">Файлы</string>
@@ -398,7 +394,6 @@
     <string name="diagnostics_rescue_backup">Образ + карта</string>
     <string name="diagnostics_rescue_backup_hint">Аварийная копия</string>
     <string name="diagnostics_gpt_copy">Копия GPT</string>
-    <string name="diagnostics_gpt_copy_hint">Сохранить структуру</string>
     <string name="diagnostics_rescue_title">Восстановление из образа</string>
     <string name="diagnostics_rescue_subtitle">Геометрия должна совпадать с образом.</string>
     <string name="diagnostics_rescue_note">Сверяет Serial, Disk ID и размер сектора; пишет только диапазоны .map; перепроверяет суммы. Образ не менять.</string>

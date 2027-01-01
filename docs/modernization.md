@@ -18,7 +18,7 @@ Compose BOM 2025.12.01, `compileSdk`/`targetSdk` 36, `minSdk` 28.
 | 2 | ✅ P1 | Persisted URI grants | `MainActivity.kt:5087-5136, 5188-5194, 5369-5372, 5533-5560`; `SafBackupCoordinator.kt:60-69, 607-611` | Каждый выбор/смена папки делает `takePersistableUriPermission`, но `releasePersistableUriPermission` нигде нет. Старые grant'ы копятся; при лимите системы новые `take` могут отклоняться, а `runCatching` это скрывает | Освобождать заменённые grant'ы после завершения операций, которые ещё держат URI; проверять `getPersistedUriPermissions()` и показывать ошибку `take` | Выполнено: `releasePersistableUriPermission` присутствует в `SafBackupCoordinator` |
 | 3 | P1 | SAF на main thread | `MainActivity.kt:1398-1403, 5141-5157`; `SafBackupCoordinator.kt:60-69` | `contentInfo()`, `documentDisplayName()` и `DocumentsContract`-запросы выполняются из callback picker'а на UI-потоке. Медленный/облачный provider даёт jank или ANR | Метаданные и grant-bookkeeping — в `Dispatchers.IO`, результат — отдельным `UiIntent` на Main |
 | 4 | ✅ P1 | Ventoy download | `usb/service/VentoyDownloadService.kt`; сервис в `AndroidManifest.xml` | Долгий HTTPS-download (до 512 MiB) жил в Activity-scope без foreground service. На Android 15 фоновая сеть вне lifecycle может быть оборвана; задача не переживала смерть процесса | Выполнено: владелец загрузки — `dataSync` foreground service (не ViewModel-scope; переживает пересоздание Activity). `onTimeout(startId, fgsType)` синхронно отменяет job, шлёт `Failed` и делает `stopForeground(REMOVE)`+`stopSelf()`, не дожидаясь async-cleanup. `ForegroundServiceStartNotAllowedException` (background start, API 31+) перехватывается в `start()`/`cancel()` и при промоушне в foreground: запросчик получает `Failed`/`Cancelled`, сервис останавливается, краша нет; проверка SDK-ограничена (`isForegroundServiceStartNotAllowed`) |
-| 5 | ✅ P1 | System bars | `MainActivity.kt` (`configureSystemBars`/`applySystemBarIconAppearance`) | `statusBarColor`/`navigationBarColor` deprecated в API 35 и не работают в enforced edge-to-edge | Выполнено: `enableEdgeToEdge` с `SystemBarStyle.auto(TRANSPARENT, TRANSPARENT, detectDark)` для status/navigation bar; appearance иконок обновляется `WindowInsetsControllerCompat` по текущей теме (`SideEffect` на смену темы). Старого API в коде не осталось |
+| 5 | ✅ P1 | System bars | `MainActivity.kt` (`configureSystemBars`/`applySystemBarIconAppearance`) | `statusBarColor`/`navigationBarColor` deprecated в API 35 и не работают в enforced edge-to-edge | Выполнено: `enableEdgeToEdge` с `SystemBarStyle.auto(TRANSPARENT, TRANSPARENT) { _: Resources -> darkTheme }` (передаётся локальный лямбда-предикат, не `detectDark`) для status/navigation bar; appearance иконок обновляется `WindowInsetsControllerCompat` по текущей теме (`SideEffect` на смену темы). Старого API в коде не осталось |
 | 7 | P2 | Version lookup | `app/src/main/kotlin/usb/ventoy/VentoyUpstreamCache.kt:14`; `AppShell.kt:783` | `getPackageInfo(String, Int)` deprecated на API 33+ | `PackageInfoFlags.of(0)` с legacy fallback ниже 33 |
 | 8 | P3 | Build hygiene | `build.gradle.kts:7-10`; `gradle/libs.versions.toml:4-6, 37-38` | `dependencyLocking` без lockfile ничего не блокирует; SDK-алиасы не используются; `tukaani-xz` дублирует `xz` | Либо `--write-locks` и commit lockfile, либо убрать блок; удалить неиспользуемые aliases |
 | 10 | P3 | Receiver lifecycle | `MainActivity.kt`, `UsbAttachController.kt` | Исправлено: receiver снимается в `onStop` только без активного picker/operation, после фонового снятия `onStart` делает detach/probe; UAS-only probe сбрасывает старое состояние; покрыто Robolectric/JVM-тестами и emulator smoke | Проверять на физическом USB-устройстве при наличии |
@@ -78,14 +78,17 @@ Compose BOM 2025.12.01, `compileSdk`/`targetSdk` 36, `minSdk` 28.
   fallback'ом только по расходящимся блокам (Quick — по расходящемуся окну;
   образ ≤20 MiB в Quick проверяется всеми блоками и даёт `VerifiedSampled`
   при совпадении). Если сохранённые хеши непригодны (размер/число блоков не
-  совпали с записанным), работает прежнее полное сравнение с источником.
+  совпали с записанным), Full-режим сравнивает с источником весь диапазон, а
+  Quick — только head/tail окна.
 - **USB URB heap JNI-путь.** Синхронизация URB-контекста — `pthread_mutex_t`.
   Для heap-буферов Kotlin передаёт в JNI backing array + offset
   (`nativeBulkTransferHeap(Pooled)`); bounce-copy между heap-массивом и
   слот-буфером выполняется внутри URB-ядра (`Get/SetByteArrayRegion`,
   `heap_bounce_copy`), ядро видит только bounce-память, а Kotlin не держит
   отдельный 64 KiB scratch и не копирует данные второй раз. Direct-`ByteBuffer`
-  pooled-путь сохранён для direct-буферов.
+  API `NativeUsbUrb.bulkTransfer` сохранён, но канал его не вызывает: heap
+  идёт через `bulkTransferHeap`, direct/read-only — через legacy-цикл; это
+  зарезервированный API, не живой путь канала.
 
 #### Условия запуска портирования
 

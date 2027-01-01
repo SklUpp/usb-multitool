@@ -118,7 +118,10 @@
 - Partition map тип 2 (`*UDF Metadata Partition`, UDF 2.50+) отклоняется
   явной `IOException`: его номера блоков адресуют metadata-файл, а не
   физический раздел, и прямое отображение читало бы не те блоки. Тип 1
-  отображается как раньше.
+  отображается как раньше. Обрезанная/невалидная запись map-таблицы
+  обрывает разбор карты; при отсутствии валидных map действует fallback на
+  единственный partition descriptor (fail-closed для ссылок без map), а не
+  явное сообщение о metadata partition.
 - Имена: compression type 16 — UTF-16BE, 8 — ISO-8859-1; длина D-string
   берётся из завершающего байта поля. `Icb` — data class (block+partitionRef),
   ключ кэша file entry. Мутации всегда `IOException` (read-only).

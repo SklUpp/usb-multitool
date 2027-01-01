@@ -79,11 +79,14 @@ class VentoyPersistenceTest {
     }
 
     @Test
-    fun labelMustFitExt4SixteenByteFieldAndHaveNoControls() {
-        VentoyPersistence.validate(spec.copy(label = "abcdefghijklmnop"), FatKind.FAT32)
-        VentoyPersistence.validate(spec.copy(label = "éééééééé"), FatKind.FAT32) // 16 UTF-8 bytes
+    fun labelMustFitFifteenByteLabelFieldAndHaveNoControls() {
+        VentoyPersistence.validate(spec.copy(label = "abcdefghijklmno"), FatKind.FAT32) // 15 bytes
+        VentoyPersistence.validate(spec.copy(label = "aééééééé"), FatKind.FAT32) // 1 + 14 = 15 UTF-8 bytes
         assertThrows(IllegalArgumentException::class.java) {
-            VentoyPersistence.validate(spec.copy(label = "ééééééééé"), FatKind.FAT32)
+            VentoyPersistence.validate(spec.copy(label = "abcdefghijklmnop"), FatKind.FAT32)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VentoyPersistence.validate(spec.copy(label = "éééééééé"), FatKind.FAT32) // 16 UTF-8 bytes
         }
         assertThrows(IllegalArgumentException::class.java) {
             VentoyPersistence.validate(spec.copy(label = ""), FatKind.FAT32)
