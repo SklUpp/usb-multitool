@@ -118,6 +118,50 @@ data class PartitionTab(
 data class FreeRegionUi(val startLba: ULong, val sectorCount: ULong)
 
 /**
+ * Real table partitions only. The synthetic whole-disk volume ([PartitionTab.wholeDisk])
+ * spans the medium for the Files tab and must never appear in Partitions lists, strip
+ * geometry, or pinned scheme-change records.
+ */
+internal fun List<PartitionTab>.tablePartitions(): List<PartitionTab> =
+    filterNot { it.wholeDisk }
+
+/** True when replacing the current table would destroy at least one real partition. */
+internal fun schemeChangeDestroysExistingPartitions(partitions: List<PartitionTab>): Boolean =
+    partitions.any { !it.wholeDisk }
+
+/** Overflow-safe overlap of two half-open sector ranges; empty ranges never overlap. */
+internal fun partitionRangesOverlap(
+    rangeStart: ULong,
+    rangeCount: ULong,
+    partitionStart: ULong,
+    partitionCount: ULong,
+): Boolean {
+    if (rangeCount == 0UL || partitionCount == 0UL) return false
+    fun endExclusive(start: ULong, count: ULong): ULong =
+        if (start > ULong.MAX_VALUE - count) ULong.MAX_VALUE else start + count
+    return rangeStart < endExclusive(partitionStart, partitionCount) &&
+        partitionStart < endExclusive(rangeStart, rangeCount)
+}
+
+/**
+ * True when a raw write range intersects a protected real partition. The caller supplies
+ * the protection predicate (read-only/EFI policy) so this stays a pure geometry check;
+ * partitions with unknown geometry and the synthetic whole-disk volume never match.
+ */
+internal fun rawRangeTouchesProtectedPartition(
+    rangeStart: ULong,
+    rangeCount: ULong,
+    partitions: List<PartitionTab>,
+    isProtected: (PartitionTab) -> Boolean,
+): Boolean =
+    partitions.tablePartitions().any { partition ->
+        val start = partition.startLba
+        val count = partition.sectorCount
+        start != null && count != null && isProtected(partition) &&
+            partitionRangesOverlap(rangeStart, rangeCount, start, count)
+    }
+
+/**
  * Partition write state shown in Files. EFI policy remains authoritative; otherwise the
  * badge reflects driver access of the currently mounted handle, or Unknown before measurement.
  */

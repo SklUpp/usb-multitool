@@ -90,7 +90,7 @@ internal object PartitionTransitions {
         val device = state.device
         val target = when {
             intent.target == null -> state.selectedPartition()
-            intent.target.matches(state) -> state.partitions.firstOrNull { it.id == intent.target.partitionId }
+            intent.target.matches(state) -> state.partitions.tablePartitions().firstOrNull { it.id == intent.target.partitionId }
             else -> null
         }
         val targetStale = intent.target != null && target == null
@@ -139,7 +139,7 @@ internal object PartitionTransitions {
         val device = state.device
         val target = when {
             intent.target == null -> state.selectedPartition()
-            intent.target.matches(state) -> state.partitions.firstOrNull { it.id == intent.target.partitionId }
+            intent.target.matches(state) -> state.partitions.tablePartitions().firstOrNull { it.id == intent.target.partitionId }
             else -> null
         }
         val targetStale = intent.target != null && target == null
@@ -189,12 +189,14 @@ internal object PartitionTransitions {
     ): ReduceResult {
         val device = state.device
         val currentScheme = state.partitionScheme?.toPartitionScheme()
-        val snapshot = state.partitions.map { tab ->
+        // Pinned record covers real table partitions only; the synthetic whole-disk
+        // volume is never part of the table being replaced.
+        val snapshot = state.partitions.tablePartitions().map { tab ->
             val start = tab.startLba
             val count = tab.sectorCount
             if (start == null || count == null) null else PartitionRef(start, count)
         }
-        val snapshotNames = state.partitions.mapNotNull { tab ->
+        val snapshotNames = state.partitions.tablePartitions().mapNotNull { tab ->
             val start = tab.startLba
             val count = tab.sectorCount
             if (start == null || count == null) null else tab.name.ifBlank { tab.id }
@@ -278,7 +280,7 @@ internal object PartitionTransitions {
         val device = state.device
         val target = when {
             targetBinding == null -> state.selectedPartition()
-            targetBinding.matches(state) -> state.partitions.firstOrNull { it.id == targetBinding.partitionId }
+            targetBinding.matches(state) -> state.partitions.tablePartitions().firstOrNull { it.id == targetBinding.partitionId }
             else -> null
         }
         val problem = when {

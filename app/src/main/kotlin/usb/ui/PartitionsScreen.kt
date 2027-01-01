@@ -164,8 +164,13 @@ fun PartitionsScreen(
     ) {
         mutableStateOf(false)
     }
+    // A device swap (or detach) drops any open actions sheet outright; the remember
+    // keys above already reset on selection change, this pins the device re-attach case.
+    LaunchedEffect(state.device?.identity, state.device?.attachGeneration) {
+        actionsSheetOpen = false
+    }
     val partitionGeometryKey = remember(state.partitions) {
-        state.partitions.map { it.id to (it.startLba to it.sectorCount) }
+        state.partitions.tablePartitions().map { it.id to (it.startLba to it.sectorCount) }
     }
     // Raw image writing is whole-device semantics; the chart and confirmation still
     // make the overwritten range explicit before anything is submitted.
@@ -507,7 +512,7 @@ fun PartitionsScreen(
                         val maxMibFloat = availableMib.toFloat()
                         val safeStart = sliderStart.toFloat()
                         val safeEnd = sliderEnd.toFloat()
-                        val partitionSizesMib = state.partitions.mapNotNull { part ->
+                        val partitionSizesMib = state.partitions.tablePartitions().mapNotNull { part ->
                             part.sectorCount?.div(mibSectors)?.takeIf { it > 0UL }
                         }
                         val baseMagnetPoints = remember(availableMib, mibSectors, regionBase) {
@@ -861,7 +866,7 @@ fun PartitionsScreen(
     }
 
     val renameTarget = renameBinding?.takeIf { it.matches(state) }
-        ?.let { binding -> state.partitions.firstOrNull { it.id == binding.partitionId } }
+        ?.let { binding -> state.partitions.tablePartitions().firstOrNull { it.id == binding.partitionId } }
     LaunchedEffect(renameBinding, renameTarget) {
         if (renameBinding != null && renameTarget == null) {
             renameTargetId = null
@@ -895,7 +900,7 @@ fun PartitionsScreen(
     }
 
     val labelTarget = labelBinding?.takeIf { it.matches(state) }
-        ?.let { binding -> state.partitions.firstOrNull { it.id == binding.partitionId } }
+        ?.let { binding -> state.partitions.tablePartitions().firstOrNull { it.id == binding.partitionId } }
     val labelFs = labelTarget?.filesystemId
     LaunchedEffect(labelBinding, labelTarget, labelFs) {
         if (labelBinding != null && (labelTarget == null || labelFs == null)) {
@@ -932,13 +937,16 @@ fun PartitionsScreen(
 
 
     val selected = state.selectedPartition()
+    // Real table partitions only: the synthetic whole-disk volume is a Files-tab
+    // entry and never a Partitions list row, overlap, or strip segment.
+    val tablePartitions = state.partitions.tablePartitions()
     val orderedPartitions = remember(state.partitions) {
-        state.partitions.sortedWith(
+        tablePartitions.sortedWith(
             compareBy<PartitionTab> { it.startLba ?: ULong.MAX_VALUE }.thenBy { it.id },
         )
     }
     val overlaps = remember(state.partitions) {
-        overlappingPartitions(state.partitions)
+        overlappingPartitions(tablePartitions)
     }
     val currentScheme = state.partitionScheme?.toPartitionScheme()
     val schemeBlocked = state.partitionTableAmbiguous || state.partitionTableDamaged || !state.tableValid
@@ -988,7 +996,7 @@ fun PartitionsScreen(
                 }
             }
             item(key = "layout-summary", contentType = "summary") {
-                val specialCount = state.partitions.count { it.special }
+                val specialCount = tablePartitions.count { it.special }
                 // Bare partition count lives in the list header below (heading);
                 // keep only the special-partition count here to avoid duplication.
                 val countLabel = if (specialCount > 0) {
@@ -1197,6 +1205,22 @@ fun PartitionsScreen(
                                                         }
                                                     }
                                             }
+                                            val destroysExisting =
+                                                schemeChangeDestroysExistingPartitions(state.partitions)
+                                            if (destroysExisting) {
+                                                // Warn before the destructive confirmation: initializing
+                                                // over a readable table wipes it and every partition.
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.partitions_create_capsule_erases,
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.semantics {
+                                                        liveRegion = LiveRegionMode.Polite
+                                                    },
+                                                )
+                                            }
                                             Button(
                                                 onClick = {
                                                     onIntent(
@@ -1217,7 +1241,7 @@ fun PartitionsScreen(
                                                     ),
                                                 )
                                             }
-                                            if (!capsuleVisible) {
+                                            if (!capsuleVisible && !destroysExisting) {
                                                 Text(
                                                     text = stringResource(
                                                         R.string.partitions_create_capsule_erases,
@@ -1238,7 +1262,7 @@ fun PartitionsScreen(
                 }
             }
 
-            if (state.partitions.isNotEmpty() ||
+            if (tablePartitions.isNotEmpty() ||
                 state.freeRegions.any { it.sectorCount > 0UL }
             ) {
                 item(key = "partition-map", contentType = "map") {
@@ -1302,7 +1326,7 @@ fun PartitionsScreen(
 
             item(key = "create-partition", contentType = "create") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (state.partitions.isEmpty()) {
+                    if (tablePartitions.isEmpty()) {
                         EmptyHint(
                             if (!state.tableValid) {
                                 stringResource(R.string.partitions_create_blocked_corrupt)
@@ -1409,7 +1433,7 @@ fun PartitionsScreen(
 
     PartitionFormatSheet(
         state = state,
-        selected = state.partitions.firstOrNull { it.id == filesystemMenuTarget?.partitionId },
+        selected = tablePartitions.firstOrNull { it.id == filesystemMenuTarget?.partitionId },
         target = filesystemMenuTarget,
         latestState = latestState,
         onDismiss = { filesystemMenuTarget = null },
@@ -1707,6 +1731,16 @@ private fun SelectedPartitionCard(
             DeviceIdentity.formatCapacity(space.usedBytes, state.numberLocale),
         )
     } ?: partitionUsageLabel(state, selected)
+    val lbaStart = selected.startLba
+    val lbaCount = selected.sectorCount
+    val lbaEnd = if (
+        lbaStart != null && lbaCount != null && lbaCount > 0UL &&
+            lbaStart <= ULong.MAX_VALUE - (lbaCount - 1UL)
+    ) {
+        lbaStart + lbaCount - 1UL
+    } else {
+        null
+    }
     val cardShape = MaterialTheme.shapes.medium
     Surface(
         shape = cardShape,
@@ -1743,6 +1777,19 @@ private fun SelectedPartitionCard(
                             text = text,
                             style = MaterialTheme.typography.labelSmall.monoTnum(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (lbaStart != null && lbaEnd != null) {
+                        Text(
+                            text = stringResource(
+                                R.string.partitions_p3_lba_range,
+                                lbaStart.toString(),
+                                lbaEnd.toString(),
+                            ),
+                            style = MaterialTheme.typography.labelSmall.monoTnum(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1844,18 +1891,6 @@ private fun SelectedPartitionCard(
                             text = stringResource(R.string.partitions_volume_label_ext_format_only),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    val infoStart = selected.startLba
-                    val infoSectors = selected.sectorCount
-                    if (infoStart != null && infoSectors != null && infoSectors > 0UL) {
-                        FactRow(
-                            label = stringResource(R.string.partitions_lba_label),
-                            value = stringResource(
-                                R.string.partitions_info_lba_range_value,
-                                infoStart.toLong(),
-                                (infoStart + infoSectors - 1UL).toLong(),
-                            ),
                         )
                     }
                     FactRow(
@@ -2070,7 +2105,7 @@ private fun SelectedPartitionActionsSheet(
             PartitionActionRow(
                 label = stringResource(R.string.partitions_actions_format),
                 enabled = editable && binding != null,
-                reason = null,
+                reason = accessReason ?: geometryReason,
                 destructive = true,
                 onClick = { onFilesystemMenu(binding) },
             )
@@ -2081,7 +2116,7 @@ private fun SelectedPartitionActionsSheet(
                     !geometryKnown -> stringResource(R.string.partitions_actions_reason_geometry)
                     selected.readOnly -> stringResource(R.string.partitions_actions_reason_read_only)
                     !namesSupported -> stringResource(R.string.partitions_actions_reason_names)
-                    else -> null
+                    else -> accessReason
                 },
                 onClick = { onRename(selected) },
             )
@@ -2094,7 +2129,7 @@ private fun SelectedPartitionActionsSheet(
                 ) {
                     stringResource(R.string.partitions_actions_reason_no_label)
                 } else {
-                    null
+                    accessReason
                 },
                 onClick = { onLabel(selected) },
             )
@@ -2109,7 +2144,7 @@ private fun SelectedPartitionActionsSheet(
                         stringResource(R.string.partitions_actions_reason_vtoyefi)
                     !state.isEfiWriteAllowed(selected) ->
                         stringResource(R.string.partitions_actions_reason_efi_write)
-                    else -> null
+                    else -> accessReason
                 },
                 onClick = {
                     if (binding != null) {
@@ -2134,7 +2169,7 @@ private fun SelectedPartitionActionsSheet(
                         stringResource(R.string.partitions_actions_reason_geometry)
                     selected.isVtoyEfiRole ->
                         stringResource(R.string.partitions_actions_reason_vtoyefi)
-                    else -> null
+                    else -> accessReason
                 },
                 onClick = {
                     if (binding != null) {
@@ -2165,7 +2200,7 @@ private fun SelectedPartitionActionsSheet(
                             },
                         ),
                     enabled = switchEnabled,
-                    reason = geometryReason,
+                    reason = geometryReason ?: accessReason,
                     onClick = {
                         val target = binding
                         if (target != null) {
@@ -2185,7 +2220,7 @@ private fun SelectedPartitionActionsSheet(
                 PartitionActionRow(
                     label = stringResource(R.string.partitions_actions_exfat_check),
                     enabled = state.actionsEnabled,
-                    reason = null,
+                    reason = accessReason ?: geometryReason,
                     onClick = {
                         onIntent(UiIntent.RunExfatCheck(selected.id))
                         onDismiss()
@@ -2195,7 +2230,7 @@ private fun SelectedPartitionActionsSheet(
             PartitionActionRow(
                 label = stringResource(R.string.partitions_actions_delete),
                 enabled = editable,
-                reason = null,
+                reason = accessReason ?: geometryReason,
                 destructive = true,
                 onClick = {
                     onIntent(UiIntent.RequestDestructive(DestructiveAction.DELETE_PARTITION))
@@ -3183,7 +3218,7 @@ private fun assessRawRange(
     var roEfiBlocked = false
     if (!wholeDisk) {
         for (hit in partitionHits) {
-            val part = state.partitions.firstOrNull { p ->
+            val part = state.partitions.tablePartitions().firstOrNull { p ->
                 p.startLba == hit.target.startLba && p.sectorCount == hit.target.sectorCount
             } ?: continue
             val access = state.partitionWriteAccess(part)
@@ -3196,16 +3231,36 @@ private fun assessRawRange(
         }
     }
 
+    // Direct overlap against the live table partitions, independent of the geometry
+    // hit list: a protected partition under the range must block even if the hit
+    // matching above missed it. Whole-disk writes keep the confirmation gate instead.
+    val touchesProtected = !wholeDisk && rawRangeTouchesProtectedPartition(
+        rangeStart,
+        rangeCount,
+        state.partitions,
+    ) { part ->
+        val access = state.partitionWriteAccess(part)
+        (part.readOnly ||
+            access == PartitionWriteAccess.ReadOnly ||
+            access == PartitionWriteAccess.DriverReadOnly) &&
+            !state.isEfiWriteAllowed(part)
+    }
     val message = when {
         wholeDisk -> stringResource(R.string.partitions_raw_range_whole_disk)
+        // Overlapping a protected partition other than the selected one (or only
+        // part of it) is the touches-protected case; a range fully inside the
+        // selected protected partition keeps the read-only/EFI wording below.
+        touchesProtected && !onlySelected ->
+            stringResource(R.string.partitions_raw_range_touches_protected)
         roEfiBlocked -> stringResource(R.string.partitions_raw_range_ro_efi)
+        touchesProtected -> stringResource(R.string.partitions_raw_range_touches_protected)
         // The map lists the covered objects; this line still names the reason the
         // Write button is unavailable instead of leaving it silently disabled.
         !refinedOk -> stringResource(R.string.partitions_raw_range_touches_protected)
         else -> stringResource(R.string.partitions_raw_range_ok)
     }
     return RawRangeAssessment(
-        ok = refinedOk && !roEfiBlocked,
+        ok = refinedOk && !roEfiBlocked && !touchesProtected,
         outOfDisk = false,
         roEfiBlocked = roEfiBlocked,
         message = message,
@@ -3358,7 +3413,7 @@ private fun PartitionSelectStrip(
         ?.takeIf { it > 0UL }
         ?: return
     val geometry = remember(state.partitions, state.freeRegions, diskSectorCount) {
-        val partitions = state.partitions
+        val partitions = state.partitions.tablePartitions()
             .filter { (it.sectorCount ?: 0uL) > 0uL }
             .sortedWith(compareBy<PartitionTab> { it.startLba ?: ULong.MAX_VALUE }.thenBy { it.id })
         val sourceSegments = buildList {
@@ -3399,11 +3454,13 @@ private fun PartitionSelectStrip(
         )
         return
     }
-    // Unallocated metadata gaps and edge free regions must not render as dark side bars
-    // or steal minimum width from partitions. Only the span from the first partition to
-    // the last partition is drawn: internal free space stays actionable, while the strip
-    // starts and ends flush with a real partition.
-    val allVisibleSegments = segments.filter { it.partition != null || it.free != null }
+    // Leading/trailing edge gaps must not render as dark side bars. Only the span from
+    // the first partition to the last partition is drawn: internal free and gap spans
+    // (hatched in the canvas) stay visible/actionable, while the strip starts and ends
+    // flush with a real partition.
+    val allVisibleSegments = segments.filter {
+        it.partition != null || it.free != null || it.gapStart != null
+    }
     if (allVisibleSegments.isEmpty()) return
     if (diskSectorCount == 0UL || allVisibleSegments.all { segmentSpan(it) == 0UL }) return
     val firstPartitionIndex = allVisibleSegments.indexOfFirst { it.partition != null }
@@ -3505,6 +3562,23 @@ private fun PartitionSelectStrip(
                     topLeft = Offset(start, 0f),
                     size = Size(width, size.height),
                 )
+                if (partition == null) {
+                    // Hatch marks free/gap spans against the solid partition fills so
+                    // the boundary reads in any theme, not by fill contrast alone.
+                    clipRect(left = start, top = 0f, right = end, bottom = size.height) {
+                        val step = 6.dp.toPx()
+                        var hatchX = start - size.height
+                        while (hatchX < end) {
+                            drawLine(
+                                color = freeInk.copy(alpha = 0.5f),
+                                start = Offset(hatchX, size.height),
+                                end = Offset(hatchX + size.height, 0f),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                            hatchX += step
+                        }
+                    }
+                }
                 // An actionable free span keeps a plus cue even when too narrow for text.
                 if (free != null && !isSelected) {
                     val creatable = canCreateFree(free)
@@ -3586,18 +3660,37 @@ private fun PartitionSelectStrip(
                         .clearAndSetSemantics {},
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = if (showFullLabel) {
-                            fullLabel
-                        } else {
-                            stripCompactLabel(fullLabel, partition.id)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
-                    )
+                    if (showFullLabel) {
+                        // Wide segments carry name plus size; the filesystem stays in
+                        // the a11y description below and in the selected card.
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = fullLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false,
+                            )
+                            Text(
+                                text = sizeLabels[index],
+                                style = MaterialTheme.typography.labelSmall.monoTnum(),
+                                color = ink.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = stripCompactLabel(fullLabel, partition.id),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }
@@ -3679,7 +3772,7 @@ private fun PartitionSelectStrip(
             val partition = it.partition
             partition != null && partition.id != state.selectedPartitionId && partition.reserved
         }
-        val hasFree = visibleSegments.any { it.free != null }
+        val hasFree = visibleSegments.any { it.free != null || it.gapStart != null }
         FlowRow(
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -3700,7 +3793,14 @@ private fun PartitionSelectStrip(
             if (hasFree) {
                 StripLegend(
                     color = freeFill,
-                    label = stringResource(R.string.partitions_strip_free),
+                    label = stringResource(
+                        if (visibleSegments.any { it.free != null }) {
+                            R.string.partitions_strip_free
+                        } else {
+                            R.string.partitions_strip_unallocated
+                        },
+                    ),
+                    hatchInk = freeInk,
                 )
             }
         }
@@ -3716,6 +3816,7 @@ private fun PartitionSelectStrip(
 private fun StripLegend(
     color: Color,
     label: String,
+    hatchInk: Color? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -3727,10 +3828,29 @@ private fun StripLegend(
                 .background(color, RoundedCornerShape(4.dp))
                 .border(
                     1.dp,
-                    MaterialTheme.colorScheme.outlineVariant,
+                    MaterialTheme.colorScheme.outline,
                     RoundedCornerShape(4.dp),
                 ),
-        )
+        ) {
+            if (hatchInk != null) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(4.dp)),
+                ) {
+                    var hatchX = -size.height
+                    while (hatchX < size.width) {
+                        drawLine(
+                            color = hatchInk.copy(alpha = 0.6f),
+                            start = Offset(hatchX, size.height),
+                            end = Offset(hatchX + size.height, 0f),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                        hatchX += 4.dp.toPx()
+                    }
+                }
+            }
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,

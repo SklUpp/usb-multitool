@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="partitions_p3_lba_range">LBA %1$s to %2$s</string>
+</resources>
