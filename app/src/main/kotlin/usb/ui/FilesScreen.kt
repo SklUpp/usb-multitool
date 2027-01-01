@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
@@ -2581,34 +2583,26 @@ private fun FilePreviewSheet(
     val numberLocale = LocalAppNumberLocale.current
     val context = LocalContext.current
     val bytes = preview.bytes
-    // Decode + line splitting off the main thread; null while preparing.
+    // Decode + line splitting off the main thread, once per content; null while preparing.
     // One item per visual line: a 64 KiB dump stays virtualized instead of becoming a
     // single Text that the layout engine measures in full on the main thread.
-    val prepared by produceState<Pair<String?, List<String>?>?>(null, bytes, preview.isDirectory, preview.sizeBytes) {
+    // Keying on the whole target caches per content: its equals() compares preview
+    // bytes by content, so an equal-content replacement array reuses this split
+    // instead of re-decoding and re-splitting on every recomposition.
+    val prepared by produceState<Pair<String?, List<String>?>?>(null, preview) {
         value = withContext(Dispatchers.Default) {
-            val decoded = bytes?.let(FilePreviewDecoder::decodeText)
-            val lines = when {
-                bytes == null || preview.isDirectory ||
-                    preview.sizeBytes > FilePreviewTarget.PREVIEW_MAX_BYTES.toULong() -> null
-                decoded != null -> decoded
-                    .lineSequence()
-                    .flatMap { line ->
-                        if (line.length <= PREVIEW_TEXT_LINE_CHARS) {
-                            sequenceOf(line)
-                        } else {
-                            line.chunked(PREVIEW_TEXT_LINE_CHARS).asSequence()
-                        }
-                    }
-                    .toList()
-                else -> bytes.asList()
-                    .chunked(PREVIEW_HEX_BYTES_PER_LINE)
-                    .map { chunk ->
-                        chunk.joinToString(" ") { byte ->
-                            (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
-                        }
-                    }
+            if (bytes == null || preview.isDirectory ||
+                preview.sizeBytes > FilePreviewTarget.PREVIEW_MAX_BYTES.toULong()
+            ) {
+                null to null
+            } else {
+                val decoded = FilePreviewDecoder.decodeText(bytes)
+                decoded to if (decoded != null) {
+                    FilePreviewDecoder.splitTextLines(decoded)
+                } else {
+                    FilePreviewDecoder.hexLines(bytes)
+                }
             }
-            decoded to lines
         }
     }
     val decodedText = prepared?.first
@@ -2623,6 +2617,12 @@ private fun FilePreviewSheet(
         clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
         Toast.makeText(context, R.string.msg_copied, Toast.LENGTH_SHORT).show()
     }
+    val previewLineStyle = MaterialTheme.typography.bodySmall.monoTnum()
+    // Short/landscape windows cap at a fraction of window height instead of a fixed
+    // 560 dp that can exceed the screen; portrait keeps the established 560 dp cap.
+    // The single LazyColumn is the sheet's only scrollable (no nested verticalScroll),
+    // so the sheet's nested-scroll handling cannot fight an inner scroller.
+    val previewMaxHeight = minOf(560.dp, (LocalConfiguration.current.screenHeightDp * 0.88f).dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -2630,121 +2630,126 @@ private fun FilePreviewSheet(
         tonalElevation = 1.dp,
         modifier = Modifier.imePadding(),
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 560.dp),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 4.dp,
-                bottom = 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "preview-name") {
-                Text(
-                    text = preview.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
-            item(key = "preview-actions") {
-                // Inline actions: copying is one tap + toast, no popup over the sheet.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        onClick = { copyToClipboard(preview.name, previewPath) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        GlyphIcon(glyph = Glyph.Copy, size = 18.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.files_preview_copy_path))
-                    }
-                    if (copyableText != null) {
-                        TextButton(
-                            onClick = { copyToClipboard(preview.name, copyableText) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            GlyphIcon(glyph = Glyph.File, size = 18.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.files_preview_copy_text))
-                        }
-                    }
-                }
-            }
-            item(key = "preview-meta") {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        InfoRow(
-                            label = stringResource(R.string.files_preview_type),
-                            value = stringResource(
-                                if (preview.isDirectory) {
-                                    R.string.files_preview_type_folder
-                                } else {
-                                    R.string.files_preview_type_file
-                                },
-                            ),
-                        )
-                        InfoRow(
-                            label = stringResource(R.string.files_preview_path),
-                            value = previewPath,
-                            monospaceValue = true,
-                        )
-                        InfoRow(
-                            label = stringResource(R.string.files_preview_size),
-                            value = DeviceIdentity.formatCapacity(preview.sizeBytes, numberLocale),
-                            monospaceValue = true,
-                        )
-                    }
-                }
-            }
-            if (prepared != null && previewLines == null) {
-                item(key = "preview-no-bytes") {
+        // One shared selection manager: long-press selects/copies across the visible
+        // lines (and meta). Off-screen Lazy items dispose, so a selection cannot span
+        // items that are not composed; Copy text still copies the whole text preview.
+        SelectionContainer {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = previewMaxHeight),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "preview-name") {
                     Text(
-                        text = stringResource(R.string.files_preview_no_bytes),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else if (previewLines != null) {
-                item(key = "preview-content-label") {
-                    Text(
-                        text = stringResource(
-                            if (isText) R.string.files_preview_text else R.string.files_preview_hex,
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = preview.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { heading() },
                     )
                 }
-                itemsIndexed(
-                    items = previewLines,
-                    key = { index, _ -> index },
-                    contentType = { _, _ -> "preview-line" },
-                ) { _, line ->
-                    Text(
-                        text = line,
-                        style = MaterialTheme.typography.bodySmall.monoTnum(),
-                    )
+                item(key = "preview-actions") {
+                    // Inline actions: copying is one tap + toast, no popup over the sheet.
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = { copyToClipboard(preview.name, previewPath) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            GlyphIcon(glyph = Glyph.Copy, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.files_preview_copy_path))
+                        }
+                        if (copyableText != null) {
+                            TextButton(
+                                onClick = { copyToClipboard(preview.name, copyableText) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                GlyphIcon(glyph = Glyph.File, size = 18.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.files_preview_copy_text))
+                            }
+                        }
+                    }
                 }
-                if (preview.truncated) {
-                    item(key = "preview-truncated") {
+                item(key = "preview-meta") {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            InfoRow(
+                                label = stringResource(R.string.files_preview_type),
+                                value = stringResource(
+                                    if (preview.isDirectory) {
+                                        R.string.files_preview_type_folder
+                                    } else {
+                                        R.string.files_preview_type_file
+                                    },
+                                ),
+                            )
+                            InfoRow(
+                                label = stringResource(R.string.files_preview_path),
+                                value = previewPath,
+                                monospaceValue = true,
+                            )
+                            InfoRow(
+                                label = stringResource(R.string.files_preview_size),
+                                value = DeviceIdentity.formatCapacity(preview.sizeBytes, numberLocale),
+                                monospaceValue = true,
+                            )
+                        }
+                    }
+                }
+                if (prepared != null && previewLines == null) {
+                    item(key = "preview-no-bytes") {
                         Text(
-                            text = stringResource(R.string.files_preview_truncated),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = stringResource(R.string.files_preview_no_bytes),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                } else if (previewLines != null) {
+                    item(key = "preview-content-label") {
+                        Text(
+                            text = stringResource(
+                                if (isText) R.string.files_preview_text else R.string.files_preview_hex,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
+                    itemsIndexed(
+                        items = previewLines,
+                        key = { index, _ -> index },
+                        contentType = { _, _ -> "preview-line" },
+                    ) { _, line ->
+                        Text(
+                            text = line,
+                            style = previewLineStyle,
+                        )
+                    }
+                    if (preview.truncated) {
+                        item(key = "preview-truncated") {
+                            Text(
+                                text = stringResource(R.string.files_preview_truncated),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -2955,5 +2960,3 @@ private fun sheetActionRow(
     }
 }
 
-private const val PREVIEW_TEXT_LINE_CHARS = 240
-private const val PREVIEW_HEX_BYTES_PER_LINE = 16
