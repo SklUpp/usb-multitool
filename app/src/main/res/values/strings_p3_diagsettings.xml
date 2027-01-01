@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostics_p3_gpt_mbr_reason">This drive uses MBR. GPT actions need a GPT partition table.</string>
+    <string name="diagnostics_p3_create_rescue_title">Create rescue backup</string>
+    <string name="diagnostics_p3_create_rescue_hint">Creates a new rescue folder with a disk image and a sector map in the chosen backup folder.</string>
+    <string name="diagnostics_p3_create_gpt_title">Create GPT copy</string>
+    <string name="diagnostics_p3_create_gpt_hint">Creates a new GPT copy file with the primary and backup GPT headers in the chosen backup folder.</string>
+    <string name="diagnostics_p3_perf_min">Min %1$s</string>
+    <string name="diagnostics_p3_perf_max">Max %1$s</string>
+</resources>

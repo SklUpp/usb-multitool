@@ -96,6 +96,7 @@ internal fun SettingsScreen(
             SectionCard(
                 title = stringResource(R.string.settings_about_title),
                 initiallyExpanded = false,
+                saveKey = "settings-about",
             ) {
                 val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

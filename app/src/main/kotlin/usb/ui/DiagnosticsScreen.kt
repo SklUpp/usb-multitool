@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +97,28 @@ internal fun normalizeDocumentPath(raw: String): String {
     return if (normalized.isEmpty()) "/" else "/" + normalized.joinToString("/")
 }
 
+/**
+ * Middle-ellipsizes a long path or file name so both ends stay visible: end
+ * ellipsis would hide the file name, which is the part the user picked it by.
+ */
+internal fun middleEllipsizedPath(path: String, maxLength: Int = 48): String {
+    require(maxLength >= 2) { "maxLength must be at least 2" }
+    if (path.length <= maxLength) return path
+    val keep = maxLength - 1
+    val headLength = (keep + 1) / 2
+    val tailLength = keep - headLength
+    return path.take(headLength) + "…" + path.takeLast(tailLength)
+}
+
+/** Why GPT-only actions stay off; MBR gets its own reason instead of a generic one. */
+internal enum class GptTableBlock { None, Mbr, NotGpt }
+
+internal fun gptTableBlock(scheme: usb.partition.TableScheme?): GptTableBlock = when (scheme) {
+    usb.partition.TableScheme.GPT -> GptTableBlock.None
+    usb.partition.TableScheme.MBR -> GptTableBlock.Mbr
+    else -> GptTableBlock.NotGpt
+}
+
 /** Filename only for a compact source row; null when nothing is selected. */
 private fun restoreFileName(uri: String?, displayName: String?): String? {
     displayName?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
@@ -136,7 +157,8 @@ private fun RestoreFileRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = fileName ?: stringResource(R.string.diagnostics_file_not_selected_short),
+                    text = fileName?.let { middleEllipsizedPath(it) }
+                        ?: stringResource(R.string.diagnostics_file_not_selected_short),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (fileName != null) FontWeight.Medium else FontWeight.Normal,
                     color = if (fileName != null) {
@@ -256,12 +278,13 @@ fun DiagnosticsScreen(
     onOpenSmartDetails: () -> Unit = {},
     onExportDiagnostics: (DiagnosticsExportFormat) -> Unit = {},
 ) {
-    var dangerExpanded by remember(state.device?.identity, state.device?.attachGeneration) {
+    var dangerExpanded by rememberSaveable(state.device?.identity, state.device?.attachGeneration) {
         mutableStateOf(false)
     }
     // The report carries the drive serial and the on-device log; export needs its own
-    // explicit confirmation instead of firing from the button directly.
-    var exportConfirmOpen by remember { mutableStateOf(false) }
+    // explicit confirmation instead of firing from the button directly. Saveable so a
+    // rotation with the confirmation open does not silently dismiss it.
+    var exportConfirmOpen by rememberSaveable { mutableStateOf(false) }
     // The merged card's pane and restore source survive rotation and scrolling. The picked
     // files themselves live in AppUiState, so switching panes never clears a selection.
     var restoreMode by rememberSaveable { mutableStateOf(false) }
@@ -470,9 +493,14 @@ fun DiagnosticsScreen(
                         )
                     } else {
                         Text(
-                            text = exfatPartition.name,
+                            text = middleEllipsizedPath(exfatPartition.name),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics {
+                                contentDescription = exfatPartition.name
+                            },
                         )
                     }
                     val checkForPartition = state.exfatCheckOutcome
@@ -533,6 +561,9 @@ fun DiagnosticsScreen(
                             text = reason,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
                         )
                     }
                     state.exfatCheckOutcome
@@ -601,13 +632,19 @@ fun DiagnosticsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 val f3Reason = if (!state.actionsEnabled) disabledActionReason(state) else null
-                FilledTonalButton(
+                // The probe writes test blocks across the medium, so it carries the
+                // warning accent instead of the neutral tonal treatment.
+                Button(
                     onClick = { onIntent(UiIntent.RequestF3Probe) },
                     enabled = f3Reason == null,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
                 ) {
                     GlyphIcon(glyph = Glyph.Pulse, size = 18.dp)
                     Spacer(Modifier.width(8.dp))
@@ -918,9 +955,11 @@ private fun BackupContent(
         state.backupFolderUri == null -> stringResource(R.string.msg_choose_backup_folder)
         else -> stringResource(R.string.msg_backup_folder_permission_lost)
     }
-    val gptTableReason =
-        if (state.partitionScheme == usb.partition.TableScheme.GPT) null
-        else stringResource(R.string.diagnostics_create_gpt_requires_gpt)
+    val gptTableReason = when (gptTableBlock(state.partitionScheme)) {
+        GptTableBlock.None -> null
+        GptTableBlock.Mbr -> stringResource(R.string.diagnostics_p3_gpt_mbr_reason)
+        GptTableBlock.NotGpt -> stringResource(R.string.diagnostics_create_gpt_requires_gpt)
+    }
     // One reason per action, in the order the user can fix it: drive, folder, table.
     val rescueCreateReason = noDeviceReason ?: folderReason
     val gptCreateReason = noDeviceReason ?: folderReason ?: gptTableReason
@@ -976,12 +1015,15 @@ private fun BackupContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = folderStatusText,
+                    text = middleEllipsizedPath(folderStatusText),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = folderStatusColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics {
+                        contentDescription = folderStatusText
+                    },
                 )
             }
             FilledTonalIconButton(
@@ -1007,15 +1049,15 @@ private fun BackupContent(
     }
     BackupActionCard(
         glyph = Glyph.Copy,
-        title = stringResource(R.string.diagnostics_backup_save_image_title),
-        explainer = stringResource(R.string.vd_diag_create_rescue_hint),
+        title = stringResource(R.string.diagnostics_p3_create_rescue_title),
+        explainer = stringResource(R.string.diagnostics_p3_create_rescue_hint),
         enabled = rescueCreateReason == null,
         onClick = { requestCreate(onStartRescueBackup) },
     )
     BackupActionCard(
         glyph = Glyph.Gpt,
-        title = stringResource(R.string.diagnostics_backup_save_gpt_title),
-        explainer = stringResource(R.string.vd_diag_create_gpt_hint),
+        title = stringResource(R.string.diagnostics_p3_create_gpt_title),
+        explainer = stringResource(R.string.diagnostics_p3_create_gpt_hint),
         enabled = gptCreateReason == null,
         onClick = { requestCreate(onCreateGptCopy) },
     )
@@ -1304,11 +1346,14 @@ private fun GptRepairCard(
     ) {
         // Live backup-GPT repair: RequestDestructive(GPT_REPAIR), never GPT_RESTORE.
         // Actions need a readable primary (not partitionTableDamaged). No backup-folder grant.
+        val tableBlock = gptTableBlock(state.partitionScheme)
         val repairReason = when {
             !state.actionsEnabled ->
                 disabledActionReason(state)
-            // MBR has no backup GPT to move; name the precondition instead of greying out.
-            state.partitionScheme != usb.partition.TableScheme.GPT ->
+            // MBR has no backup GPT to move; name the scheme instead of greying out.
+            tableBlock == GptTableBlock.Mbr ->
+                stringResource(R.string.diagnostics_p3_gpt_mbr_reason)
+            tableBlock == GptTableBlock.NotGpt ->
                 stringResource(R.string.msg_gpt_repair_requires_gpt)
             state.partitionTableDamaged ->
                 stringResource(R.string.diagnostics_gpt_repair_primary_damaged)
@@ -1446,24 +1491,23 @@ private fun DiagTile(
 @Composable
 private fun InspectionText(lines: List<String>) {
     // No inspection, no panel: an empty framed block reads as missing data and steals
-    // vertical space. The panel grows with its content up to 200 dp and scrolls inside
-    // that bound, independently of the screen's global scroll. Lines can be long (SMART
-    // attributes); a bounded LazyColumn with index keys keeps only visible rows composed.
+    // vertical space. Lines are bounded by the providers, so the panel simply grows
+    // with its content inside the screen scroll instead of nesting a second scroll.
+    // One polite live region announces a finished inspection once, not per line.
     if (lines.isEmpty()) return
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 200.dp),
-            contentPadding = PaddingValues(12.dp),
+                .padding(12.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Inspection lines can repeat verbatim; the index keeps every key unique.
-            itemsIndexed(lines, key = { index, _ -> index }) { _, line ->
+            lines.forEach { line ->
                 Text(
                     text = line,
                     style = MaterialTheme.typography.labelSmall,

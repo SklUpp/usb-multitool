@@ -81,6 +81,7 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
     SectionCard(
         title = stringResource(R.string.diagnostics_perf_title),
         initiallyExpanded = false,
+        saveKey = "settings-performance",
     ) {
         PerfSlider(
             title = stringResource(R.string.diagnostics_perf_scsi_title),
@@ -89,6 +90,14 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
             range = TransferTuning.MIN_SCSI_CHUNK_KIB..TransferTuning.MAX_SCSI_CHUNK_KIB,
             step = TransferTuning.SCSI_CHUNK_STEP_KIB,
             valueLabel = stringResource(R.string.diagnostics_perf_value_kib, scsiChunkKib),
+            minLabel = stringResource(
+                R.string.diagnostics_p3_perf_min,
+                stringResource(R.string.diagnostics_perf_value_kib, TransferTuning.MIN_SCSI_CHUNK_KIB),
+            ),
+            maxLabel = stringResource(
+                R.string.diagnostics_p3_perf_max,
+                stringResource(R.string.diagnostics_perf_value_kib, TransferTuning.MAX_SCSI_CHUNK_KIB),
+            ),
             defaultValue = TransferTuning.DEFAULT_SCSI_CHUNK_KIB,
             enabled = enabled,
             onValueChange = { scsiChunkKib = it },
@@ -111,6 +120,14 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
             range = TransferTuning.MIN_JNI_CAP_KIB..TransferTuning.MAX_JNI_CAP_KIB,
             step = TransferTuning.JNI_CAP_STEP_KIB,
             valueLabel = stringResource(R.string.diagnostics_perf_value_kib, jniCapKib),
+            minLabel = stringResource(
+                R.string.diagnostics_p3_perf_min,
+                stringResource(R.string.diagnostics_perf_value_kib, TransferTuning.MIN_JNI_CAP_KIB),
+            ),
+            maxLabel = stringResource(
+                R.string.diagnostics_p3_perf_max,
+                stringResource(R.string.diagnostics_perf_value_kib, TransferTuning.MAX_JNI_CAP_KIB),
+            ),
             defaultValue = TransferTuning.DEFAULT_JNI_CAP_KIB,
             enabled = enabled,
             onValueChange = { jniCapKib = it },
@@ -134,6 +151,20 @@ internal fun PerformanceSettingsSection(enabled: Boolean = true) {
                 TransferTuning.MIN_RESCUE_CHECKPOINT_MIB..TransferTuning.MAX_RESCUE_CHECKPOINT_MIB,
             step = TransferTuning.RESCUE_CHECKPOINT_STEP_MIB,
             valueLabel = stringResource(R.string.diagnostics_perf_value_mib, rescueCheckpointMib),
+            minLabel = stringResource(
+                R.string.diagnostics_p3_perf_min,
+                stringResource(
+                    R.string.diagnostics_perf_value_mib,
+                    TransferTuning.MIN_RESCUE_CHECKPOINT_MIB,
+                ),
+            ),
+            maxLabel = stringResource(
+                R.string.diagnostics_p3_perf_max,
+                stringResource(
+                    R.string.diagnostics_perf_value_mib,
+                    TransferTuning.MAX_RESCUE_CHECKPOINT_MIB,
+                ),
+            ),
             defaultValue = TransferTuning.DEFAULT_RESCUE_CHECKPOINT_MIB,
             enabled = enabled,
             onValueChange = { rescueCheckpointMib = it },
@@ -157,6 +188,8 @@ private fun PerfSlider(
     range: IntRange,
     step: Int,
     valueLabel: String,
+    minLabel: String,
+    maxLabel: String,
     defaultValue: Int,
     enabled: Boolean,
     onValueChange: (Int) -> Unit,
@@ -245,5 +278,21 @@ private fun PerfSlider(
                 .fillMaxWidth()
                 .semantics { contentDescription = title },
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = minLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = maxLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
