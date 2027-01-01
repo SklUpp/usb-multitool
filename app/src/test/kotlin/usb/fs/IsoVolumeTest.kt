@@ -29,6 +29,16 @@ class IsoVolumeTest {
     }
 
     @Test
+    fun trailingDotBeforeVersionSuffixIsTrimmed() {
+        // ISO9660 writes an empty extension as "FILE.;1": the version suffix must be
+        // stripped before trailing dots/spaces are trimmed, yielding "FILE".
+        val volume = IsoVolume(isoImage(jolietName = "FILE.;1", primaryName = "FILE.;1").device)
+
+        assertEquals(setOf("FILE"), volume.list("/").map { it.name }.toSet())
+        assertEquals(5L, volume.stat("/FILE").size)
+    }
+
+    @Test
     fun multiExtentFileReadsAcrossExtents() {
         val iso = isoImage(
             jolietName = "hello.txt",

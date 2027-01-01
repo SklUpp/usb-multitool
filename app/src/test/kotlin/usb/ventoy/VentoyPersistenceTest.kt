@@ -46,13 +46,23 @@ class VentoyPersistenceTest {
     }
 
     @Test
-    fun fat32RejectsFourGiBAndKeepsSmallerSizes() {
-        VentoyPersistence.validate(spec.copy(sizeMiB = 4095), FatKind.FAT32)
-        assertThrows(IllegalArgumentException::class.java) {
-            VentoyPersistence.validate(spec.copy(sizeMiB = 4096), FatKind.FAT32)
+    fun classicFatRejectsFourGiBAndKeepsSmallerSizes() {
+        // Every classic FAT kind carries the 4 GiB single-file ceiling.
+        for (kind in listOf(FatKind.FAT12, FatKind.FAT16, FatKind.FAT32, FatKind.UNKNOWN)) {
+            VentoyPersistence.validate(spec.copy(sizeMiB = 4095), kind)
+            val failure =
+                assertThrows(IllegalArgumentException::class.java) {
+                    VentoyPersistence.validate(spec.copy(sizeMiB = 4096), kind)
+                }
+            assertTrue(
+                "message must name the 4096 MiB ceiling and exFAT escape: ${failure.message}",
+                failure.message?.contains("4096 MiB") == true &&
+                    failure.message?.contains("EXFAT") == true,
+            )
         }
-        // Non-FAT32 filesystems do not carry the 4 GiB single-file ceiling.
-        VentoyPersistence.validate(spec.copy(sizeMiB = 4096), FatKind.FAT16)
+        // Only exFAT may hold a persistence file of 4096 MiB or more.
+        VentoyPersistence.validate(spec.copy(sizeMiB = 4096), FatKind.EXFAT)
+        VentoyPersistence.validate(spec.copy(sizeMiB = 8192), FatKind.EXFAT)
     }
 
     @Test

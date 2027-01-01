@@ -198,8 +198,8 @@ class IsoVolume(
             val decoded = if (special) "" else decodeName(rawName)
             val version = decoded.substringAfterLast(';', "").toIntOrNull() ?: 1
             val name = decoded
-                .trimEnd(' ', '.')
                 .substringBefore(';')
+                .trimEnd(' ', '.')
                 .takeIf { !special && it.isNotEmpty() && it != "." && it != ".." }
             if (name != null) {
                 val key = name.lowercase(java.util.Locale.ROOT)

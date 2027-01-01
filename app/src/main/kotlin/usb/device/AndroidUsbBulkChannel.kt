@@ -161,16 +161,21 @@ class AndroidUsbBulkChannel private constructor(
         buffer: ByteArray?,
         length: Int,
     ): Int {
-        ensureOpen()
-        return connection.controlTransfer(
-            requestType,
-            request,
-            value,
-            index,
-            buffer,
-            length,
-            BotConstants.TRANSFER_TIMEOUT_MS,
-        )
+        // Same lock as bulkTransfer/close: an endpoint-zero transfer must never
+        // interleave with a bulk data/CSW phase on this connection. The monitor
+        // is reentrant, so a caller already holding it cannot deadlock.
+        synchronized(lock) {
+            ensureOpen()
+            return connection.controlTransfer(
+                requestType,
+                request,
+                value,
+                index,
+                buffer,
+                length,
+                BotConstants.TRANSFER_TIMEOUT_MS,
+            )
+        }
     }
 
     override fun clearHaltIn() = clearHalt(inEndpoint)
@@ -199,20 +204,25 @@ class AndroidUsbBulkChannel private constructor(
     }
 
     private fun clearHalt(endpoint: UsbEndpoint) {
-        ensureOpen()
-        val result = connection.controlTransfer(
-            BotConstants.REQUEST_TYPE_ENDPOINT_OUT,
-            BotConstants.CLEAR_FEATURE,
-            BotConstants.ENDPOINT_HALT,
-            endpoint.address,
-            null,
-            0,
-            BotConstants.TRANSFER_TIMEOUT_MS,
-        )
-        if (result < 0) {
-            throw DiskException.IoFailure(
-                "Clear Feature HALT failed on ep 0x${endpoint.address.toString(16)}",
+        // Same lock as bulkTransfer/controlTransfer: clearing a halt mid-phase
+        // would corrupt the BOT transaction. Reentrant monitor, no deadlock
+        // if a caller already holds the lock.
+        synchronized(lock) {
+            ensureOpen()
+            val result = connection.controlTransfer(
+                BotConstants.REQUEST_TYPE_ENDPOINT_OUT,
+                BotConstants.CLEAR_FEATURE,
+                BotConstants.ENDPOINT_HALT,
+                endpoint.address,
+                null,
+                0,
+                BotConstants.TRANSFER_TIMEOUT_MS,
             )
+            if (result < 0) {
+                throw DiskException.IoFailure(
+                    "Clear Feature HALT failed on ep 0x${endpoint.address.toString(16)}",
+                )
+            }
         }
     }
 
@@ -240,6 +250,10 @@ class AndroidUsbBulkChannel private constructor(
     /**
      * A >16 KiB request moves one URB per chunk. If the kernel cannot serve
      * URBs, the channel permanently falls back to the 16 KiB bulkTransfer loop.
+     *
+     * Caller ([bulkTransfer]) already holds [lock]; this helper must not
+     * re-acquire it (the previous nested synchronized was redundant, though
+     * harmless because the monitor is reentrant).
      */
     private fun bulkTransferUrb(
         endpoint: UsbEndpoint,
@@ -247,68 +261,66 @@ class AndroidUsbBulkChannel private constructor(
         length: Int,
         timeoutMs: Int,
     ): Int {
-        synchronized(lock) {
-            val start = buffer.position()
-            val view = buffer.duplicate()
-            val scratch = urbScratch
-            var transferred = 0
-            while (transferred < length) {
-                val chunk = minOf(length - transferred, URB_MAX_TRANSFER)
-                if (endpoint.direction == UsbConstants.USB_DIR_OUT) {
-                    view.limit(start + transferred + chunk)
-                    view.position(start + transferred)
-                    scratch.clear()
-                    scratch.put(view)
-                }
-                val n = NativeUsbUrb.bulkTransfer(
-                    urbContext,
-                    connection.fileDescriptor,
-                    endpoint.address,
-                    scratch,
-                    chunk,
-                    timeoutMs,
-                    urbSubmitted,
-                )
-                if (n < 0) {
-                    val errno = -n
-                    // Only a pre-submission rejection is safe to replay. A completed
-                    // URB with a negative status must not be retried.
-                    if (urbSubmitted[0] == 0 && NativeUsbUrb.isUnsupported(errno)) {
-                        urbState = UrbState.DISABLED
-                        releaseUrbContext()
-                        buffer.position(start + transferred)
-                        return transferred + bulkTransferLegacy(
-                            endpoint,
-                            buffer,
-                            length - transferred,
-                            timeoutMs,
-                        )
-                    }
-                    throw DiskException.IoFailure(
-                        "bulkTransfer failed on ep 0x${endpoint.address.toString(16)} (errno $errno)",
+        val start = buffer.position()
+        val view = buffer.duplicate()
+        val scratch = urbScratch
+        var transferred = 0
+        while (transferred < length) {
+            val chunk = minOf(length - transferred, URB_MAX_TRANSFER)
+            if (endpoint.direction == UsbConstants.USB_DIR_OUT) {
+                view.limit(start + transferred + chunk)
+                view.position(start + transferred)
+                scratch.clear()
+                scratch.put(view)
+            }
+            val n = NativeUsbUrb.bulkTransfer(
+                urbContext,
+                connection.fileDescriptor,
+                endpoint.address,
+                scratch,
+                chunk,
+                timeoutMs,
+                urbSubmitted,
+            )
+            if (n < 0) {
+                val errno = -n
+                // Only a pre-submission rejection is safe to replay. A completed
+                // URB with a negative status must not be retried.
+                if (urbSubmitted[0] == 0 && NativeUsbUrb.isUnsupported(errno)) {
+                    urbState = UrbState.DISABLED
+                    releaseUrbContext()
+                    buffer.position(start + transferred)
+                    return transferred + bulkTransferLegacy(
+                        endpoint,
+                        buffer,
+                        length - transferred,
+                        timeoutMs,
                     )
                 }
-                if (n == 0) {
-                    // A standalone IN ZLP terminates the data phase, including when it
-                    // follows an exact multiple of the max packet size.
-                    if (endpoint.direction == UsbConstants.USB_DIR_IN) break
-                    throw DiskException.IoFailure("bulkTransfer returned 0 bytes")
-                }
-                if (endpoint.direction == UsbConstants.USB_DIR_IN) {
-                    scratch.clear()
-                    scratch.limit(n)
-                    view.limit(start + transferred + n)
-                    view.position(start + transferred)
-                    view.put(scratch)
-                }
-                transferred += n
-                // A short bulk IN packet ends the BOT data phase. The next IN
-                // URB would read the 13-byte CSW into the caller's buffer.
-                if (endpoint.direction == UsbConstants.USB_DIR_IN && n < chunk) break
+                throw DiskException.IoFailure(
+                    "bulkTransfer failed on ep 0x${endpoint.address.toString(16)} (errno $errno)",
+                )
             }
-            buffer.position(start + transferred)
-            return transferred
+            if (n == 0) {
+                // A standalone IN ZLP terminates the data phase, including when it
+                // follows an exact multiple of the max packet size.
+                if (endpoint.direction == UsbConstants.USB_DIR_IN) break
+                throw DiskException.IoFailure("bulkTransfer returned 0 bytes")
+            }
+            if (endpoint.direction == UsbConstants.USB_DIR_IN) {
+                scratch.clear()
+                scratch.limit(n)
+                view.limit(start + transferred + n)
+                view.position(start + transferred)
+                view.put(scratch)
+            }
+            transferred += n
+            // A short bulk IN packet ends the BOT data phase. The next IN
+            // URB would read the 13-byte CSW into the caller's buffer.
+            if (endpoint.direction == UsbConstants.USB_DIR_IN && n < chunk) break
         }
+        buffer.position(start + transferred)
+        return transferred
     }
 
     private fun urbFastPathAvailable(): Boolean {

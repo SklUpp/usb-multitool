@@ -3,6 +3,7 @@ package usb.fs
 import usb.device.BlockDevice
 import usb.device.DiskException
 import java.util.concurrent.CancellationException
+import usb.requireLinkedEngine
 
 /** f3's device classification, in upstream enum order. */
 enum class F3FakeType(val code: Int) {
@@ -66,7 +67,10 @@ object F3ProbeNative {
                     try {
                         System.loadLibrary("usb_native")
                     } catch (_: UnsatisfiedLinkError) {
-                        throw IllegalStateException("F3 engine not built into this APK")
+                        // Pure JVM test environments and APKs built without the
+                        // engine lack the shared library; the ensuing native
+                        // call is mapped to EngineMissingException("f3") by
+                        // requireLinkedEngine. Never throw IllegalStateException here.
                     }
                     nativeLoaded = true
                 }
@@ -102,6 +106,8 @@ object F3ProbeNative {
      * @throws F3ProbeException when the 2.25 GiB saved-block cap is exceeded.
      * @throws IllegalArgumentException for unsupported geometry.
      * @throws F3ProbeIoException on device I/O failure.
+     * @throws usb.EngineMissingException when the f3 engine is not linked
+     *   ([UnsatisfiedLinkError] from the native call is mapped by [requireLinkedEngine]).
      */
     fun probe(
         device: BlockDevice,
@@ -120,7 +126,7 @@ object F3ProbeNative {
         val spillDir = cacheDir
             ?: runCatching { System.getProperty("java.io.tmpdir") }.getOrNull()
 
-        val raw = try {
+        val raw = requireLinkedEngine("f3") {
             nativeProbe(
                 device,
                 sectorSize.toLong(),
@@ -128,8 +134,6 @@ object F3ProbeNative {
                 Callbacks(resetDevice, isCancelled, onProgress),
                 spillDir,
             )
-        } catch (_: UnsatisfiedLinkError) {
-            throw IllegalStateException("F3 engine not built into this APK")
         } ?: throw F3ProbeIoException("F3 probe returned no result", false)
 
         if (raw.isEmpty()) throw F3ProbeIoException("F3 probe returned an empty result", false)

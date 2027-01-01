@@ -8,10 +8,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.zip.GZIPOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -81,6 +84,29 @@ class ContentUriImageSourceTest {
         } finally {
             opened.close()
         }
+    }
+
+    @Test
+    fun httpImageUriIsRejectedWithoutNetwork() {
+        // P1.1: openRaw has no http/https branch. A bare fromUri(http) must fail
+        // fast with IOException instead of opening a network connection.
+        val failure = assertThrows(IOException::class.java) {
+            ImageSource.fromUri(Uri.parse("https://example.invalid/ubuntu.iso")).open()
+        }
+        assertTrue(failure.message.orEmpty().contains("not supported"))
+    }
+
+    @Test
+    fun unsupportedSchemeAndBareContentUriAreRejectedByFromUri() {
+        val ftp = assertThrows(IOException::class.java) {
+            ImageSource.fromUri(Uri.parse("ftp://example.invalid/stick.iso")).open()
+        }
+        assertTrue(ftp.message.orEmpty().contains("Unsupported"))
+        // content:// URIs go through fromContentUri(resolver), never openRaw by path.
+        val content = assertThrows(IOException::class.java) {
+            ImageSource.fromUri(Uri.parse("content://media/external/file/1")).open()
+        }
+        assertTrue(content.message.orEmpty().contains("Unsupported"))
     }
 
     private fun installProvider(

@@ -39,7 +39,7 @@ data class VentoyPersistenceSpec(
  * before returning and an existing config is copied to a unique backup first.
  */
 object VentoyPersistence {
-    /** Largest file a FAT32 volume can address (4 GiB - 1). */
+    /** Largest .dat below the 4096 MiB ceiling for classic FAT volumes (4 GiB - 1). */
     const val FAT32_MAX_DAT_BYTES: Long = 4_294_967_295L
 
     const val CONFIG_PATH: String = DEFAULT_VENTOY_CONFIG_PATH
@@ -57,10 +57,14 @@ object VentoyPersistence {
             } catch (overflow: ArithmeticException) {
                 throw IllegalArgumentException("persistence size overflows bytes", overflow)
             }
-        if (fatKind == FatKind.FAT32 && sizeBytes > FAT32_MAX_DAT_BYTES) {
+        // Classic FAT (FAT12/FAT16/FAT32/unknown) volumes carry the 4 GiB single-file
+        // ceiling; only exFAT may hold a persistence file of 4096 MiB or more. Sizes are
+        // whole MiB, so > FAT32_MAX_DAT_BYTES (4096 MiB - 1) is exactly ">= 4096 MiB".
+        if (fatKind != FatKind.EXFAT && sizeBytes > FAT32_MAX_DAT_BYTES) {
             throw IllegalArgumentException(
-                "FAT32 persistence files must be smaller than 4096 MiB " +
-                    "(requested ${spec.sizeMiB} MiB)",
+                "$fatKind persistence files must be smaller than 4096 MiB " +
+                    "(requested ${spec.sizeMiB} MiB); only EXFAT volumes can hold " +
+                    "a persistence file of 4096 MiB or more",
             )
         }
         val isoPath = canonicalPath(spec.isoPath, "image")

@@ -6,8 +6,6 @@ import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.zip.GZIPInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 
@@ -548,21 +546,23 @@ class ImageSource private constructor(
         private fun openRaw(uri: Uri): InputStream {
             val scheme = uri.scheme?.lowercase()
             return when (scheme) {
-                "http", "https" -> {
-                    val conn = URL(uri.toString()).openConnection() as HttpURLConnection
-                    conn.instanceFollowRedirects = true
-                    conn.connectTimeout = 15_000
-                    conn.readTimeout = 60_000
-                    conn.inputStream
-                }
                 "file" -> FileInputStream(
                     uri.path ?: throw IOException("File URI has no path: $uri"),
                 )
-                else -> {
+                null -> {
                     val path = uri.path
                         ?: throw IOException("Unsupported URI without path: $uri")
                     FileInputStream(path)
                 }
+                // HTTP(S) image sources are not supported (see README); content URIs go
+                // through fromContentUri with a resolver, never a bare file path.
+                else -> throw IOException(
+                    if (scheme == "http" || scheme == "https") {
+                        "HTTP(S) image sources are not supported: $uri"
+                    } else {
+                        "Unsupported image URI scheme \"$scheme\": $uri"
+                    },
+                )
             }
         }
         private fun queryFileSize(uri: Uri): Long? {

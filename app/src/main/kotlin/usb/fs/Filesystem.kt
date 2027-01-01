@@ -65,9 +65,22 @@ object Filesystem {
         if (oem(boot) == "EXFAT   " || oem(boot) == "NTFS    ") return false
         val fat16 = ascii(boot, 54, 8)
         val fat32 = ascii(boot, 82, 8)
-        return fat16.startsWith("FAT") || fat32.startsWith("FAT") ||
-            // BPB with valid bytes/sector and sectors/cluster, common for FAT images without FS type string
-            (u16(boot, 11) in setOf(512, 1024, 2048, 4096) && boot[13].toInt() and 0xFF != 0)
+        return fat16.startsWith("FAT") || fat32.startsWith("FAT") || isValidFatBpb(boot)
+    }
+
+    /**
+     * BPB fallback for FAT images without an FS type string: every field that a real
+     * FAT boot sector must carry is checked, so a random sector with a plausible
+     * bytes/sector value cannot pass as FAT.
+     */
+    private fun isValidFatBpb(boot: ByteArray): Boolean {
+        val sectorsPerCluster = boot[13].toInt() and 0xFF
+        return u16(boot, 11) in setOf(512, 1024, 2048, 4096) &&
+            sectorsPerCluster in 1..128 &&
+            (sectorsPerCluster and (sectorsPerCluster - 1)) == 0 &&
+            u16(boot, 14) > 0 &&
+            (boot[16].toInt() and 0xFF) in 1..2 &&
+            (boot[21].toInt() and 0xFF) >= 0xF0
     }
 
     private fun isNtfs(boot: ByteArray): Boolean =
