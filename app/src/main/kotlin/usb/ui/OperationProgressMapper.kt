@@ -13,11 +13,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import usb.multitool.R
 import usb.formatBinaryBytesPerSecond
 import usb.formatEtaDuration
+import usb.formatEtaDurationSpoken
 import usb.operation.DiskOperationPhase
 import usb.remainingSeconds
 
@@ -320,18 +322,34 @@ fun OperationInfo(
                 operation.state == OperationState.Queued
             val speed = operation.takeIf { active && it.bytesPerSecond > 0L }
                 ?.let { formatBinaryBytesPerSecond(it.bytesPerSecond, LocalAppNumberLocale.current) }
-            val eta = if (active) {
+            val etaSeconds = if (active) {
                 remainingSeconds(operation.bytesDone, operation.bytesTotal, operation.bytesPerSecond)
-                    ?.let { stringResource(R.string.op_eta, formatEtaDuration(it)) }
             } else {
                 null
             }
+            val eta = etaSeconds?.let { stringResource(R.string.op_eta, formatEtaDuration(it)) }
             val progressFacts = operationProgressFacts(metric, speed, eta)
+            val spokenFacts = etaSeconds?.let {
+                operationProgressFacts(
+                    metric,
+                    speed,
+                    stringResource(
+                        R.string.op_eta,
+                        formatEtaDurationSpoken(it, LocalAppNumberLocale.current),
+                    ),
+                )
+            }
             if (progressFacts.isNotEmpty()) {
                 Text(
                     text = progressFacts,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // TalkBack hears the spoken ETA, not the clock digits.
+                    modifier = if (!spokenFacts.isNullOrEmpty()) {
+                        Modifier.clearAndSetSemantics { contentDescription = spokenFacts }
+                    } else {
+                        Modifier
+                    },
                 )
             }
         }

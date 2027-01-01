@@ -2,7 +2,6 @@ package usb.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
@@ -55,6 +54,8 @@ internal fun ShellHeader(
     onOpenStatus: () -> Unit,
     onRequestEject: () -> Unit,
     onRequestEjectRescan: () -> Unit,
+    /** Transient feedback (serial copied) on the shell snackbar channel, not a Toast. */
+    onShowSnackbar: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -167,11 +168,7 @@ internal fun ShellHeader(
                                     clipboard?.setPrimaryClip(
                                         ClipData.newPlainText(serialClipLabel, serial),
                                     )
-                                    Toast.makeText(
-                                        context,
-                                        serialCopiedLabel,
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
+                                    onShowSnackbar(serialCopiedLabel)
                                 },
                             )
                         }

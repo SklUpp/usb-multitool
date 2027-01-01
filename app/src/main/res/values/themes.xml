@@ -5,4 +5,12 @@
     <style name="Theme.UsbMultitool" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#FFFBFE</item>
     </style>
+
+    <!-- Splash host for MainActivity: brand icon on the light launch background,
+         then the plain app theme above. values-night mirrors the dark background. -->
+    <style name="Theme.UsbMultitool.Splash" parent="@style/Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FFFBFE</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.UsbMultitool</item>
+    </style>
 </resources>

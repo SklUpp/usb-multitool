@@ -1827,7 +1827,6 @@ private fun PersistenceIsoDialog(
     val images = filterPersistenceImages(isoCandidates)
     AppAlertDialog(
         onDismissRequest = { wizard.isoDialog = false },
-        modifier = Modifier.imePadding(),
         title = { AppDialogTitle(stringResource(R.string.ventoy_persistence_iso)) },
         text = {
             if (state.windowsIsoCandidates == null) {
@@ -1938,7 +1937,6 @@ private fun PersistenceDatDialog(
     val valid = trimmed.isNotBlank() && trimmed.startsWith("/") && ".." !in trimmed
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.imePadding(),
         title = { AppDialogTitle(stringResource(R.string.ventoy_persistence_dat)) },
         text = {
             AppDialogScrollBody(maxHeight = 240.dp) {
@@ -1990,7 +1988,6 @@ private fun ShaVerifyDialog(
     }
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.imePadding(),
         title = { AppDialogTitle(stringResource(R.string.ventoy_sha_verify_title)) },
         text = {
             AppDialogScrollBody(maxHeight = 360.dp, spacing = 10.dp) {

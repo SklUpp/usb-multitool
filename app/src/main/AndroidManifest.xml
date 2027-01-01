@@ -23,6 +23,7 @@
         android:localeConfig="@xml/locales_config">
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.UsbMultitool.Splash"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|fontScale|smallestScreenSize"
             android:exported="true"
             android:launchMode="singleTop"

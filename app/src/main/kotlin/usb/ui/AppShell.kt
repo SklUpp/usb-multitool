@@ -133,6 +133,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -180,11 +181,22 @@ import java.util.Locale
  * content with its own continue/back controls, and Back routes to the reducer cancel,
  * which refuses while a copy runs or a confirmation is open.
  * - Status details live in a centred dialog opened from the active bar or the header
- *   overflow menu whenever an operation or status message exists: title Status,
+ *   overflow menu whenever an operation or a non-idle status message exists: title Status,
  *   operation name, compact status (≤2 lines), temporary operation journal in the shared
  *   journal format (no device-summary padding), two-step cancel when running; closing
  *   never cancels.
  */
+/**
+ * Whether the status-details entry point exists. A bare idle "Ready" message is not
+ * a status worth opening: it must not make the header entry clickable into a dialog
+ * that only repeats it. Any operation, or any other status message, qualifies.
+ */
+internal fun shellHasStatusDetails(state: AppUiState): Boolean {
+    if (state.operation != null) return true
+    val message = state.statusMessage ?: return false
+    return (message as? UiMessage.Key)?.key != UiMessageKey.Ready
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppShell(
@@ -281,7 +293,7 @@ fun AppShell(
         // drop a stale open dialog when both disappear.
         var statusDialogOpen by rememberSaveable { mutableStateOf(false) }
         var runningExitDialog by rememberSaveable { mutableStateOf(false) }
-        val hasStatusDetails = state.operation != null || state.statusMessage != null
+        val hasStatusDetails = shellHasStatusDetails(state)
         LaunchedEffect(hasStatusDetails) {
             if (!hasStatusDetails) statusDialogOpen = false
         }
@@ -318,6 +330,7 @@ fun AppShell(
         // One snackbar host owns all transient shell feedback. Sequence/token markers are
         // saveable so a rotation or process restore does not repeat a shown message.
         val snackbarHostState = remember { SnackbarHostState() }
+        val shellScope = rememberCoroutineScope()
         var lastStatusSnackbarSequence by rememberSaveable { mutableStateOf(Long.MIN_VALUE) }
         var lastTerminalSnackbarToken by rememberSaveable { mutableStateOf(0L) }
         val journalSnackbarAction = stringResource(R.string.log_screen_title)
@@ -562,6 +575,9 @@ fun AppShell(
                             onOpenStatus = { statusDialogOpen = true },
                             onRequestEject = requestEject,
                             onRequestEjectRescan = requestEjectRescan,
+                            onShowSnackbar = { message ->
+                                shellScope.launch { snackbarHostState.showSnackbar(message) }
+                            },
                         )
                     }
                 }
@@ -710,11 +726,21 @@ fun AppShell(
                                 enabled = entry.enabled,
                                 icon = { TabIcon(entry.tab) },
                                 label = {
-                                    Text(
-                                        text = entry.tab.title(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    // Fixed-height bar: cap the label font scale so
+                                    // text does not clip at system fontScale 2.0.
+                                    val density = LocalDensity.current
+                                    CompositionLocalProvider(
+                                        LocalDensity provides Density(
+                                            density.density,
+                                            navigationTabLabelFontScale(density.fontScale),
+                                        ),
+                                    ) {
+                                        Text(
+                                            text = entry.tab.title(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 },
                                 alwaysShowLabel = true,
                             )
@@ -1207,14 +1233,13 @@ private fun EfiWriteDecisionDialog(
         startLba,
         sectorCount,
     )
-    AppAlertDialog(
+    // AppFormDialog owns the scrolling body inside the adaptive 92% panel: a long
+    // device identity or partition name at a large font scale scrolls instead of
+    // pushing the actions off a short window.
+    AppFormDialog(
         onDismissRequest = { onIntent(UiIntent.DismissDecision) },
+        dismissOnClickOutside = true,
         title = { AppDialogTitle(stringResource(R.string.efi_confirm_title)) },
-        text = {
-            AppDialogScrollBody {
-                Text(text = body, style = MaterialTheme.typography.bodyMedium)
-            }
-        },
         confirmButton = {
             AppDialogActionButton(
                 text = stringResource(R.string.action_confirm),
@@ -1231,7 +1256,9 @@ private fun EfiWriteDecisionDialog(
                 onClick = { onIntent(UiIntent.DismissDecision) },
             )
         },
-    )
+    ) {
+        Text(text = body, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 @Composable
@@ -1452,6 +1479,9 @@ private fun RunningExitAlertDialog(
 /**
  * Minimal status details for the active operation: title, state, current progress and at
  * most the integrity/failure fact. The journal is a separate screen, never duplicated here.
+ * Hosted by [AppListDialog] so the panel height adapts to the window (92% cap, footer
+ * always visible) instead of a fixed-height alert body that can leave the screen on
+ * short landscape windows.
  */
 @Composable
 private fun StatusDialog(
@@ -1477,8 +1507,9 @@ private fun StatusDialog(
         op?.takeIf { it.state.isTerminal() }?.let { onIntent(UiIntent.OperationCleared(it.token)) }
         onDismiss()
     }
-    AppAlertDialog(
+    AppListDialog(
         onDismissRequest = closeAndRetire,
+        dismissOnClickOutside = true,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AppDialogTitle(
@@ -1489,45 +1520,6 @@ private fun StatusDialog(
                     Text(
                         text = it,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        },
-        text = {
-            AppDialogScrollBody(
-                maxHeight = 280.dp,
-                spacing = 8.dp,
-            ) {
-                facts?.let { current ->
-                    if (running) {
-                        current.progress?.takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                    current.readback?.takeIf { it.isNotBlank() }?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = current.readbackTone.contentColor(),
-                        )
-                    }
-                    current.result?.takeIf { it.isNotBlank() }?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = current.resultTone.contentColor(),
-                        )
-                    }
-                }
-                if (!statusAlreadyShown && statusLine != null) {
-                    Text(
-                        text = statusLine,
-                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -1548,7 +1540,52 @@ private fun StatusDialog(
                 onClick = closeAndRetire,
             )
         },
-    )
+    ) {
+        facts?.let { current ->
+            if (running) {
+                current.progress?.takeIf { it.isNotBlank() }?.let { progress ->
+                    item(key = "progress") {
+                        Text(
+                            text = progress,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            // TalkBack hears the spoken ETA, not the clock digits.
+                            modifier = Modifier.clearAndSetSemantics {
+                                contentDescription = current.progressSpoken ?: progress
+                            },
+                        )
+                    }
+                }
+            }
+            current.readback?.takeIf { it.isNotBlank() }?.let { readback ->
+                item(key = "readback") {
+                    Text(
+                        text = readback,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = current.readbackTone.contentColor(),
+                    )
+                }
+            }
+            current.result?.takeIf { it.isNotBlank() }?.let { result ->
+                item(key = "result") {
+                    Text(
+                        text = result,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = current.resultTone.contentColor(),
+                    )
+                }
+            }
+        }
+        if (!statusAlreadyShown && statusLine != null) {
+            item(key = "status") {
+                Text(
+                    text = statusLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
     cancelTarget?.let { target ->
         AppAlertDialog(
             onDismissRequest = { cancelTarget = null },
@@ -1808,7 +1845,13 @@ private fun LogScreen(
                 Icon(
                     painter = painterResource(R.drawable.ic_delete_sweep_outlined),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // Clearing the whole journal is destructive even though it only
+                    // opens a confirmation: keep the error accent outside the dialog.
+                    tint = if (lines.isNotEmpty()) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                    },
                     modifier = Modifier.size(20.dp),
                 )
             }

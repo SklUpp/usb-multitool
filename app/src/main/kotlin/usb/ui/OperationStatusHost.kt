@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +36,7 @@ import java.util.Locale
 import kotlinx.coroutines.flow.StateFlow
 import usb.formatBinaryBytesPerSecond
 import usb.formatEtaDuration
+import usb.formatEtaDurationSpoken
 import usb.multitool.R
 import usb.remainingSeconds
 import usb.image.ReadbackProblem
@@ -72,6 +74,8 @@ internal data class OperationStatusFacts(
     val name: String,
     val state: String,
     val progress: String?,
+    /** [progress] with the ETA clock replaced by spoken words for TalkBack. */
+    val progressSpoken: String?,
     val readback: String?,
     val readbackTone: StatusTone,
     val result: String?,
@@ -148,6 +152,8 @@ internal fun UiMessage.isErrorStatus(): Boolean = when (this) {
         UiMessageKey.VentoyIsoCandidatesLoadFailed,
         UiMessageKey.VentoyImageLinksLoadFailed,
         UiMessageKey.VentoyBindingsLoadFailed,
+        UiMessageKey.TraceExportFailed,
+        UiMessageKey.DiagnosticsExportFailed,
         -> true
         else -> false
     }
@@ -215,6 +221,11 @@ private fun computeOperationStatusFacts(
         if (running) remainingSeconds(op.bytesDone, op.bytesTotal, op.bytesPerSecond) else null
     val eta = etaSeconds?.let { resources.getString(R.string.op_eta, formatEtaDuration(it)) }
     val progress = operationProgressFacts(metric, speed, eta).takeIf { it.isNotEmpty() }
+    val spokenEta = etaSeconds?.let {
+        resources.getString(R.string.op_eta, formatEtaDurationSpoken(it, numberLocale))
+    }
+    val progressSpoken =
+        operationProgressFacts(metric, speed, spokenEta).takeIf { it.isNotEmpty() }
     // Data-integrity result: stays visible after the operation ends, unlike a snackbar.
     val readback = op.rawWriteResult?.let { result ->
         val text = when (val verdict = result.readback) {
@@ -270,6 +281,7 @@ private fun computeOperationStatusFacts(
         name = name,
         state = stateLabel,
         progress = progress,
+        progressSpoken = progressSpoken,
         readback = readback?.first,
         readbackTone = readback?.second ?: StatusTone.Neutral,
         result = result,
@@ -333,6 +345,9 @@ internal fun ActiveOperationBar(
     val detail = listOfNotNull(facts.state, facts.progress)
         .filter { it.isNotEmpty() }
         .joinToString(FACT_SEPARATOR)
+    val spokenDetail = listOfNotNull(facts.state, facts.progressSpoken)
+        .filter { it.isNotEmpty() }
+        .joinToString(FACT_SEPARATOR)
     val openDetailsLabel = stringResource(R.string.shell_status_open_details)
     val progressDescription = stringResource(R.string.shell_status_progress)
     val cancelable = OperationPresentation.isCancelable(operation)
@@ -386,6 +401,12 @@ internal fun ActiveOperationBar(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            // TalkBack hears the spoken ETA, not the clock digits.
+                            modifier = if (spokenDetail.isNotEmpty()) {
+                                Modifier.clearAndSetSemantics { contentDescription = spokenDetail }
+                            } else {
+                                Modifier
+                            },
                         )
                     }
                 }

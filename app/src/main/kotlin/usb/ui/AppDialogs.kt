@@ -59,8 +59,8 @@ internal fun AppAlertDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        // Keep the dialog above the IME; nested imePadding call sites consume the same
-        // insets and stay idempotent.
+        // Single IME owner for alert dialogs: callers must not add their own
+        // imePadding to the modifier, or the inset is applied twice.
         modifier = modifier.imePadding(),
         properties = properties,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

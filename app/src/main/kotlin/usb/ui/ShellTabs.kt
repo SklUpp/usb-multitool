@@ -240,6 +240,14 @@ internal fun ShellTabs(
     }
 }
 
+/**
+ * Font scale applied to navigation-bar labels. The bar keeps a fixed height, so at
+ * system fontScale 2.0 full-size labels clip; capping the label's effective scale
+ * keeps icon plus label inside the bar while staying legible. Pure for unit tests.
+ */
+internal fun navigationTabLabelFontScale(fontScale: Float): Float =
+    fontScale.coerceIn(0.85f, 1.3f)
+
 @Composable
 internal fun ShellTab.title(): String =
     when (this) {

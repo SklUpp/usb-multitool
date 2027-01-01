@@ -3113,6 +3113,7 @@ private fun FileActionSheet(
                 label = stringResource(R.string.action_delete),
                 glyph = Glyph.Trash,
                 enabled = canWrite,
+                // Destructive accent already on the entry point, not only in confirm.
                 destructive = true,
                 blockedReason = effectiveWriteBlockedReason,
                 onClick = onDelete,

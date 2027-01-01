@@ -423,6 +423,15 @@ enum class UiMessageKey {
     VentoyControlValueNotAllowed,
     /** Args = duplicated key. */
     VentoyControlDuplicateKey,
+
+    /** Trace export to the picked file finished (snackbar channel, not a Toast). */
+    TraceExported,
+    /** Trace export to the picked file failed. */
+    TraceExportFailed,
+    /** Diagnostics report export to the picked file finished. */
+    DiagnosticsExportDone,
+    /** Diagnostics report export to the picked file failed. */
+    DiagnosticsExportFailed,
 }
 
 /**

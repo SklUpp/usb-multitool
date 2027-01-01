@@ -12,7 +12,8 @@ fun formatBinaryBytesPerSecond(bytesPerSecond: Long, locale: Locale = Locale.US)
     val mib = kib / 1024.0
     if (mib < 1024.0) return String.format(locale, if (ru) "%.2f МиБ/с" else "%.2f MiB/s", mib)
     val gib = mib / 1024.0
-    return String.format(locale, if (ru) "%.2f ГиБ/с" else "%.2f GiB/s", gib)
+    if (gib < 1024.0) return String.format(locale, if (ru) "%.2f ГиБ/с" else "%.2f GiB/s", gib)
+    return String.format(locale, if (ru) "%.2f ТиБ/с" else "%.2f TiB/s", gib / 1024.0)
 }
 /** Binary byte count; default stays deterministic for host tests, UI passes app locale. */
 fun formatBinarySize(bytes: Long, locale: Locale = Locale.US): String {
@@ -23,7 +24,9 @@ fun formatBinarySize(bytes: Long, locale: Locale = Locale.US): String {
     if (kib < 1024.0) return String.format(locale, if (ru) "%.1f КиБ" else "%.1f KiB", kib)
     val mib = kib / 1024.0
     if (mib < 1024.0) return String.format(locale, if (ru) "%.2f МиБ" else "%.2f MiB", mib)
-    return String.format(locale, if (ru) "%.2f ГиБ" else "%.2f GiB", mib / 1024.0)
+    val gib = mib / 1024.0
+    if (gib < 1024.0) return String.format(locale, if (ru) "%.2f ГиБ" else "%.2f GiB", gib)
+    return String.format(locale, if (ru) "%.2f ТиБ" else "%.2f TiB", gib / 1024.0)
 }
 /**
  * Whole seconds left from [bytesDone] to [bytesTotal] at [bytesPerSecond].
@@ -35,6 +38,39 @@ fun remainingSeconds(bytesDone: Long, bytesTotal: Long, bytesPerSecond: Long): L
     val remaining = bytesTotal - bytesDone.coerceAtLeast(0L)
     if (remaining <= 0L) return null
     return (remaining - 1L) / bytesPerSecond + 1L
+}
+
+/**
+ * Word form of [formatEtaDuration] for TalkBack: a clock label such as `1:05:09` is
+ * read digit by digit, while `1 hour, 5 minutes, 9 seconds` states the remaining time
+ * directly. Zero units are omitted; a zero ETA says so instead of returning empty.
+ * Locale branches mirror the unit labels above (no Android resources in this file).
+ */
+fun formatEtaDurationSpoken(totalSeconds: Long, locale: Locale = Locale.US): String {
+    require(totalSeconds >= 0L) { "ETA must be non-negative" }
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    val ru = locale.language == "ru"
+    fun unit(value: Long, enOne: String, enOther: String, ruOne: String, ruFew: String, ruMany: String): String =
+        if (ru) {
+            val form = when {
+                value % 100L in 11L..14L -> ruMany
+                value % 10L == 1L -> ruOne
+                value % 10L in 2L..4L -> ruFew
+                else -> ruMany
+            }
+            "$value $form"
+        } else {
+            "$value ${if (value == 1L) enOne else enOther}"
+        }
+    val parts = listOfNotNull(
+        if (hours > 0L) unit(hours, "hour", "hours", "час", "часа", "часов") else null,
+        if (minutes > 0L) unit(minutes, "minute", "minutes", "минута", "минуты", "минут") else null,
+        if (seconds > 0L) unit(seconds, "second", "seconds", "секунда", "секунды", "секунд") else null,
+    )
+    if (parts.isEmpty()) return if (ru) "0 секунд" else "0 seconds"
+    return parts.joinToString(", ")
 }
 
 /** Numeric clock label; the surrounding sentence stays a localized resource. */

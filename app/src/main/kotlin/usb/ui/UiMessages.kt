@@ -301,6 +301,12 @@ fun UiMessage.localized(): String =
             UiMessageKey.ConfirmXmlOverwrite ->
                 stringResource(R.string.msg_confirm_xml_overwrite)
             UiMessageKey.LogCopied -> stringResource(R.string.msg_log_copied)
+            UiMessageKey.TraceExported -> stringResource(R.string.msg_trace_exported)
+            UiMessageKey.TraceExportFailed -> stringResource(R.string.msg_trace_export_failed)
+            UiMessageKey.DiagnosticsExportDone ->
+                stringResource(R.string.diagnostics_export_done)
+            UiMessageKey.DiagnosticsExportFailed ->
+                stringResource(R.string.diagnostics_export_failed)
             UiMessageKey.SettingsSourceInvalid ->
                 stringResource(R.string.msg_settings_source_invalid)
             UiMessageKey.SettingsSourceStale ->

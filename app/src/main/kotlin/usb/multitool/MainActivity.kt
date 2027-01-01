@@ -9,10 +9,10 @@ import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.core.view.WindowInsetsControllerCompat
 import android.provider.OpenableColumns
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -23,6 +23,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
@@ -232,11 +233,13 @@ class MainActivity : ComponentActivity() {
                     } ?: error("cannot open the export target")
                 }.isSuccess
             }
-            Toast.makeText(
-                this@MainActivity,
-                if (written) R.string.msg_trace_exported else R.string.msg_trace_export_failed,
-                Toast.LENGTH_SHORT,
-            ).show()
+            viewModel.onIntent(
+                UiIntent.Status(
+                    UiMessage.Key(
+                        if (written) UiMessageKey.TraceExported else UiMessageKey.TraceExportFailed,
+                    ),
+                ),
+            )
         }
     }
 
@@ -250,11 +253,17 @@ class MainActivity : ComponentActivity() {
                     } ?: error("cannot open the export target")
                 }.isSuccess
             }
-            Toast.makeText(
-                this@MainActivity,
-                if (written) R.string.diagnostics_export_done else R.string.diagnostics_export_failed,
-                Toast.LENGTH_SHORT,
-            ).show()
+            viewModel.onIntent(
+                UiIntent.Status(
+                    UiMessage.Key(
+                        if (written) {
+                            UiMessageKey.DiagnosticsExportDone
+                        } else {
+                            UiMessageKey.DiagnosticsExportFailed
+                        },
+                    ),
+                ),
+            )
         }
     }
 
@@ -1013,13 +1022,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Set on IO once [usb.diagnostics.PerformancePreferences.load] has applied the knobs. */
+    @Volatile private var performancePreferencesLoaded = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Hold the launch splash until ui_prefs (ViewModel startupDone) and the
+        // performance knobs are both applied, so first paint never flashes the
+        // default theme/language/transfer tuning. The deadline bounds the hold if
+        // a startup read ever stalls.
+        val splashScreen = installSplashScreen()
+        val splashStartedAt = SystemClock.uptimeMillis()
         super.onCreate(savedInstanceState)
+        splashScreen.setKeepOnScreenCondition {
+            val startupReady = performancePreferencesLoaded && viewModel.startupDone
+            !startupReady && SystemClock.uptimeMillis() - splashStartedAt < SPLASH_MAX_WAIT_MS
+        }
         configureSystemBars(resolveDarkTheme())
         // Transfer knobs are read once per operation, so persisted values must be live
         // before the first disk action; the SharedPreferences read stays off the main thread.
         pickerEventsScope.launch(Dispatchers.IO) {
-            usb.diagnostics.PerformancePreferences.load(applicationContext)
+            try {
+                usb.diagnostics.PerformancePreferences.load(applicationContext)
+            } finally {
+                performancePreferencesLoaded = true
+            }
         }
         // Restored so a configuration change during a running operation does not prompt again.
         notificationPermissionRequested =
@@ -1392,10 +1418,11 @@ class MainActivity : ComponentActivity() {
             notificationPermissionRequested = true
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        // MANAGE_EXTERNAL_STORAGE stays declared in the manifest only; the app never asks
-        // for it at startup because Ventoy assets and downloads are app-private now.
     }
     companion object {
+        /** Upper bound for holding the splash screen on startup preferences. */
+        private const val SPLASH_MAX_WAIT_MS = 3_000L
+
         private const val STATE_NOTIFICATION_PERMISSION_REQUESTED =
             "usb.multitool.NOTIFICATION_PERMISSION_REQUESTED"
         private const val STATE_RECONCILE_ATTACHMENT_ON_START =
