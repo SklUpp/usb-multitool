@@ -51,8 +51,28 @@ class VentoyDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundInternal()
         val requestToken = intent?.getLongExtra(EXTRA_REQUEST_TOKEN, -1L) ?: -1L
+        if (!startForegroundInternal()) {
+            // The platform refused foreground promotion (background start):
+            // fail this requester gracefully instead of crashing, and leave
+            // the service stopped rather than started-but-never-foreground.
+            if (intent?.action == ACTION_CANCEL) {
+                activeToken?.let { _events.tryEmit(VentoyDownloadEvent.Cancelled(it)) }
+            } else {
+                val token = activeToken ?: requestToken.takeIf { it >= 0L }
+                if (token != null) {
+                    _events.tryEmit(
+                        VentoyDownloadEvent.Failed(
+                            token,
+                            "Cannot start the Ventoy download in the foreground.",
+                        ),
+                    )
+                }
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_CANCEL) {
             val token = activeToken
             if (token != null && (requestToken < 0L || requestToken == token)) {
@@ -96,6 +116,11 @@ class VentoyDownloadService : Service() {
                 ),
             )
         }
+        // Remove the foreground state and stop *now*, synchronously: the
+        // runDownload finally also does this, but its cancellation unwind (and
+        // any in-flight store/network cleanup) is async and may land after the
+        // platform timeout kill. Never rely on that finally alone here.
+        stopForeground(STOP_FOREGROUND_REMOVE)
         // Unconditional: a later busy start may have raised the last startId, and must not
         // keep this already-timed-out service alive into the platform's timeout crash.
         stopSelf()
@@ -203,7 +228,12 @@ class VentoyDownloadService : Service() {
         }
     }
 
-    private fun startForegroundInternal() {
+    /**
+     * Promotes the service to foreground; false when the platform refused with
+     * `ForegroundServiceStartNotAllowedException` (background start on API 31+).
+     * Any other failure still propagates — only that refusal is graceful.
+     */
+    private fun startForegroundInternal(): Boolean {
         val notification =
             Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle(getString(R.string.app_name))
@@ -212,14 +242,20 @@ class VentoyDownloadService : Service() {
                 .setOngoing(true)
                 .setContentIntent(mainActivityIntent())
                 .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            return true
+        } catch (failure: RuntimeException) {
+            if (isForegroundServiceStartNotAllowed(failure)) return false
+            throw failure
         }
     }
 
@@ -355,6 +391,16 @@ class VentoyDownloadService : Service() {
             )
         val events: SharedFlow<VentoyDownloadEvent> = _events.asSharedFlow()
 
+        /**
+         * True only for `android.app.ForegroundServiceStartNotAllowedException`
+         * (API 31+). The SDK guard keeps the API-31 class reference from ever
+         * being resolved on API 28–30, where the type does not exist and the
+         * platform cannot throw it.
+         */
+        internal fun isForegroundServiceStartNotAllowed(failure: Throwable): Boolean =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                failure is android.app.ForegroundServiceStartNotAllowedException
+
         /** Starts the foreground download; a running download keeps its first request. */
         fun start(context: Context, requestToken: Long, upstreamVersion: String?) {
             val app = context.applicationContext
@@ -363,11 +409,24 @@ class VentoyDownloadService : Service() {
                     putExtra(EXTRA_REQUEST_TOKEN, requestToken)
                     putExtra(EXTRA_UPSTREAM_VERSION, upstreamVersion)
                 }
-            if (Build.VERSION.SDK_INT >= 26) {
-                app.startForegroundService(intent)
-            } else {
-                @Suppress("DEPRECATION")
-                app.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    app.startForegroundService(intent)
+                } else {
+                    @Suppress("DEPRECATION")
+                    app.startService(intent)
+                }
+            } catch (failure: RuntimeException) {
+                // Background start refusal: the ViewModel already published a
+                // Queued operation for this token, so answer it with the normal
+                // failure event instead of crashing the caller.
+                if (!isForegroundServiceStartNotAllowed(failure)) throw failure
+                _events.tryEmit(
+                    VentoyDownloadEvent.Failed(
+                        requestToken,
+                        "Cannot start the Ventoy download in the foreground.",
+                    ),
+                )
             }
         }
 
@@ -379,11 +438,21 @@ class VentoyDownloadService : Service() {
                     action = ACTION_CANCEL
                     putExtra(EXTRA_REQUEST_TOKEN, requestToken)
                 }
-            if (Build.VERSION.SDK_INT >= 26) {
-                app.startForegroundService(intent)
-            } else {
-                @Suppress("DEPRECATION")
-                app.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    app.startForegroundService(intent)
+                } else {
+                    @Suppress("DEPRECATION")
+                    app.startService(intent)
+                }
+            } catch (failure: RuntimeException) {
+                if (!isForegroundServiceStartNotAllowed(failure)) throw failure
+                // Delivering the cancel intent is refused; stopService is
+                // allowed from the background and tears the download down.
+                // Answer with the same terminal Cancelled event the service
+                // itself would have emitted.
+                app.stopService(intent)
+                _events.tryEmit(VentoyDownloadEvent.Cancelled(requestToken))
             }
         }
     }

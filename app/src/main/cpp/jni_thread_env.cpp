@@ -6,6 +6,7 @@ thread_local ThreadDetacher tls_detacher;
 
 JNIEnv *env_for(JavaVM *jvm)
 {
+	if (!jvm) return nullptr;
 	JNIEnv *env = nullptr;
 	jint status = jvm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6);
 	if (status == JNI_OK) return env;

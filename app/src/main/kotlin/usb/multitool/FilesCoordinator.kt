@@ -15,7 +15,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import usb.device.TransferTuning
 import usb.files.AttachmentPin
@@ -82,6 +85,9 @@ class FilesCoordinator(
     private var parkedBatchWork: ParkedFilesBatch? = null
     private var currentHandle: OperationHandle? = null
     private var searchJob: Job? = null
+
+    /** Serializes name scans so a cancelled scan keeps its turn until it releases the session lock. */
+    private val searchMutex = Mutex()
 
     fun clearParked() {
         parkedBatchWork = null
@@ -186,9 +192,17 @@ class FilesCoordinator(
     /**
      * Bounded recursive name search under [rootPath]: BFS to depth 3, at most
      * [SEARCH_MAX_DIRS] folders and [SEARCH_MAX_HITS] matches. A new query cancels
-     * the previous job; answers carry the list freshness fields and are dropped
-     * by the reducer when stale. Runs off the operation runner so search never
-     * publishes operation progress.
+     * the previous job; scans serialize on [searchMutex], so a cancelled scan that
+     * only observes cancellation between directory listings still finishes and
+     * releases the session lock before the next scan try-locks it (otherwise the
+     * replacement would falsely refuse and publish an empty result). Answers carry
+     * the list freshness fields and are dropped by the reducer when stale.
+     * Runs off the operation runner so search never
+     * publishes operation progress, but the scan itself takes the session lock
+     * (non-blocking, via [FilesOperationRunner.withLockOrNull]): while it runs,
+     * close/openAfterCloseClaimed and running files operations cannot interleave
+     * with the volume it reads, and when the lock is busy the search refuses
+     * quietly with an empty result — no operation banner, no error status.
      */
     fun search(query: String, rootPath: String) {
         searchJob?.cancel()
@@ -206,41 +220,56 @@ class FilesCoordinator(
         }
         val pin = pin()
         searchJob = scope.launch {
-            val hits = withContext(Dispatchers.IO) {
-                runCatching {
-                    val vol = volume.read(pin, partitionId)
-                    val result = mutableListOf<usb.ui.FilesSearchHit>()
-                    val queue = ArrayDeque<Pair<String, Int>>()
-                    queue.add(rootPath to 0)
-                    var dirsVisited = 0
-                    while (queue.isNotEmpty() &&
-                        result.size < SEARCH_MAX_HITS &&
-                        dirsVisited < SEARCH_MAX_DIRS
-                    ) {
-                        if (!isActive) break
-                        val (dir, depth) = queue.removeFirst()
-                        dirsVisited++
-                        val entries = runCatching { FilesOperations.list(vol, dir) }
-                            .getOrDefault(emptyList())
-                        for (entry in entries) {
-                            val fileEntry = entry.toFileEntry()
-                            if (fileEntry.name.contains(query, ignoreCase = true)) {
-                                result += usb.ui.FilesSearchHit(fileEntry, dir)
+            // Serialize scans with a coordinator-wide mutex rather than joining the
+            // previous job: a cancelled scan only observes cancellation between
+            // directory listings while it still holds the session lock, and rapid
+            // query chains can cancel the waiter before it joins the blocked scan.
+            // The mutex is released only when the scan finishes, so every
+            // replacement queues behind it and its try-lock then succeeds instead
+            // of publishing a false empty result.
+            searchMutex.withLock {
+                ensureActive()
+                val hits = withContext(Dispatchers.IO) {
+                    // Captured here: the try-lock body below is a plain lambda without
+                    // this coroutine's receiver, but cancellation stays cooperative.
+                    val stillActive: () -> Boolean = { isActive }
+                    runner.withLockOrNull {
+                        runCatching {
+                            val vol = volume.read(pin, partitionId)
+                            val result = mutableListOf<usb.ui.FilesSearchHit>()
+                            val queue = ArrayDeque<Pair<String, Int>>()
+                            queue.add(rootPath to 0)
+                            var dirsVisited = 0
+                            while (queue.isNotEmpty() &&
+                                result.size < SEARCH_MAX_HITS &&
+                                dirsVisited < SEARCH_MAX_DIRS
+                            ) {
+                                if (!stillActive()) break
+                                val (dir, depth) = queue.removeFirst()
+                                dirsVisited++
+                                val entries = runCatching { FilesOperations.list(vol, dir) }
+                                    .getOrDefault(emptyList())
+                                for (entry in entries) {
+                                    val fileEntry = entry.toFileEntry()
+                                    if (fileEntry.name.contains(query, ignoreCase = true)) {
+                                        result += usb.ui.FilesSearchHit(fileEntry, dir)
+                                    }
+                                    if (result.size >= SEARCH_MAX_HITS) break
+                                    if (fileEntry.isDirectory && depth < SEARCH_MAX_DEPTH) {
+                                        queue.add(fatChildPath(dir, fileEntry.name) to depth + 1)
+                                    }
+                                }
                             }
-                            if (result.size >= SEARCH_MAX_HITS) break
-                            if (fileEntry.isDirectory && depth < SEARCH_MAX_DEPTH) {
-                                queue.add(fatChildPath(dir, fileEntry.name) to depth + 1)
-                            }
-                        }
-                    }
-                    result
-                }.getOrDefault(emptyList())
+                            result
+                        }.getOrDefault(emptyList())
+                    } ?: emptyList()
+                }
+                intents(
+                    UiIntent.FilesSearchResults(
+                        query, rootPath, hits, generation, identity, partitionId, attachGen,
+                    ),
+                )
             }
-            intents(
-                UiIntent.FilesSearchResults(
-                    query, rootPath, hits, generation, identity, partitionId, attachGen,
-                ),
-            )
         }
     }
 

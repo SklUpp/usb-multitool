@@ -65,8 +65,9 @@ object ExtFs {
         }
         try {
             val err = IntArray(1)
-            val handle =
+            val handle = requireLinkedEngine("lwext4") {
                 nativeMount(device, device.sectorSize, device.sectorCount.toLong(), readOnly, err)
+            }
             if (handle == 0L) {
                 throw when (err[0]) {
                     16 /* EBUSY */ -> ExtException(
@@ -91,14 +92,22 @@ object ExtFs {
             require(!openVolumes.containsKey(device)) {
                 "EXT mkfs refused while a volume on this device is still mounted"
             }
+            require(!mountingDevices.containsKey(device)) {
+                "EXT mkfs refused while a mount is in progress on this device"
+            }
+            mountingDevices[device] = true
         }
-        ensureNative()
-        require(device.sectorSize in 512..4096)
-        require(device.sectorCount > 0uL)
-        val rc = requireLinkedEngine("lwext4") {
-            nativeMkfs(device, device.sectorSize, device.sectorCount.toLong(), label)
+        try {
+            ensureNative()
+            require(device.sectorSize in 512..4096)
+            require(device.sectorCount > 0uL)
+            val rc = requireLinkedEngine("lwext4") {
+                nativeMkfs(device, device.sectorSize, device.sectorCount.toLong(), label)
+            }
+            if (rc != 0) throw ExtException("EXT mkfs failed (rc=$rc)")
+        } finally {
+            synchronized(registryLock) { mountingDevices.remove(device) }
         }
-        if (rc != 0) throw ExtException("EXT mkfs failed (rc=$rc)")
     }
 
     fun probe(device: BlockDevice): Boolean {

@@ -13,6 +13,13 @@ import usb.operation.DiskOperation
 class FilesOperationRunner(
     private val session: FilesVolumeSession,
 ) {
+    /**
+     * Non-blocking session-lock entry for read-only probes that must never race
+     * close/open or a running files operation (Files search): [body] runs under
+     * the session lock only when it is free, otherwise null is returned and
+     * nothing ran. See [FilesVolumeSession.withLockOrNull].
+     */
+    fun <T> withLockOrNull(body: () -> T): T? = session.withLockOrNull(body)
     fun create(
         name: String,
         bytesTotal: Long = -1L,

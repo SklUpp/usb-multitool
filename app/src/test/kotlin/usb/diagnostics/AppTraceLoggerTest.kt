@@ -69,6 +69,23 @@ class AppTraceLoggerTest {
     }
 
     @Test
+    fun redactsMultilineXmlPasswordValue() {
+        // Autounattend files are pretty-printed: tags and value on separate
+        // lines. The (?s) flag must let the match cross those newlines.
+        val multiline =
+            "<Password>\n  <Value>multi-line-secret</Value>\n</Password>"
+        val redacted = redactTrace(multiline)
+        assertFalse(redacted.contains("multi-line-secret"))
+        assertTrue(redacted.contains("<redacted>"))
+
+        val splitValue =
+            "<AdminPassword>\n<Value>\nsplit-secret\n</Value>\n</AdminPassword>"
+        val redactedSplit = redactTrace(splitValue)
+        assertFalse(redactedSplit.contains("split-secret"))
+        assertTrue(redactedSplit.contains("<redacted>"))
+    }
+
+    @Test
     fun concurrentWritesKeepWholeLines() {
         val root = tempDir()
         val logger = AppTraceLogger(root)

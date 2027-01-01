@@ -140,17 +140,39 @@ static int dev_op_close(struct ntfs_device *dev)
     return 0;
 }
 
+static int dev_total_bytes(const NtfsDeviceContext *ctx, uint64_t *out_total)
+{
+    if (ctx->sector_size == 0 || ctx->sector_count > UINT64_MAX / ctx->sector_size) return -1;
+    *out_total = ctx->sector_count * ctx->sector_size;
+    return 0;
+}
+
 static s64 dev_op_seek(struct ntfs_device *dev, s64 offset, int whence)
 {
     NtfsDeviceContext *ctx = (NtfsDeviceContext *)dev->d_private;
-    s64 total = (s64)(ctx->sector_count * ctx->sector_size);
+    uint64_t total_u64;
+    if (dev_total_bytes(ctx, &total_u64) != 0 || total_u64 > (uint64_t)INT64_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+    s64 total = (s64)total_u64;
     s64 np = ctx->pos;
 
     if (whence == SEEK_SET) {
         np = offset;
     } else if (whence == SEEK_CUR) {
+        if ((offset > 0 && np > INT64_MAX - offset) ||
+            (offset < 0 && np < INT64_MIN - offset)) {
+            errno = EINVAL;
+            return -1;
+        }
         np += offset;
     } else if (whence == SEEK_END) {
+        if ((offset > 0 && total > INT64_MAX - offset) ||
+            (offset < 0 && total < INT64_MIN - offset)) {
+            errno = EINVAL;
+            return -1;
+        }
         np = total + offset;
     } else {
         errno = EINVAL;
@@ -174,27 +196,28 @@ static s64 dev_op_pread(struct ntfs_device *dev, void *buf, s64 count, s64 offse
     }
     if (count == 0) return 0;
 
-    uint64_t total = ctx->sector_count * ctx->sector_size;
-    if (ctx->sector_count > 0 && (uint64_t)offset >= total) {
-        return 0; /* EOF */
+    uint64_t total;
+    if (dev_total_bytes(ctx, &total) != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    uint32_t ss = ctx->sector_size;
+    uint8_t bounce[4096];
+    if (ss > sizeof(bounce)) {
+        errno = ENOMEM;
+        return -1;
     }
     if (ctx->sector_count > 0) {
+        if ((uint64_t)offset >= total) return 0; /* EOF */
         uint64_t available = total - (uint64_t)offset;
         if ((uint64_t)count > available) {
             count = available > INT64_MAX ? INT64_MAX : (s64)available;
         }
     }
-    uint32_t ss = ctx->sector_size;
     uint64_t first_lba = (uint64_t)offset / ss;
     uint32_t first_offset = (uint32_t)((uint64_t)offset % ss);
     uint64_t last_byte = (uint64_t)offset + (uint64_t)count - 1;
     uint64_t last_lba = last_byte / ss;
-    uint8_t bounce[4096];
-
-    if (ss > sizeof(bounce)) {
-        errno = ENOMEM;
-        return -1;
-    }
 
     if (first_lba == last_lba) {
         if (first_offset == 0 && (uint32_t)count == ss) {
@@ -260,23 +283,28 @@ static s64 dev_op_pwrite(struct ntfs_device *dev, const void *buf, s64 count, s6
     }
     if (count == 0) return 0;
 
-    uint64_t total = ctx->sector_count * ctx->sector_size;
-    if (ctx->sector_count > 0 && (uint64_t)offset + (uint64_t)count > total) {
+    uint64_t total;
+    if (dev_total_bytes(ctx, &total) != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    /* Overflow-safe end check: offset + count itself could wrap. */
+    if ((uint64_t)offset > total || (uint64_t)count > total - (uint64_t)offset) {
         errno = ENOSPC;
         return -1;
     }
 
     uint32_t ss = ctx->sector_size;
-    uint64_t first_lba = (uint64_t)offset / ss;
-    uint32_t first_offset = (uint32_t)((uint64_t)offset % ss);
-    uint64_t last_byte = (uint64_t)offset + (uint64_t)count - 1;
-    uint64_t last_lba = last_byte / ss;
     uint8_t bounce[4096];
-
     if (ss > sizeof(bounce)) {
         errno = ENOMEM;
         return -1;
     }
+    uint64_t first_lba = (uint64_t)offset / ss;
+    uint32_t first_offset = (uint32_t)((uint64_t)offset % ss);
+    /* Safe: count >= 1 and offset + count <= total <= UINT64_MAX here. */
+    uint64_t last_byte = (uint64_t)offset + (uint64_t)count - 1;
+    uint64_t last_lba = last_byte / ss;
 
     if (first_lba == last_lba) {
         if (first_offset == 0 && (uint32_t)count == ss) {
@@ -374,8 +402,13 @@ static int dev_op_sync(struct ntfs_device *dev)
 static int dev_op_stat(struct ntfs_device *dev, struct stat *buf)
 {
     NtfsDeviceContext *ctx = (NtfsDeviceContext *)dev->d_private;
+    uint64_t total;
+    if (dev_total_bytes(ctx, &total) != 0 || total > (uint64_t)INT64_MAX) {
+        errno = EOVERFLOW;
+        return -1;
+    }
     memset(buf, 0, sizeof(*buf));
-    buf->st_size = (off_t)(ctx->sector_count * ctx->sector_size);
+    buf->st_size = (off_t)total;
     buf->st_blksize = (blksize_t)ctx->sector_size;
     buf->st_mode = S_IFBLK | 0644;
     return 0;
@@ -386,7 +419,12 @@ static int dev_op_ioctl(struct ntfs_device *dev, unsigned long request, void *ar
     NtfsDeviceContext *ctx = (NtfsDeviceContext *)dev->d_private;
 #ifdef BLKGETSIZE64
     if (request == BLKGETSIZE64 && argp) {
-        *(uint64_t *)argp = ctx->sector_count * ctx->sector_size;
+        uint64_t total;
+        if (dev_total_bytes(ctx, &total) != 0) {
+            errno = EINVAL;
+            return -1;
+        }
+        *(uint64_t *)argp = total;
         return 0;
     }
 #endif
@@ -1398,9 +1436,16 @@ int ntfs_engine_clear_dirty(uint64_t block_handle, const char *confirmation_toke
 
     v->vol->flags &= ~VOLUME_IS_DIRTY;
     int rc = ntfs_volume_write_flags(v->vol, v->vol->flags);
-    ntfs_umount(v->vol, 0);
+    /* Report sync/umount failures too: clearing the in-memory flag is not
+     * enough if the writeback never reached the medium (mirrors set-label). */
+    int sync_rc = 0;
+    if (v->vol->dev) sync_rc = ntfs_device_sync(v->vol->dev);
+    int umount_rc = ntfs_umount(v->vol, 0);
     free(v);
-    return (rc == 0) ? 0 : -EIO;
+    if (rc != 0) return -EIO;
+    if (sync_rc != 0) return -EIO;
+    if (umount_rc != 0) return -EIO;
+    return 0;
 }
 
 int ntfs_engine_mkfs(uint64_t block_handle, const char *label, bool quick)

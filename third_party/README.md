@@ -39,9 +39,10 @@ patches remain separate from the adapter code and are applied by the fetch scrip
 
 ## lwext4
 
-- URL: https://github.com/gkostka/lwext4/archive/58bcf89a121b72d4fb66334f1693d3b30e4cb9c5.tar.gz
-- Revision: commit **58bcf89a121b72d4fb66334f1693d3b30e4cb9c5** (master tip recorded 2022-09-22)
-- Tag fallback: `v1.0.0` (`890484c72dbb321535127625c3686e51f1f424b9`) if the tip moves
+- URL: https://github.com/gkostka/lwext4/archive/b2d8fe025940cf4091fc40334aedd64d56034cdc.tar.gz
+- Revision: commit **b2d8fe025940cf4091fc40334aedd64d56034cdc** (master, 2026-11-21)
+- Fallback: none. The fetch fails closed if the pinned commit cannot be fetched; the old `v1.0.0` tag predates the security fixes below and is never used.
+- Security fixes included upstream: superblock geometry validation at mount (PR #111, `b9c842f`), block-bitmap bounds in `ext4_fs_init_block_bitmap` (`ext4_fs_bitmap_mark_block` range check + `bit_max > bitmap_bits` guard + `ext4_fs_mark_bitmap_end`), `lb_size == 0` refusal in `ext4_block_set_lb_size`, and `ext4_fwrite` refusal when `fpos` is past EOF (#115, `add39bb`)
 - Unpack into: `third_party/lwext4/`
 - License: GPL-2.0-or-later
 - Local patches (via `scripts/fetch-third-party.sh`): `scripts/patches/lwext4-umount-teardown-on-fini-fail.patch` — `ext4_umount` always tears down in-memory mountpoint/bcache when `ext4_fs_fini` fails so free of the blockdev cannot UAF on remount.
@@ -74,8 +75,8 @@ patches remain separate from the adapter code and are applied by the fetch scrip
   are checked against the SHA-256 pins in `third_party/fatfs/NOTICE` (same values live at the top of the script).
 - ntfs-3g, lwext4, F3: fetched through git and the checkout must satisfy
   `git rev-parse HEAD` == the pinned commit below, so a moved tag or branch is
-  refused. lwext4 falls back to the pinned `v1.0.0` commit when the pinned
-  commit is no longer fetchable.
+  refused. lwext4 has no tag fallback: if the pinned commit is not fetchable
+  the fetch fails closed rather than using the vulnerable `v1.0.0` tag.
 - ddrescue: upstream publishes only a GPG signature, so there is no digest to
   pin; the script skips the unpack unless a verified digest is supplied with
   `DDRESCUE_SHA256=<64 hex> scripts/fetch-third-party.sh`.

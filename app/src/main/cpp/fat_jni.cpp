@@ -139,12 +139,15 @@ jstring to_jstring(JNIEnv *env, const char *s)
 				continue;
 			}
 			for (int i = 1; i <= need; i++) cp = (cp << 6) | (p[i] & 0x3F);
-			p += need + 1;
 			if (cp < min_value || cp > 0x10FFFF ||
 					(cp >= 0xD800 && cp <= 0xDFFF)) {
+				/* Byte-by-byte substitution: replace only the lead byte;
+				 * each continuation byte is replaced on its own iteration. */
 				u16.push_back(static_cast<jchar>(0xFFFD));
+				p++;
 				continue;
 			}
+			p += need + 1;
 		}
 		if (cp <= 0xFFFF) {
 			u16.push_back(static_cast<jchar>(cp));
@@ -157,21 +160,28 @@ jstring to_jstring(JNIEnv *env, const char *s)
 	return env->NewString(u16.data(), static_cast<jsize>(u16.size()));
 }
 
-std::string from_jstring(JNIEnv *env, jstring s)
+/* Java UTF-16 -> standard UTF-8. Returns false on embedded NUL or unpaired
+ * surrogates: a NUL would silently truncate every C-string consumer and an
+ * unpaired surrogate would encode as invalid CESU-8, so both fail closed. */
+bool from_jstring(JNIEnv *env, jstring s, std::string &out)
 {
-	if (!s) return {};
+	out.clear();
+	if (!s) return true;
 	jsize len = env->GetStringLength(s);
 	const jchar *chars = env->GetStringChars(s, nullptr);
-	if (!chars) return {};
-	std::string out;
-	for (jsize i = 0; i < len; i++) {
+	if (!chars) return false;
+	bool ok = true;
+	for (jsize i = 0; i < len && ok; i++) {
 		uint32_t cp = chars[i];
-		if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < len) {
+		if (cp == 0) { ok = false; break; }
+		if (cp >= 0xD800 && cp <= 0xDBFF) {
+			if (i + 1 >= len) { ok = false; break; }
 			uint32_t low = chars[i + 1];
-			if (low >= 0xDC00 && low <= 0xDFFF) {
-				cp = 0x10000 + (((cp - 0xD800) << 10) | (low - 0xDC00));
-				i++;
-			}
+			if (low < 0xDC00 || low > 0xDFFF) { ok = false; break; }
+			cp = 0x10000 + (((cp - 0xD800) << 10) | (low - 0xDC00));
+			i++;
+		} else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+			ok = false; break;
 		}
 		if (cp < 0x80) {
 			out.push_back(static_cast<char>(cp));
@@ -190,7 +200,8 @@ std::string from_jstring(JNIEnv *env, jstring s)
 		}
 	}
 	env->ReleaseStringChars(s, chars);
-	return out;
+	if (!ok) out.clear();
+	return ok;
 }
 
 constexpr jint kMaxFatReadLength = 8 * 1024 * 1024; // 8 MiB (matches MAX_FAT_EXT_IO_BYTES)
@@ -238,6 +249,16 @@ void throw_fat(JNIEnv *env, const char *cls, const char *msg)
 		env->ThrowNew(c, msg);
 		env->DeleteLocalRef(c);
 	}
+}
+
+/* Convert a Java string or fail with IllegalArgumentException (NUL/unpaired surrogate). */
+bool jstring_or_throw(JNIEnv *env, jstring s, std::string &out)
+{
+	if (from_jstring(env, s, out)) return true;
+	if (env->ExceptionCheck()) return false;
+	throw_fat(env, "java/lang/IllegalArgumentException",
+		  "string contains NUL or unpaired surrogate");
+	return false;
 }
 
 void note_cleanup_suppressed(JNIEnv *env, jthrowable pending, const char *msg)
@@ -399,7 +420,8 @@ extern "C" JNIEXPORT jobjectArray JNICALL
 Java_usb_fs_FatFsNative_nativeList(JNIEnv *env, jclass, jlong volume, jstring path)
 try
 {
-	std::string p = from_jstring(env, path);
+	std::string p;
+	if (!jstring_or_throw(env, path, p)) return nullptr;
 	size_t count = 0;
 	int rc = fat_engine_list(static_cast<uint64_t>(volume), p.c_str(), nullptr, 0, &count);
 	if (rc != 0) {
@@ -468,7 +490,8 @@ extern "C" JNIEXPORT jobject JNICALL
 Java_usb_fs_FatFsNative_nativeStat(JNIEnv *env, jclass, jlong volume, jstring path)
 try
 {
-	std::string p = from_jstring(env, path);
+	std::string p;
+	if (!jstring_or_throw(env, path, p)) return nullptr;
 	FatStat st{};
 	int rc = fat_engine_stat(static_cast<uint64_t>(volume), p.c_str(), &st);
 	if (rc != 0) {
@@ -507,7 +530,8 @@ extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeMkdir(JNIEnv *env, jclass, jlong volume, jstring path)
 try
 {
-	std::string p = from_jstring(env, path);
+	std::string p;
+	if (!jstring_or_throw(env, path, p)) return;
 	int rc = fat_engine_mkdir(static_cast<uint64_t>(volume), p.c_str());
 	if (rc != 0) throw_fat(env, "usb/fs/FatFsException", ("mkdir failed: " + std::to_string(rc)).c_str());
 }
@@ -519,7 +543,8 @@ extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeDelete(JNIEnv *env, jclass, jlong volume, jstring path)
 try
 {
-	std::string p = from_jstring(env, path);
+	std::string p;
+	if (!jstring_or_throw(env, path, p)) return;
 	int rc = fat_engine_delete(static_cast<uint64_t>(volume), p.c_str());
 	if (rc != 0) throw_fat(env, "usb/fs/FatFsException", ("delete failed: " + std::to_string(rc)).c_str());
 }
@@ -531,8 +556,8 @@ extern "C" JNIEXPORT void JNICALL
 Java_usb_fs_FatFsNative_nativeRename(JNIEnv *env, jclass, jlong volume, jstring from, jstring to)
 try
 {
-	std::string a = from_jstring(env, from);
-	std::string b = from_jstring(env, to);
+	std::string a, b;
+	if (!jstring_or_throw(env, from, a) || !jstring_or_throw(env, to, b)) return;
 	int rc = fat_engine_rename(static_cast<uint64_t>(volume), a.c_str(), b.c_str());
 	if (rc != 0) throw_fat(env, "usb/fs/FatFsException", ("rename failed: " + std::to_string(rc)).c_str());
 }
@@ -545,7 +570,8 @@ Java_usb_fs_FatFsNative_nativeRead(JNIEnv *env, jclass, jlong volume, jstring pa
 				   jint length)
 try
 {
-	std::string p = from_jstring(env, path);
+	std::string p;
+	if (!jstring_or_throw(env, path, p)) return nullptr;
 	if (length < 0 || length > kMaxFatReadLength) {
 		throw_fat(env, "usb/fs/FatFsException",
 			  length < 0 ? "negative length" : "length exceeds maximum read size");
@@ -582,7 +608,8 @@ Java_usb_fs_FatFsNative_nativeWrite(JNIEnv *env, jclass, jlong volume, jstring p
 					    jboolean exclusiveCreate)
 try
 {
-	std::string p = from_jstring(env, path);
+	std::string p;
+	if (!jstring_or_throw(env, path, p)) return -1;
 	if (!data) {
 		throw_fat(env, "usb/fs/FatFsException", "null data");
 		return -1;
@@ -650,7 +677,8 @@ try
 	ctx.cancelled_mid = cancelled_mid;
 	ctx.progress_mid = progress_mid;
 
-	std::string p = from_jstring(env, path);
+	std::string p;
+	if (!jstring_or_throw(env, path, p)) return;
 	int rc = fat_engine_allocate_filled_file(static_cast<uint64_t>(volume), p.c_str(),
 						 static_cast<uint64_t>(size),
 						 static_cast<unsigned char>(fill),
@@ -704,17 +732,11 @@ Java_usb_fs_FatFsNative_nativeFormatFileAsExt4(JNIEnv *env, jclass, jlong volume
 						jstring persistenceConfContent)
 try
 {
-	std::string p = from_jstring(env, path);
-	std::string l = from_jstring(env, label);
-	std::string pc;
+	std::string p, l, pc;
+	if (!jstring_or_throw(env, path, p) || !jstring_or_throw(env, label, l)) return;
 	const char *pc_ptr = nullptr;
 	if (persistenceConfContent) {
-		pc = from_jstring(env, persistenceConfContent);
-		if (pc.find('\0') != std::string::npos) {
-			throw_fat(env, "java/lang/IllegalArgumentException",
-				  "persistence.conf content contains NUL");
-			return;
-		}
+		if (!jstring_or_throw(env, persistenceConfContent, pc)) return;
 		pc_ptr = pc.c_str();
 	}
 	int rc = fat_engine_format_file_as_ext4(static_cast<uint64_t>(volume), p.c_str(),
@@ -785,7 +807,8 @@ Java_usb_fs_FatFsNative_nativeSetLabel(JNIEnv *env, jclass, jlong blockHandle, j
 				       jlong sectorCount, jstring label)
 try
 {
-	std::string text = from_jstring(env, label);
+	std::string text;
+	if (!jstring_or_throw(env, label, text)) return;
 	int rc = fat_engine_set_label(static_cast<uint64_t>(blockHandle),
 				      static_cast<uint32_t>(sectorSize),
 				      static_cast<uint64_t>(sectorCount), text.c_str());

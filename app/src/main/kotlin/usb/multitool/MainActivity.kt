@@ -51,7 +51,6 @@ import usb.ui.UiIntent
 import usb.ui.UiMessage
 import usb.ui.UiMessageKey
 import usb.ui.WindowsImportPickerCoordinator
-import usb.diagnostics.AppTraceLogger
 import usb.diagnostics.Diagnostics
 import usb.diagnostics.redactTrace
 import usb.ui.FilesBatchSelection
@@ -220,7 +219,10 @@ class MainActivity : ComponentActivity() {
         pickerEventsScope.launch {
             val written = withContext(Dispatchers.IO) {
                 runCatching {
-                    val traceText = AppTraceLogger(filesDir).snapshot()
+                    // The ViewModel's live logger: snapshot() flushes its queued
+                    // events first; a fresh instance would miss everything still
+                    // buffered in the VM logger's actor.
+                    val traceText = viewModel.traceLogger.snapshot()
                     val text = traceText.ifBlank {
                         redactTrace(fallbackLines.joinToString("\n"))
                     }

@@ -3,6 +3,7 @@ package usb.fs
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import usb.EngineMissingException
 import usb.device.BlockDevice
 
 /**
@@ -36,8 +37,10 @@ class ExtFsMountDefaultTest {
             ExtFs.mount(dev) // omit readOnly → default true
         } catch (_: ExtException) {
             // native present but image invalid / dirty — OK
+        } catch (_: EngineMissingException) {
+            // host JVM / engine not linked — OK
         } catch (_: UnsatisfiedLinkError) {
-            // host JVM — OK
+            // legacy host JVM — OK
         }
         assertEquals(0, dev.writeCount)
     }

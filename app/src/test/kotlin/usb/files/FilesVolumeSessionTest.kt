@@ -52,6 +52,47 @@ class FilesVolumeSessionTest {
         )
 
     @Test
+    fun withLockOrNullAcquiresWhenFree() {
+        val session = pinnedSession { _, _ -> error("must not open") }
+        assertEquals("value", session.withLockOrNull { "value" })
+    }
+
+    @Test
+    fun withLockOrNullRefusesWhileAnotherThreadHoldsLock() {
+        val session = pinnedSession { _, _ -> error("must not open") }
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = Thread {
+            session.withLock {
+                entered.countDown()
+                release.await(15, TimeUnit.SECONDS)
+            }
+        }
+        holder.start()
+        try {
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            // Deterministic: the holder cannot release while blocked on the
+            // latch, so the try-lock must refuse without queueing.
+            var ran = false
+            assertNull(session.withLockOrNull { ran = true; "acquired" })
+            assertFalse("body must not run when refused", ran)
+        } finally {
+            release.countDown()
+        }
+        holder.join(10_000)
+        assertFalse(holder.isAlive)
+        assertEquals("after", session.withLockOrNull { "after" })
+    }
+
+    @Test
+    fun withLockOrNullReentersOnHoldingThread() {
+        val session = pinnedSession { _, _ -> error("must not open") }
+        session.withLock {
+            assertEquals("inner", session.withLockOrNull { "inner" })
+        }
+    }
+
+    @Test
     fun closeReturnsNullWhenNothingOpen() {
         val session = pinnedSession { _, _ -> error("must not open") }
         assertNull(session.close())

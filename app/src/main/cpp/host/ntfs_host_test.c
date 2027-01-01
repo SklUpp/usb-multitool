@@ -418,6 +418,15 @@ int main(int argc, char **argv)
     assert(rc != 0);
     printf("PASS: invalid confirmation token correctly rejected\n");
 
+    /* 10b. A failed device sync during clear-dirty must be reported, not
+     * swallowed. The flag write itself may land; the engine must still fail
+     * closed so the caller does not treat the volume as cleanly cleared. */
+    fctx.fail_sync = 1000000;
+    rc = ntfs_engine_clear_dirty(bhandle, "CONFIRM_NTFS_CLEAR_DIRTY");
+    fctx.fail_sync = 0;
+    assert(rc != 0);
+    printf("PASS: clear dirty reports device sync failure\n");
+
     /* 11. Clear dirty flag (ntfsfix equivalent) */
     rc = ntfs_engine_clear_dirty(bhandle, "CONFIRM_NTFS_CLEAR_DIRTY");
     assert(rc == 0);

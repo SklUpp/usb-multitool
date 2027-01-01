@@ -25,6 +25,11 @@ object PartitionWriter {
     fun commit(disk: BlockDevice, table: PartitionTable): PartitionTable {
         rejectOverlaps(table.partitions)
         for (partition in table.partitions) {
+            // LBA 0 holds the boot/protective-MBR sector (and GPT header LBA 1 follows);
+            // no valid MBR or GPT partition ever starts there, whatever the header claims.
+            require(partition.startLba != 0UL) {
+                "partition must not start at LBA 0"
+            }
             require(partition.sectorCount > 0UL) {
                 "zero-length partition at LBA ${partition.startLba}"
             }

@@ -89,17 +89,24 @@ internal class DestructiveOperationCoordinator(
     /** Closes any mounted files volume (throws on unconfirmed close) before raw repair writes. */
     private val closeFilesVolume: () -> Unit = {},
 ) {
-    private var stagedConsumedPath: String? = null
-
     /** Run one already-confirmed destructive action. */
     fun run(effect: UiEffect.SubmitDestructive) {
                 val action = effect.action
                 val opTitle = OperationTitle.Destructive(action)
                 val actionName = opTitle.logLabel
-                val uiState = state()
+                // No uiState snapshot here: op.run() executes later on the worker
+                // and must re-read live state() for anything that guards live
+                // data (selected URIs, EFI override geometry, staged image,
+                // rescue generation). What was confirmed is snapshotted in
+                // `confirmed` (identity, geometry, hashes, URIs, format/label)
+                // and is never re-read from the screen state.
                 val confirmed = effect.confirmation
                 val confirmedFormatId = confirmed.formatId
                 var rawWriteOutcome: usb.image.RawWriteResult? = null
+                // Local to this run: set by RAW_WRITE on the worker, read by the
+                // terminal handler below. A coordinator field leaked the mark
+                // across runs (and across queued runs of the same coordinator).
+                var stagedConsumedPath: String? = null
                 // Allocated before the op: run() closes over it for outcome intents.
                 val token = nextToken()
                 val op = object : DiskOperation(name = actionName) {
@@ -136,7 +143,9 @@ internal class DestructiveOperationCoordinator(
                                 // Without a stable serial, RescueRestorePrep discards any
                                 // inherited resume progress and rewrites every sector. Only
                                 // compare serials when the confirmed stick exposed one.
-                                val serial = uiState.device?.serialNumber?.trim().orEmpty()
+                                // Live read: the serial guard compares against the
+                                // stick this queued run actually meets.
+                                val serial = state().device?.serialNumber?.trim().orEmpty()
                                 if (serial.isNotEmpty()) {
                                     val liveSerial = runCatching {
                                         dev.serialNumber?.trim().orEmpty()
@@ -206,10 +215,11 @@ internal class DestructiveOperationCoordinator(
                                         confirmed.partitionStartLba,
                                         confirmed.partitionSectorCount,
                                     ) { target ->
+                                        val live = state()
                                         requirePartitionMutationAllowed(
                                             target,
-                                            uiState.vtoyEfiWriteStartLba,
-                                            uiState.vtoyEfiWriteSectorCount,
+                                            live.vtoyEfiWriteStartLba,
+                                            live.vtoyEfiWriteSectorCount,
                                         )
                                         val index = current.partitions.indexOf(target)
                                         require(index >= 0) { "confirmed partition geometry missing" }
@@ -224,10 +234,11 @@ internal class DestructiveOperationCoordinator(
                                         confirmed.partitionStartLba,
                                         confirmed.partitionSectorCount,
                                     ) { target ->
+                                        val live = state()
                                         requirePartitionMutationAllowed(
                                             target,
-                                            uiState.vtoyEfiWriteStartLba,
-                                            uiState.vtoyEfiWriteSectorCount,
+                                            live.vtoyEfiWriteStartLba,
+                                            live.vtoyEfiWriteSectorCount,
                                         )
                                         val index = current.partitions.indexOf(target)
                                         require(index >= 0) { "confirmed partition geometry missing" }
@@ -251,10 +262,11 @@ internal class DestructiveOperationCoordinator(
                                         confirmed.partitionStartLba,
                                         confirmed.partitionSectorCount,
                                     ) { target ->
+                                        val live = state()
                                         requirePartitionMutationAllowed(
                                             target,
-                                            uiState.vtoyEfiWriteStartLba,
-                                            uiState.vtoyEfiWriteSectorCount,
+                                            live.vtoyEfiWriteStartLba,
+                                            live.vtoyEfiWriteSectorCount,
                                         )
                                         val index = current.partitions.indexOf(target)
                                         require(index >= 0) { "confirmed partition geometry missing" }
@@ -349,10 +361,11 @@ internal class DestructiveOperationCoordinator(
                                         confirmed.partitionStartLba,
                                         confirmed.partitionSectorCount,
                                     ) { target ->
+                                        val live = state()
                                         requirePartitionMutationAllowed(
                                             target,
-                                            uiState.vtoyEfiWriteStartLba,
-                                            uiState.vtoyEfiWriteSectorCount,
+                                            live.vtoyEfiWriteStartLba,
+                                            live.vtoyEfiWriteSectorCount,
                                         )
                                         val partition = VirtualPartition(
                                             startLba = target.startLba,
@@ -433,10 +446,11 @@ internal class DestructiveOperationCoordinator(
                                         confirmed.partitionStartLba,
                                         confirmed.partitionSectorCount,
                                     ) { target ->
+                                        val live = state()
                                         requirePartitionMutationAllowed(
                                             target,
-                                            uiState.vtoyEfiWriteStartLba,
-                                            uiState.vtoyEfiWriteSectorCount,
+                                            live.vtoyEfiWriteStartLba,
+                                            live.vtoyEfiWriteSectorCount,
                                         )
                                         val partition = VirtualPartition(
                                             startLba = target.startLba,
@@ -448,15 +462,18 @@ internal class DestructiveOperationCoordinator(
                                             confirmedFormatId
                                                 ?: throw IllegalStateException("format confirmation missing filesystem id"),
                                         )
-                                        Formatter.format(partition, formatId)
+                                        Formatter.format(partition, formatId, label = confirmed.volumeLabel)
                                     }
                                     report(disk.geometry.capacityBytes.toLong())
                                 }
                                 DestructiveAction.GPT_RESTORE -> {
-                                    // Snapshot on confirmation — never a later uiState.backupUri.
+                                    // The bytes always come from the confirmed snapshot
+                                    // URI; the screen selection is only a live guard:
+                                    // cleared is fine, a *different* selection refuses.
                                     val uri = confirmed.gptBackupUri
                                         ?: throw IllegalStateException("no GPT backup URI in confirmation")
-                                    require(uiState.backupUri == null || uiState.backupUri == uri) {
+                                    val liveBackupUri = state().backupUri
+                                    require(liveBackupUri == null || liveBackupUri == uri) {
                                         "GPT backup URI changed after confirmation"
                                     }
                                     val blob = readBlob(uri, GptCriticalBackup.MAX_BLOB_BYTES)
@@ -482,9 +499,12 @@ internal class DestructiveOperationCoordinator(
                                         ?: throw IllegalStateException("no rescue image URI in confirmation")
                                     val mapUri = confirmed.rescueMapUri
                                         ?: throw IllegalStateException("no rescue map URI in confirmation")
+                                    // Same split as GPT_RESTORE: confirmed URIs are read,
+                                    // live selections only guard against a changed pick.
+                                    val liveRescue = state()
                                     require(
-                                        (uiState.rescueImageUri == null || uiState.rescueImageUri == imageUri) &&
-                                            (uiState.rescueMapUri == null || uiState.rescueMapUri == mapUri),
+                                        (liveRescue.rescueImageUri == null || liveRescue.rescueImageUri == imageUri) &&
+                                            (liveRescue.rescueMapUri == null || liveRescue.rescueMapUri == mapUri),
                                     ) {
                                         "rescue source URI changed after confirmation"
                                     }
@@ -518,7 +538,7 @@ internal class DestructiveOperationCoordinator(
                                     // operation finishes: it is read as-is, a change can leave mixed
                                     // data, and no snapshot/immutability or change detection is
                                     // promised. No image hash is involved.
-                                    val liveHasSerial = uiState.device?.hasStableSerial == true
+                                    val liveHasSerial = state().device?.hasStableSerial == true
                                     val (restoreMap, prepNote) =
                                         RescueRestorePrep.prepare(
                                             loaded = loaded,
@@ -613,7 +633,10 @@ internal class DestructiveOperationCoordinator(
                                                     UiIntent.SetRescueMap(
                                                         latest,
                                                         inspection,
-                                                        uiState.rescueMapSelectionGeneration + 1,
+                                                        // Live generation + 1: the reducer
+                                                        // fences on it, a submit-time
+                                                        // snapshot would be stale here.
+                                                        state().rescueMapSelectionGeneration + 1,
                                                     ),
                                                 )
                                             }
@@ -675,7 +698,12 @@ internal class DestructiveOperationCoordinator(
                                     report(disk.geometry.capacityBytes.toLong())
                                 }
                                 DestructiveAction.RAW_WRITE -> {
-                                    val stagedPath = uiState.stagedRawImagePath
+                                    // Source resolved live at execution (the queued run
+                                    // meets the current staging/selection); the
+                                    // confirmed range, decoded size and SHA-256 below
+                                    // still bind the content, so a swapped source is
+                                    // refused by RawWriter instead of silently written.
+                                    val stagedPath = state().stagedRawImagePath
                                     val source =
                                         if (stagedPath != null) {
                                             val filesDir = application.filesDir
@@ -689,7 +717,7 @@ internal class DestructiveOperationCoordinator(
                                             }
                                             ImageSource.fromFile(file)
                                         } else {
-                                            val uri = uiState.imageUri
+                                            val uri = state().imageUri
                                                 ?: throw IllegalStateException(
                                                     "no image selected for raw write",
                                                 )
@@ -756,10 +784,11 @@ internal class DestructiveOperationCoordinator(
                                         confirmed.partitionStartLba,
                                         confirmed.partitionSectorCount,
                                     ) { target ->
+                                        val live = state()
                                         requirePartitionMutationAllowed(
                                             target,
-                                            uiState.vtoyEfiWriteStartLba,
-                                            uiState.vtoyEfiWriteSectorCount,
+                                            live.vtoyEfiWriteStartLba,
+                                            live.vtoyEfiWriteSectorCount,
                                         )
                                         val partition = VirtualPartition(
                                             startLba = target.startLba,

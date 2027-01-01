@@ -9,6 +9,7 @@ import usb.fs.FilesystemUsageSnapshot
 import usb.fs.mergeCloseFailure
 import usb.operation.DiskOperation
 import usb.operation.OperationState
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * Immutable attachment a files operation is pinned to: the USB attach generation and the
@@ -81,7 +82,10 @@ class FilesVolumeSession(
     /** Exclusive USB device ownership shared by this session's mounts and raw opens. */
     val claim: UsbExclusiveClaim = UsbExclusiveClaim(),
 ) : UsbVolume {
-    private val lock = Any()
+    // ReentrantLock (not a monitor on Any) so read-only probes can try-lock
+    // without queueing behind a writer; re-entry on the holding thread behaves
+    // exactly like the previous synchronized(lock).
+    private val lock = ReentrantLock()
 
     /** Immutable (volume, epoch, pin, claim lease); one volatile read is a consistent snapshot. */
     private class Mounted(
@@ -106,7 +110,32 @@ class FilesVolumeSession(
      */
     @Volatile private var ejected: AttachmentPin? = null
 
-    fun <T> withLock(body: () -> T): T = synchronized(lock, body)
+    fun <T> withLock(body: () -> T): T {
+        lock.lock()
+        try {
+            return body()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /**
+     * Non-blocking [withLock]: runs [body] only if the lock is free right now
+     * (re-entry by the holding thread counts as free, like a synchronized
+     * monitor). Returns null — without running [body] at all — when another
+     * thread holds the lock, so a probe can refuse quietly instead of queueing
+     * behind a files operation, [close] or [openAfterCloseClaimed]. A null
+     * result is also possible when [body] itself returns null; callers that
+     * must tell the two apart should return a non-null sentinel from [body].
+     */
+    fun <T> withLockOrNull(body: () -> T): T? {
+        if (!lock.tryLock()) return null
+        try {
+            return body()
+        } finally {
+            lock.unlock()
+        }
+    }
 
     /**
      * Records each successful [volumeForLocked] acquire/reuse. Used so fail-before-acquire
@@ -132,13 +161,17 @@ class FilesVolumeSession(
      */
     fun mountFence(): Long = epochHighWater
 
-    fun close(): Throwable? =
-        synchronized(lock) {
-            when (val result = closeLockedResult()) {
+    fun close(): Throwable? {
+        lock.lock()
+        try {
+            return when (val result = closeLockedResult()) {
                 is CloseEpochResult.ClosedFailed -> result.error
                 else -> null
             }
+        } finally {
+            lock.unlock()
         }
+    }
 
     /**
      * Opens a raw/partition session with the exclusive USB claim held.

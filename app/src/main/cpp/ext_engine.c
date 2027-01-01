@@ -64,6 +64,13 @@ typedef struct ExtVolumeContext {
 	bool io_error;
 } ExtVolumeContext;
 
+/* Serializes every public engine operation (mount/close always did).
+ * lwext4 keeps global mount/device state and is not safe for concurrent
+ * operations, and holding g_ext_mu for the whole call is what makes
+ * from_handle() sound: close cannot drop the slot or free the volume
+ * while another thread is mid-operation. Lock order is always
+ * g_ext_mu -> g_ext_read_mu -> io_mu; block callbacks only touch the
+ * transport, never re-enter the engine, so this cannot deadlock. */
 static pthread_mutex_t g_ext_mu = PTHREAD_MUTEX_INITIALIZER;
 static ExtVolumeContext *g_slots[EXT_MP_MAX];
 static uint32_t g_slot_gen[EXT_MP_MAX];
@@ -290,6 +297,7 @@ static uint64_t handle_of(ExtVolumeContext *v)
 	return 0;
 }
 
+/* Caller must hold g_ext_mu. */
 static ExtVolumeContext *from_handle(uint64_t h)
 {
 	uint32_t idx = (uint32_t)h;
@@ -441,13 +449,12 @@ uint64_t ext_engine_mount(uint64_t block_handle, bool read_only, int *out_errno)
 	return handle;
 }
 
-int ext_engine_close(uint64_t vol_handle)
+static int ext_engine_close_locked(uint64_t vol_handle)
 {
 	ExtVolumeContext *v = from_handle(vol_handle);
 	if (!v) return -EINVAL;
 
 	int first_err = 0;
-	pthread_mutex_lock(&g_ext_mu);
 	close_ext_read_session_for(v);
 	if (v->mounted) {
 		if (!v->read_only) {
@@ -473,12 +480,21 @@ int ext_engine_close(uint64_t vol_handle)
 		v->registered = false;
 	}
 	drop_slot(v);
-	pthread_mutex_unlock(&g_ext_mu);
+	/* Slot dropped and g_ext_mu held for the whole operation: no other
+	 * thread can hold or re-acquire this volume, so freeing is safe. */
 	free_volume(v);
 	return first_err;
 }
 
-int ext_engine_sync(uint64_t vol_handle)
+int ext_engine_close(uint64_t vol_handle)
+{
+	pthread_mutex_lock(&g_ext_mu);
+	int rc = ext_engine_close_locked(vol_handle);
+	pthread_mutex_unlock(&g_ext_mu);
+	return rc;
+}
+
+static int ext_engine_sync_locked(uint64_t vol_handle)
 {
 	ExtVolumeContext *v = from_handle(vol_handle);
 	if (!v || !v->mounted) return -EINVAL;
@@ -488,7 +504,15 @@ int ext_engine_sync(uint64_t vol_handle)
 	return 0;
 }
 
-int ext_engine_usage(uint64_t vol_handle, uint64_t *out_total_bytes,
+int ext_engine_sync(uint64_t vol_handle)
+{
+	pthread_mutex_lock(&g_ext_mu);
+	int rc = ext_engine_sync_locked(vol_handle);
+	pthread_mutex_unlock(&g_ext_mu);
+	return rc;
+}
+
+static int ext_engine_usage_locked(uint64_t vol_handle, uint64_t *out_total_bytes,
 		     uint64_t *out_free_bytes)
 {
 	ExtVolumeContext *v = from_handle(vol_handle);
@@ -512,7 +536,15 @@ int ext_engine_usage(uint64_t vol_handle, uint64_t *out_total_bytes,
 	return 0;
 }
 
-int ext_engine_list(uint64_t vol_handle, const char *path,
+int ext_engine_usage(uint64_t vol_handle, uint64_t *out_total_bytes, uint64_t *out_free_bytes)
+{
+	pthread_mutex_lock(&g_ext_mu);
+	int rc = ext_engine_usage_locked(vol_handle, out_total_bytes, out_free_bytes);
+	pthread_mutex_unlock(&g_ext_mu);
+	return rc;
+}
+
+static int ext_engine_list_locked(uint64_t vol_handle, const char *path,
 		    ExtDirEntry **out_entries, size_t *out_count)
 {
 	ExtVolumeContext *v = from_handle(vol_handle);
@@ -582,7 +614,16 @@ int ext_engine_list(uint64_t vol_handle, const char *path,
 	return 0;
 }
 
-int ext_engine_stat(uint64_t vol_handle, const char *path, ExtStat *out_stat)
+int ext_engine_list(uint64_t vol_handle, const char *path,
+		    ExtDirEntry **out_entries, size_t *out_count)
+{
+	pthread_mutex_lock(&g_ext_mu);
+	int rc = ext_engine_list_locked(vol_handle, path, out_entries, out_count);
+	pthread_mutex_unlock(&g_ext_mu);
+	return rc;
+}
+
+static int ext_engine_stat_locked(uint64_t vol_handle, const char *path, ExtStat *out_stat)
 {
 	ExtVolumeContext *v = from_handle(vol_handle);
 	if (!v || !v->mounted || !path || !out_stat) return -EINVAL;
@@ -611,7 +652,15 @@ int ext_engine_stat(uint64_t vol_handle, const char *path, ExtStat *out_stat)
 	return map_lw(rc);
 }
 
-int ext_engine_read(uint64_t vol_handle, const char *path, uint64_t offset,
+int ext_engine_stat(uint64_t vol_handle, const char *path, ExtStat *out_stat)
+{
+	pthread_mutex_lock(&g_ext_mu);
+	int rc = ext_engine_stat_locked(vol_handle, path, out_stat);
+	pthread_mutex_unlock(&g_ext_mu);
+	return rc;
+}
+
+static int ext_engine_read_locked(uint64_t vol_handle, const char *path, uint64_t offset,
 		    void *buf, size_t count, size_t *out_read)
 {
 	ExtVolumeContext *v = from_handle(vol_handle);
@@ -664,7 +713,16 @@ done:
 	return rc;
 }
 
-int ext_engine_write_exclusive(uint64_t vol_handle, const char *path, uint64_t offset,
+int ext_engine_read(uint64_t vol_handle, const char *path, uint64_t offset,
+		    void *buf, size_t count, size_t *out_read)
+{
+	pthread_mutex_lock(&g_ext_mu);
+	int rc = ext_engine_read_locked(vol_handle, path, offset, buf, count, out_read);
+	pthread_mutex_unlock(&g_ext_mu);
+	return rc;
+}
+
+static int ext_engine_write_exclusive_locked(uint64_t vol_handle, const char *path, uint64_t offset,
                                const void *buf, size_t count, bool create,
                                bool exclusive_create, size_t *out_written)
 {
@@ -727,13 +785,28 @@ int ext_engine_write_exclusive(uint64_t vol_handle, const char *path, uint64_t o
     return 0;
 }
 
+int ext_engine_write_exclusive(uint64_t vol_handle, const char *path, uint64_t offset,
+                               const void *buf, size_t count, bool create,
+                               bool exclusive_create, size_t *out_written)
+{
+    pthread_mutex_lock(&g_ext_mu);
+    int rc = ext_engine_write_exclusive_locked(vol_handle, path, offset, buf, count,
+                                               create, exclusive_create, out_written);
+    pthread_mutex_unlock(&g_ext_mu);
+    return rc;
+}
+
 int ext_engine_write(uint64_t vol_handle, const char *path, uint64_t offset,
                      const void *buf, size_t count, bool create, size_t *out_written)
 {
-    return ext_engine_write_exclusive(vol_handle, path, offset, buf, count,
-                                      create, false, out_written);
+    pthread_mutex_lock(&g_ext_mu);
+    int rc = ext_engine_write_exclusive_locked(vol_handle, path, offset, buf, count,
+                                               create, false, out_written);
+    pthread_mutex_unlock(&g_ext_mu);
+    return rc;
 }
-int ext_engine_mkdir(uint64_t vol_handle, const char *path)
+
+static int ext_engine_mkdir_locked(uint64_t vol_handle, const char *path)
 {
 	ExtVolumeContext *v = from_handle(vol_handle);
 	if (!v || !v->mounted || !path) return -EINVAL;
@@ -745,7 +818,15 @@ int ext_engine_mkdir(uint64_t vol_handle, const char *path)
 	return map_lw(ext4_dir_mk(full));
 }
 
-int ext_engine_delete(uint64_t vol_handle, const char *path)
+int ext_engine_mkdir(uint64_t vol_handle, const char *path)
+{
+	pthread_mutex_lock(&g_ext_mu);
+	int rc = ext_engine_mkdir_locked(vol_handle, path);
+	pthread_mutex_unlock(&g_ext_mu);
+	return rc;
+}
+
+static int ext_engine_delete_locked(uint64_t vol_handle, const char *path)
 {
 	ExtVolumeContext *v = from_handle(vol_handle);
 	if (!v || !v->mounted || !path) return -EINVAL;
@@ -781,7 +862,15 @@ int ext_engine_delete(uint64_t vol_handle, const char *path)
 	return map_lw(ext4_fremove(full));
 }
 
-int ext_engine_rename(uint64_t vol_handle, const char *from, const char *to)
+int ext_engine_delete(uint64_t vol_handle, const char *path)
+{
+	pthread_mutex_lock(&g_ext_mu);
+	int rc = ext_engine_delete_locked(vol_handle, path);
+	pthread_mutex_unlock(&g_ext_mu);
+	return rc;
+}
+
+static int ext_engine_rename_locked(uint64_t vol_handle, const char *from, const char *to)
 {
 	ExtVolumeContext *v = from_handle(vol_handle);
 	if (!v || !v->mounted || !from || !to) return -EINVAL;
@@ -795,6 +884,14 @@ int ext_engine_rename(uint64_t vol_handle, const char *from, const char *to)
 	int rc = ext4_frename(a, b);
 	if (rc != EOK) rc = ext4_dir_mv(a, b);
 	return map_lw(rc);
+}
+
+int ext_engine_rename(uint64_t vol_handle, const char *from, const char *to)
+{
+	pthread_mutex_lock(&g_ext_mu);
+	int rc = ext_engine_rename_locked(vol_handle, from, to);
+	pthread_mutex_unlock(&g_ext_mu);
+	return rc;
 }
 
 int ext_engine_mkfs(uint64_t block_handle, const char *label)
@@ -850,22 +947,32 @@ int ext_engine_probe(uint64_t block_handle)
 {
 	UsbBlockOps ops_snapshot;
 	UsbBlockOps *ops = usb_block_snapshot(block_handle, &ops_snapshot) == 0 ? &ops_snapshot : NULL;
-	if (!ops || ops->sector_size < 512) return -EINVAL;
-	if (ops->sector_count * ops->sector_size < 2048) return 0;
+	if (!ops || ops->sector_size < 512 || ops->sector_size > 4096) return -EINVAL;
+	/* Overflow-safe minimum-size check: the superblock lives at byte 1024 and
+	 * needs at least 0x3A bytes inside the superblock, i.e. >= 2048 bytes total. */
+	uint64_t min_sectors = (2048 + (uint64_t)ops->sector_size - 1) / ops->sector_size;
+	if (ops->sector_count < min_sectors) return 0;
 
 	uint8_t sector[4096];
-	if (ops->sector_size > sizeof(sector)) return -EINVAL;
 	/* Superblock at byte 1024. */
 	uint64_t lba = 1024 / ops->sector_size;
 	uint32_t off = 1024 % ops->sector_size;
 	if (usb_block_read(block_handle, lba, sector, 1) != 0) return -EIO;
-	if (off + 2 > ops->sector_size) {
-		/* Rare: need next sector for magic. */
+	uint32_t magic_off = off + 0x38;
+	uint16_t magic;
+	if (magic_off + 2 > ops->sector_size) {
+		/* Rare: magic straddles the sector boundary; read the next sector. */
 		uint8_t next[4096];
 		if (usb_block_read(block_handle, lba + 1, next, 1) != 0) return -EIO;
-		uint16_t magic = (uint16_t)next[0] | ((uint16_t)next[1] << 8);
-		return magic == 0xEF53 ? 1 : 0;
+		if (magic_off + 1 == ops->sector_size) {
+			/* Low magic byte is the last byte of the current sector. */
+			magic = (uint16_t)sector[magic_off] | ((uint16_t)next[0] << 8);
+		} else {
+			uint32_t next_off = magic_off - ops->sector_size;
+			magic = (uint16_t)next[next_off] | ((uint16_t)next[next_off + 1] << 8);
+		}
+	} else {
+		magic = (uint16_t)sector[magic_off] | ((uint16_t)sector[magic_off + 1] << 8);
 	}
-	uint16_t magic = (uint16_t)sector[off + 0x38] | ((uint16_t)sector[off + 0x39] << 8);
 	return magic == 0xEF53 ? 1 : 0;
 }

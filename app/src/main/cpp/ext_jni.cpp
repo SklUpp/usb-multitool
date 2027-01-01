@@ -180,6 +180,18 @@ void throw_ext(JNIEnv *env, const char *msg)
         env->DeleteLocalRef(exCls);
     }
 }
+
+void throw_file_exists(JNIEnv *env, const char *msg)
+{
+    jclass exCls = env->FindClass("usb/fs/FileExistsException");
+    if (exCls) {
+        env->ThrowNew(exCls, msg);
+        env->DeleteLocalRef(exCls);
+        return;
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    throw_ext(env, msg);
+}
 } // namespace
 
 extern "C" {
@@ -466,6 +478,10 @@ try
         : ext_engine_write(w->vol_handle, p.c_str(),
                            static_cast<uint64_t>(offset), buf.data(),
                            static_cast<size_t>(len), create != JNI_FALSE, &wrote);
+    if (rc == -EEXIST) {
+        throw_file_exists(env, ("exclusive create failed, already exists: " + p).c_str());
+        return -1;
+    }
     if (rc != 0) {
         throw_ext(env, rc == EXT_ENGINE_CLEANUP_FAILED
             ? ("exclusive create cleanup failed; file may remain: " + p).c_str()
@@ -488,7 +504,9 @@ try
     std::string p;
     if (!path_from_jstring(env, path, p)) return;
     int rc = ext_engine_mkdir(w->vol_handle, p.c_str());
-    if (rc != 0) throw_ext(env, "mkdir failed");
+    if (rc == -EEXIST) {
+        throw_file_exists(env, ("mkdir failed, already exists: " + p).c_str());
+    } else if (rc != 0) throw_ext(env, "mkdir failed");
 }
 catch (...) {
     throw_ext(env, "native operation failed: out of memory");

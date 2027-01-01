@@ -2,8 +2,8 @@ package usb.diagnostics
 
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,9 +23,9 @@ private val CREDENTIAL = Regex(
 
 private val BEARER = Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+""")
 
-/** Autounattend local-account password element, any child order. */
+/** Autounattend local-account password element, any child order; `s` lets `.` cross newlines. */
 private val XML_PASSWORD = Regex(
-    """(?i)(<(?:password|adminpassword)\b[^>]*>(?:(?!</(?:password|adminpassword)>).)*?<value>)[^<]*""",
+    """(?is)(<(?:password|adminpassword)\b[^>]*>(?:(?!</(?:password|adminpassword)>).)*?<value>)[^<]*""",
 )
 
 /** Attribute form: <Password Value="..."/> */
@@ -118,7 +118,7 @@ class AppTraceLogger(
 
     private fun buildLine(event: String, fields: Array<out Pair<String, Any?>>): String =
         buildString {
-            append(STAMP.format(Date()))
+            append(STAMP.format(LocalDateTime.now()))
             append(" event=").append(event)
             fields.forEach { (key, value) ->
                 append(' ').append(key).append('=').append(scalar(value))
@@ -147,6 +147,10 @@ class AppTraceLogger(
         const val MAX_LINE_CHARS = 8 * 1024
 
         private val LOCK = Any()
-        private val STAMP = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US)
+
+        // DateTimeFormatter is immutable and thread-safe (unlike SimpleDateFormat,
+        // which corrupted output when log/buildLine ran on several threads).
+        // Pattern and locale are unchanged from the SimpleDateFormat version.
+        private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US)
     }
 }

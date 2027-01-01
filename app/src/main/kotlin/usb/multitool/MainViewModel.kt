@@ -370,6 +370,15 @@ class MainViewModel(
         trace.log(event, *fields)
     }
 
+    /**
+     * The ViewModel's live logger, shared with Activity-side trace export.
+     * Export must use this instance (not a fresh [AppTraceLogger] over the same
+     * directory): [AppTraceLogger.snapshot] flushes this logger's queued events
+     * before reading, so the export includes everything logged so far.
+     */
+    val traceLogger: AppTraceLogger
+        get() = trace
+
     private val safBackup by lazy {
         SafBackupCoordinator(
             scope = scope,

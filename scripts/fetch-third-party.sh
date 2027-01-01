@@ -15,7 +15,7 @@ have_marker() {
 # Integrity pins. Each one is documented next to the upstream notice:
 #   fatfs       third_party/fatfs/NOTICE (archive + official diffs + project patches)
 #   ntfs-3g     third_party/README.md   (tag commit)
-#   lwext4      third_party/README.md   (commit pin + v1.0.0 tag fallback)
+#   lwext4      third_party/README.md   (commit pin, fail-closed, no tag fallback)
 #   f3          third_party/f3/README.md (v10.0 tag commit)
 # Archives fetched through git are verified by comparing `git rev-parse HEAD`
 # with the pinned commit, so a moved tag or branch is refused instead of used.
@@ -25,9 +25,7 @@ FATFS_PATCH2_SHA256=5cd39f1fc299f0f1dec9fa1ce544dc0bc048b2f6eb3b8161476ed20f9cf1
 FATFS_PATCH3_SHA256=8e9d62a06e10d476859430a89f64f0601faa338c06b357287f570b69a69d91d0
 FATFS_PATCH4_SHA256=c2af87c6d455d5253fb204417719227d49fb667c8a9f53252c8e0357b0ad52a8
 NTFS3G_COMMIT=7f0f841fc52cf719106c5c93bafe465004e36816
-LWEXT4_COMMIT=58bcf89a121b72d4fb66334f1693d3b30e4cb9c5
-LWEXT4_TAG=v1.0.0
-LWEXT4_TAG_COMMIT=890484c72dbb321535127625c3686e51f1f424b9
+LWEXT4_COMMIT=b2d8fe025940cf4091fc40334aedd64d56034cdc
 F3_COMMIT=67b8a5d546cbe41b0072c2e62aefe165e4675b61
 SF_COMMIT=b292a299c18013706e81d670657ced6c43f200ca
 SF_PROGRESS_PATCH_SHA256=0c3dccd3d62551605bb7dbbb333f8482f63033de3f3bc31b2b1fd335f739c203
@@ -95,7 +93,7 @@ apply_patch_idempotent() {
     echo "patch does not apply cleanly: $patch_file" >&2
     exit 1
   fi
-  patch -d "$dir" --forward --batch -i "$patch_file" "$@" </dev/null >/dev/null
+  patch -d "$dir" --forward --batch --no-backup-if-mismatch -i "$patch_file" "$@" </dev/null >/dev/null
   if ! patch -d "$dir" --dry-run --reverse -i "$patch_file" "$@" </dev/null >/dev/null 2>&1; then
     echo "patch did not apply cleanly: $patch_file" >&2
     exit 1
@@ -194,17 +192,17 @@ LWEXT4_UMOUNT_PATCH="$ROOT/scripts/patches/lwext4-umount-teardown-on-fini-fail.p
 LWEXT4_O_EXCL_PATCH="$ROOT/scripts/patches/lwext4-o-excl-existing.patch"
 LWEXT4_DIR_SIZE_PATCH="$ROOT/scripts/patches/lwext4-dir-entry-size.patch"
 if ! have_marker "$TP/lwext4/include/ext4.h"; then
-  # Commit pin first; the documented v1.0.0 tag is the only fallback, and it
-  # carries its own commit pin.
-  if ! fetch_pinned_git lwext4 https://github.com/gkostka/lwext4.git "$LWEXT4_COMMIT" \
-      "$LWEXT4_COMMIT" "$TP/lwext4"; then
-    echo "lwext4 pinned commit fetch failed; falling back to tag $LWEXT4_TAG (also commit-pinned)" >&2
-    fetch_pinned_git lwext4 https://github.com/gkostka/lwext4.git "$LWEXT4_TAG" \
-      "$LWEXT4_TAG_COMMIT" "$TP/lwext4" ||
+  # Fail closed on the pinned commit only. The old v1.0.0 tag predates the
+  # bitmap / lb_size / fwrite security fixes, so it must never be a fallback.
+  fetch_pinned_git lwext4 https://github.com/gkostka/lwext4.git "$LWEXT4_COMMIT" \
+      "$LWEXT4_COMMIT" "$TP/lwext4" ||
     { echo "lwext4 fetch failed"; exit 1; }
-  fi
   have_marker "$TP/lwext4/include/ext4.h" || { echo "lwext4 fetch failed"; exit 1; }
 fi
+# Refuse a stale pre-bump tree before mutating it: the pinned upstream commit
+# added superblock geometry validation before the bitmap/lb_size fixes.
+grep -q "ext4_sb_check_geometry" "$TP/lwext4/src/ext4_super.c" 2>/dev/null ||
+  { echo "lwext4 tree is stale (missing ext4_sb_check_geometry); remove third_party/lwext4 and refetch" >&2; exit 1; }
 [[ -f "$LWEXT4_UMOUNT_PATCH" ]] || { echo "lwext4 umount patch missing at $LWEXT4_UMOUNT_PATCH" >&2; exit 1; }
 [[ -f "$LWEXT4_O_EXCL_PATCH" ]] || { echo "lwext4 O_EXCL patch missing at $LWEXT4_O_EXCL_PATCH" >&2; exit 1; }
 [[ -f "$LWEXT4_DIR_SIZE_PATCH" ]] || { echo "lwext4 dir-size patch missing at $LWEXT4_DIR_SIZE_PATCH" >&2; exit 1; }

@@ -107,6 +107,11 @@ object MbrTable {
                 protective = true
                 continue
             }
+            // A real partition at LBA 0 would overlay the boot sector itself; refuse it
+            // (protective entries above are exempt: their start field is not a partition).
+            require(start != 0UL) {
+                "MBR partition in slot ${i + 1} starts at LBA 0"
+            }
             val bootable = (buf.get(off).toInt() and 0x80) != 0
             entries.add(
                 Partition(

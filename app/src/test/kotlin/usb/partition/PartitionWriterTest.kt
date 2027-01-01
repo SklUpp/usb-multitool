@@ -177,14 +177,14 @@ class PartitionWriterTest {
         val disk = RecordingBlockDevice(0x1_0000_0001UL)
         val table = PartitionTable(
             scheme = TableScheme.MBR,
-            partitions = listOf(Partition(0UL, 0xFFFF_FFFFUL)),
+            partitions = listOf(Partition(1UL, 0xFFFF_FFFFUL)),
             freeRegions = emptyList(),
             diskSectorCount = disk.sectorCount,
         )
         PartitionWriter.commit(disk, table)
         assertTrue(disk.writes.isNotEmpty())
         val encoded = disk.lastWrite!!
-        assertEquals(0x00, encoded[446 + 8].toInt() and 0xFF)
+        assertEquals(0x01, encoded[446 + 8].toInt() and 0xFF)
         assertEquals(0x00, encoded[446 + 9].toInt() and 0xFF)
         assertEquals(0x00, encoded[446 + 10].toInt() and 0xFF)
         assertEquals(0x00, encoded[446 + 11].toInt() and 0xFF)
@@ -192,6 +192,36 @@ class PartitionWriterTest {
         assertEquals(0xFF, encoded[446 + 13].toInt() and 0xFF)
         assertEquals(0xFF, encoded[446 + 14].toInt() and 0xFF)
         assertEquals(0xFF, encoded[446 + 15].toInt() and 0xFF)
+    }
+
+    @Test
+    fun mbrStartLbaZeroWritesNothing() {
+        val disk = RecordingBlockDevice(20000UL)
+        val table = PartitionTable(
+            scheme = TableScheme.MBR,
+            partitions = listOf(Partition(0UL, 2048UL)),
+            freeRegions = emptyList(),
+            diskSectorCount = disk.sectorCount,
+        )
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            PartitionWriter.commit(disk, table)
+        }
+        assertTrue(failure.message!!.contains("LBA 0"))
+        assertTrue(disk.writes.isEmpty())
+    }
+
+    @Test
+    fun gptStartLbaZeroWritesNothing() {
+        val disk = gptDisk()
+        val table = PartitionTable.read(disk)
+        val invalid = table.copy(
+            partitions = listOf(table.partitions.first().copy(startLba = 0UL)),
+        )
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            PartitionWriter.commit(disk, invalid)
+        }
+        assertTrue(failure.message!!.contains("LBA 0"))
+        assertTrue(disk.writes.isEmpty())
     }
 
     @Test

@@ -101,9 +101,11 @@ static int expect_usage_rejected_ro(uint64_t block, FileBlockCtx *ctx, const cha
 		return 1;
 	}
 	if (vol == 0) {
-		printf("FAIL [%s]: expected RO mount to succeed before usage guard (err=%d)\n",
-		       label, err);
-		return 1;
+		/* Upstream superblock geometry validation can refuse these counts at
+		 * mount (ENOTSUP); that is an earlier fail-closed rejection, so the
+		 * invalid counts never reach a writable state. */
+		printf("PASS [%s]: invalid superblock refused at mount (err=%d)\n", label, err);
+		return 0;
 	}
 	uint64_t total = 0, free_bytes = 0;
 	int rc = ext_engine_usage(vol, &total, &free_bytes);
@@ -210,12 +212,14 @@ int main(void)
 
 	int failures = 0;
 
-	/* Existing arithmetic guard: 2^54 * 1024 overflows uint64_t -> must return error (-EIO). */
+	/* Arithmetic guard: 2^54 * 1024 overflows uint64_t -> refused at mount (ENOTSUP) or usage (-EIO). */
 	patch_sb_counts(&ctx, 1ull << 54, 1ull << 53);
 	failures += expect_usage_rejected_ro(block, &ctx, "u64-mul-overflow-guard");
 
-	/* Existing free > total guard: 2048 > 1024 -> must return error (-EIO). */
-	patch_sb_counts(&ctx, 1024ull, 2048ull);
+	/* Geometry-valid blocks count; free exceeds total by one block. Geometry
+	 * does not check free counts, so mount succeeds and the engine usage
+	 * guard must return -EIO. */
+	patch_sb_counts(&ctx, part_size / 1024ull, (part_size / 1024ull) + 1ull);
 	failures += expect_usage_rejected_ro(block, &ctx, "free-gt-total-guard");
 
 	/* Corrupted 64-bit counts without overflow: 2^32 blocks (4 TiB) / 2^31 free (2 TiB) on 32 MiB. */

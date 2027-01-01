@@ -510,12 +510,17 @@ try
                                          &out_written);
     if (rc != 0) {
         /* Never report a failed write as success: surface errno as an exception. */
-        jclass exCls = env->FindClass("usb/fs/NtfsException");
+        const bool exists = rc == -EEXIST;
+        jclass exCls = env->FindClass(exists ? "usb/fs/FileExistsException"
+                                             : "usb/fs/NtfsException");
         if (exCls) {
-            env->ThrowNew(exCls, rc == NTFS_ENGINE_CLEANUP_FAILED
+            env->ThrowNew(exCls, exists
+                ? ("exclusive create failed, already exists: " + p).c_str()
+                : (rc == NTFS_ENGINE_CLEANUP_FAILED
                 ? ("exclusive create cleanup failed; file may remain: " + p).c_str()
                 : (rc == -EROFS ? "write rejected: NTFS volume is mounted read-only"
-                                : "write failed"));
+                                : "write failed")));
+            env->DeleteLocalRef(exCls);
         }
         return -1;
     }
@@ -739,10 +744,19 @@ try
     std::string p;
     if (!path_from_jstring(env, path, p)) return;
     int rc = ntfs_engine_mkdir(w->vol_handle, p.c_str());
-    if (rc != 0) {
+    if (rc == -EEXIST) {
+        std::string exists_msg = "mkdir failed, already exists: " + p;
+        jclass exCls = env->FindClass("usb/fs/FileExistsException");
+        if (exCls) {
+            env->ThrowNew(exCls, exists_msg.c_str());
+            env->DeleteLocalRef(exCls);
+        } else {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            throw_ntfs(env, exists_msg.c_str());
+        }
+    } else if (rc != 0) {
         const char *msg = "mkdir failed";
         if (rc == -EROFS) msg = "Read-only NTFS volume";
-        else if (rc == -EEXIST) msg = "Path exists";
         else if (rc == -ENOENT) msg = "Parent not found";
         else if (rc == -EPERM) msg = "Refusing to mutate NTFS metadata";
         throw_ntfs(env, msg);
