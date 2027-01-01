@@ -438,8 +438,8 @@ int fat_engine_umount(uint64_t volume)
 
 	/* Look the volume up only under FAT_LOCK -> g_vols_mu (the order mount
 	 * uses): vol_from reads in_use, and a concurrent umount memsets the slot,
-	 * so checking before the locks races that teardown. FAT_LOCK also makes
-	 * a re-entrant call from a block callback fail fast with BUSY. */
+	 * so checking before the locks races that teardown. Re-entrant calls from
+	 * allocate progress/cancelled callbacks fail fast with BUSY via FAT_LOCK. */
 	FAT_LOCK();
 	pthread_mutex_lock(&g_vols_mu);
 	v = vol_from(volume);

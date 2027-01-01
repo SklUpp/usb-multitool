@@ -1025,6 +1025,8 @@ class MainActivity : ComponentActivity() {
     /** Set on IO once [usb.diagnostics.PerformancePreferences.load] has applied the knobs. */
     @Volatile private var performancePreferencesLoaded = false
 
+    private var startupSplashCallback: (() -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Hold the launch splash until ui_prefs (ViewModel startupDone) and the
         // performance knobs are both applied, so first paint never flashes the
@@ -1042,6 +1044,10 @@ class MainActivity : ComponentActivity() {
         // performance prefs finish, so an idle first frame cannot pin the splash.
         val splashDecor = window.decorView
         splashDecor.postDelayed({ splashDecor.postInvalidate() }, SPLASH_MAX_WAIT_MS + 50L)
+        val startupReadyCallback: () -> Unit = { splashDecor.postInvalidate() }
+        startupSplashCallback = startupReadyCallback
+        viewModel.onStartupDone = startupReadyCallback
+        if (viewModel.startupDone) splashDecor.postInvalidate()
         configureSystemBars(resolveDarkTheme())
         // Transfer knobs are read once per operation, so persisted values must be live
         // before the first disk action; the SharedPreferences read stays off the main thread.
@@ -1345,6 +1351,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (viewModel.onStartupDone === startupSplashCallback) {
+            viewModel.onStartupDone = null
+        }
         usbAttachController.stop()
         windowsImportCoordinator.onDestroy()
         pickerEventsScope.cancel()

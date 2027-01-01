@@ -319,6 +319,9 @@ class MainViewModel(
     internal var startupDone = false
         private set
 
+    /** Optional observer for the splash host: fires once the startup gate releases. */
+    internal var onStartupDone: (() -> Unit)? = null
+
     // User edits win over a startup read that was already in flight.
     @Volatile private var startupLanguageDirty = false
     @Volatile private var startupPendingThemeMode: AppThemeMode? = null
@@ -595,6 +598,7 @@ class MainViewModel(
             } finally {
                 // Even a corrupt prefs read must release startup-pending gates and the splash.
                 startupDone = true
+                onStartupDone?.invoke()
             }
         }
         val storeRevision = state.ventoyStoreRevision

@@ -772,7 +772,10 @@ try
 	int rc = fat_engine_get_label(static_cast<uint64_t>(blockHandle),
 				      static_cast<uint32_t>(sectorSize),
 				      static_cast<uint64_t>(sectorCount), label, sizeof(label));
-	if (rc != 0) throw_fat(env, "usb/fs/FatFsException", ("get label failed: " + std::to_string(rc)).c_str());
+	if (rc != 0) {
+		throw_fat(env, "usb/fs/FatFsException", ("get label failed: " + std::to_string(rc)).c_str());
+		return nullptr;
+	}
 	return to_jstring(env, label);
 }
 catch (...) {

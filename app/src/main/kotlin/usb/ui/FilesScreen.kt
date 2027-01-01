@@ -51,6 +51,8 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,9 +63,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -2754,7 +2758,8 @@ private fun FilePreviewSheet(
     onDismiss: () -> Unit,
 ) {
     val numberLocale = LocalAppNumberLocale.current
-    val showSnackbar = LocalAppSnackbar.current
+    val sheetSnackbarHost = remember { SnackbarHostState() }
+    val sheetScope = rememberCoroutineScope()
     val copiedLabel = stringResource(R.string.msg_copied)
     val context = LocalContext.current
     val bytes = preview.bytes
@@ -2790,7 +2795,7 @@ private fun FilePreviewSheet(
     val copyToClipboard = { label: String, text: String ->
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
-        showSnackbar(copiedLabel)
+        sheetScope.launch { sheetSnackbarHost.showSnackbar(copiedLabel) }
     }
     val previewLineStyle = MaterialTheme.typography.bodySmall.monoTnum()
     // Short/landscape windows cap at a fraction of window height instead of a fixed
@@ -2805,6 +2810,7 @@ private fun FilePreviewSheet(
         tonalElevation = 1.dp,
         modifier = Modifier.imePadding(),
     ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
         // One shared selection manager: long-press selects/copies across the visible
         // lines (and meta). Off-screen Lazy items dispose, so a selection cannot span
         // items that are not composed; Copy text still copies the whole text preview.
@@ -2831,7 +2837,7 @@ private fun FilePreviewSheet(
                     )
                 }
                 item(key = "preview-actions") {
-                    // Inline actions: copying is one tap + toast, no popup over the sheet.
+                    // Inline actions: copying is one tap + snackbar, no popup over the sheet.
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
                             onClick = { copyToClipboard(preview.name, previewPath) },
@@ -2931,6 +2937,13 @@ private fun FilePreviewSheet(
                     }
                 }
             }
+        }
+        SnackbarHost(
+            hostState = sheetSnackbarHost,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
         }
     }
 }
