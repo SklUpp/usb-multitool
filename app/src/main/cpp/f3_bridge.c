@@ -47,6 +47,8 @@ struct device {
 #define F3_SAVED_SPILL_TAG 1ULL
 #define F3_SAVED_INITIAL_CAP 1024u
 #define F3_SAVED_SLAB_BYTES (1024ULL * 1024ULL)
+/* Adjacent sectors are saved/restored in runs of at most this many bytes. */
+#define F3_BATCH_BYTES (64ULL * 1024ULL)
 
 struct f3_saved_slab {
 	uint8_t *data;
@@ -67,6 +69,7 @@ struct f3_saved_store {
 	int spill_fd;
 	const char *cache_dir;
 	uint32_t block_size;
+	uint8_t *batch_buf;
 };
 
 struct f3_usb_dev;
@@ -419,10 +422,28 @@ static int f3_saved_insert(struct f3_saved_store *s, uint64_t pos, uint64_t slot
 	return 0;
 }
 
+static uint8_t *f3_batch_buffer(struct f3_saved_store *s)
+{
+	if (!s->batch_buf)
+		s->batch_buf = (uint8_t *)malloc(F3_BATCH_BYTES);
+	return s->batch_buf;
+}
+
+static uint64_t f3_batch_sectors(uint32_t block_size)
+{
+	uint64_t n;
+
+	if (block_size == 0)
+		return 1;
+	n = F3_BATCH_BYTES / block_size;
+	return n ? n : 1;
+}
+
 static void f3_saved_free(struct f3_saved_store *s)
 {
 	size_t i;
 
+	free(s->batch_buf);
 	if (s->spill_fd >= 0)
 		close(s->spill_fd);
 	for (i = 0; i < s->slab_count; i++)
@@ -434,11 +455,12 @@ static void f3_saved_free(struct f3_saved_store *s)
 	s->spill_fd = -1;
 }
 
-static int f3_lazy_save_block(struct f3_lazy_dev *l, uint64_t pos)
+/* Save one block whose bytes are already at data. Caller guarantees a valid
+ * block_size (512..4096); data is copied out before it can be overwritten. */
+static int f3_lazy_save_block_data(struct f3_lazy_dev *l, uint64_t pos,
+		const uint8_t *data)
 {
-	struct f3_usb_dev *u = l->u;
 	struct f3_saved_store *s = &l->store;
-	uint8_t tmp[4096];
 	uint8_t *dst;
 	uint64_t slot;
 	int rc;
@@ -446,20 +468,15 @@ static int f3_lazy_save_block(struct f3_lazy_dev *l, uint64_t pos)
 
 	if (f3_saved_find(s, pos, &slot))
 		return 0;
-	if (s->block_size == 0 || s->block_size > sizeof(tmp))
-		return -EINVAL;
-	rc = u->dev.read_blocks(&u->dev, (char *)tmp, pos, pos);
-	if (rc != 0)
-		return rc;
 	for (i = 0; i < s->block_size; i++) {
-		if (tmp[i] != 0)
+		if (data[i] != 0)
 			break;
 	}
 	if (i == s->block_size)
 		return f3_saved_insert(s, pos, F3_SAVED_ZERO);
 	dst = f3_saved_alloc(s, s->block_size);
 	if (dst) {
-		memcpy(dst, tmp, s->block_size);
+		memcpy(dst, data, s->block_size);
 		return f3_saved_insert(s, pos, f3_saved_ram_slot(dst));
 	}
 	if (s->ram_bytes + s->spill_used >
@@ -471,11 +488,29 @@ static int f3_lazy_save_block(struct f3_lazy_dev *l, uint64_t pos)
 			return rc;
 	}
 	slot = s->spill_used;
-	rc = f3_spill_write(s, tmp, s->block_size, slot);
+	rc = f3_spill_write(s, data, s->block_size, slot);
 	if (rc != 0)
 		return rc;
 	s->spill_used += s->block_size;
 	return f3_saved_insert(s, pos, f3_saved_spill_slot(slot));
+}
+
+static int f3_lazy_save_block(struct f3_lazy_dev *l, uint64_t pos)
+{
+	struct f3_usb_dev *u = l->u;
+	struct f3_saved_store *s = &l->store;
+	uint8_t tmp[4096];
+	uint64_t slot;
+	int rc;
+
+	if (f3_saved_find(s, pos, &slot))
+		return 0;
+	if (s->block_size == 0 || s->block_size > sizeof(tmp))
+		return -EINVAL;
+	rc = u->dev.read_blocks(&u->dev, (char *)tmp, pos, pos);
+	if (rc != 0)
+		return rc;
+	return f3_lazy_save_block_data(l, pos, tmp);
 }
 
 static int f3_lazy_read_blocks(struct device *dev, char *buf,
@@ -491,24 +526,78 @@ static int f3_lazy_write_blocks(struct device *dev, const char *buf,
 {
 	struct f3_lazy_dev *l = (struct f3_lazy_dev *)dev;
 	struct f3_usb_dev *u = l->u;
+	struct f3_saved_store *s = &l->store;
+	uint64_t max_sectors;
 	uint64_t pos;
+	int rc = 0;
 
 	if (last_pos < first_pos)
 		return 0;
-	for (pos = first_pos;; pos++) {
-		int rc = f3_lazy_save_block(l, pos);
-
-		if (rc != 0) {
-			if (rc == -ENOMEM)
-				u->saved_oom = 1;
-			if (u->probe_io_error == 0)
-				u->probe_io_error = rc;
-			return rc;
+	if (s->block_size == 0 || s->block_size > 4096) {
+		/* Unreachable with probe geometry; keep the per-sector EINVAL path. */
+		for (pos = first_pos;; pos++) {
+			rc = f3_lazy_save_block(l, pos);
+			if (rc != 0)
+				goto fail;
+			if (pos == last_pos)
+				break;
 		}
-		if (pos == last_pos)
+		return u->dev.write_blocks(&u->dev, buf, first_pos, last_pos);
+	}
+	max_sectors = f3_batch_sectors(s->block_size);
+	pos = first_pos;
+	for (;;) {
+		uint64_t slot, run_first, run_last, p;
+		uint8_t *batch;
+
+		/* Skip blocks an earlier write already saved. */
+		while (pos < last_pos && f3_saved_find(s, pos, &slot))
+			pos++;
+		if (pos == last_pos && f3_saved_find(s, pos, &slot))
 			break;
+		run_first = pos;
+		run_last = pos;
+		while (run_last < last_pos &&
+				run_last - run_first + 1 < max_sectors &&
+				!f3_saved_find(s, run_last + 1, &slot))
+			run_last++;
+		batch = f3_batch_buffer(s);
+		if (!batch) {
+			for (p = run_first;; p++) {
+				rc = f3_lazy_save_block(l, p);
+				if (rc != 0)
+					goto fail;
+				if (p == run_last)
+					break;
+			}
+		} else {
+			/* One device read for the whole unsaved run (<= 64 KiB). As
+			 * before, any failure aborts before the probe data is written. */
+			rc = u->dev.read_blocks(&u->dev, (char *)batch,
+				run_first, run_last);
+			if (rc != 0)
+				goto fail;
+			for (p = run_first;; p++) {
+				rc = f3_lazy_save_block_data(l, p,
+					batch + (p - run_first) * s->block_size);
+				if (rc != 0)
+					goto fail;
+				if (p == run_last)
+					break;
+			}
+		}
+		if (run_last == last_pos)
+			break;
+		pos = run_last + 1;
 	}
 	return u->dev.write_blocks(&u->dev, buf, first_pos, last_pos);
+
+fail:
+	if (rc == -ENOMEM)
+		u->saved_oom = 1;
+	if (u->probe_io_error == 0)
+		u->probe_io_error = rc;
+	return rc;
 }
 
 static int f3_lazy_reset(struct device *dev)
@@ -524,36 +613,183 @@ static const char *f3_lazy_get_filename(struct device *dev)
 	return "usb-block";
 }
 
-static void f3_restore_saved(struct f3_usb_dev *u)
+/* Restore one saved block. Returns 0 or a negative error. */
+static int f3_restore_one(struct f3_usb_dev *u, uint64_t pos)
 {
 	struct f3_saved_store *s = &u->lazy.store;
-	uint8_t zero[4096] = {0};
+	static const uint8_t zero[4096] = {0};
 	uint8_t tmp[4096];
+	const char *data;
+	uint64_t slot;
+
+	if (!f3_saved_find(s, pos, &slot))
+		return 0;
+	if (slot == F3_SAVED_ZERO) {
+		data = (const char *)zero;
+	} else if (f3_saved_is_spill(slot)) {
+		if (f3_spill_read(s, tmp, s->block_size,
+				f3_saved_spill_offset(slot)) != 0)
+			return -EIO;
+		data = (const char *)tmp;
+	} else {
+		data = (const char *)(uintptr_t)slot;
+	}
+	return u->dev.write_blocks(&u->dev, data, pos, pos) != 0 ? -EIO : 0;
+}
+
+/* Fallback hash-order restore, used when batching allocation fails. */
+static void f3_restore_saved_scan(struct f3_usb_dev *u)
+{
+	struct f3_saved_store *s = &u->lazy.store;
 	size_t i;
 
 	for (i = 0; i < s->cap; i++) {
-		const char *data;
-		uint64_t slot;
-
 		if (s->keys[i] == F3_SAVED_EMPTY)
 			continue;
-		slot = s->values[i];
-		if (slot == F3_SAVED_ZERO) {
-			data = (const char *)zero;
-		} else if (f3_saved_is_spill(slot)) {
-			if (f3_spill_read(s, tmp, s->block_size,
-					f3_saved_spill_offset(slot)) != 0) {
-				u->recover_error = -EIO;
-				continue;
-			}
-			data = (const char *)tmp;
-		} else {
-			data = (const char *)(uintptr_t)slot;
-		}
-		if (u->dev.write_blocks(&u->dev, data, s->keys[i],
-				s->keys[i]) != 0)
+		if (f3_restore_one(u, s->keys[i]) != 0)
 			u->recover_error = -EIO;
 	}
+}
+
+static int f3_cmp_u64(const void *a, const void *b)
+{
+	uint64_t x = *(const uint64_t *)a;
+	uint64_t y = *(const uint64_t *)b;
+
+	return x < y ? -1 : x > y;
+}
+
+/* Pending run of spill blocks that are contiguous in the spill file. */
+struct f3_spill_run {
+	int active;
+	uint64_t off;
+	size_t at;
+	size_t len;
+};
+
+static int f3_spill_run_flush(struct f3_saved_store *s, uint8_t *batch,
+		struct f3_spill_run *run)
+{
+	int rc = 0;
+
+	if (run->active && run->len != 0)
+		rc = f3_spill_read(s, batch + run->at, run->len, run->off);
+	run->active = 0;
+	run->len = 0;
+	return rc;
+}
+
+static void f3_restore_saved(struct f3_usb_dev *u)
+{
+	struct f3_saved_store *s = &u->lazy.store;
+	uint64_t *pos;
+	uint64_t max_sectors;
+	size_t count = 0;
+	size_t i;
+
+	if (s->count == 0)
+		return;
+	if (s->block_size == 0 || s->block_size > 4096) {
+		f3_restore_saved_scan(u);
+		return;
+	}
+	pos = (uint64_t *)malloc(s->count * sizeof(*pos));
+	if (!pos) {
+		f3_restore_saved_scan(u);
+		return;
+	}
+	for (i = 0; i < s->cap; i++) {
+		if (s->keys[i] != F3_SAVED_EMPTY)
+			pos[count++] = s->keys[i];
+	}
+	if (count == 0) {
+		free(pos);
+		return;
+	}
+	qsort(pos, count, sizeof(*pos), f3_cmp_u64);
+	if (!f3_batch_buffer(s)) {
+		free(pos);
+		f3_restore_saved_scan(u);
+		return;
+	}
+	max_sectors = f3_batch_sectors(s->block_size);
+	i = 0;
+	while (i < count) {
+		size_t run_end = i;
+		size_t chunk;
+
+		while (run_end + 1 < count &&
+				pos[run_end + 1] == pos[run_end] + 1)
+			run_end++;
+		for (chunk = i; chunk <= run_end; ) {
+			size_t chunk_end = chunk + (size_t)max_sectors - 1;
+			struct f3_spill_run spill = {0};
+			uint8_t *batch = s->batch_buf;
+			size_t k;
+			int bad = 0;
+
+			if (chunk_end > run_end)
+				chunk_end = run_end;
+			for (k = chunk; k <= chunk_end && !bad; k++) {
+				uint64_t slot;
+				size_t at = (size_t)(pos[k] - pos[chunk]) *
+					s->block_size;
+
+				if (!f3_saved_find(s, pos[k], &slot)) {
+					bad = 1;
+					break;
+				}
+				if (slot == F3_SAVED_ZERO) {
+					if (f3_spill_run_flush(s, batch, &spill) != 0) {
+						bad = 1;
+						break;
+					}
+					memset(batch + at, 0, s->block_size);
+				} else if (f3_saved_is_spill(slot)) {
+					uint64_t off = f3_saved_spill_offset(slot);
+
+					if (spill.active &&
+							off == spill.off + spill.len) {
+						spill.len += s->block_size;
+					} else {
+						if (f3_spill_run_flush(s, batch,
+								&spill) != 0) {
+							bad = 1;
+							break;
+						}
+						spill.active = 1;
+						spill.off = off;
+						spill.at = at;
+						spill.len = s->block_size;
+					}
+				} else {
+					if (f3_spill_run_flush(s, batch, &spill) != 0) {
+						bad = 1;
+						break;
+					}
+					memcpy(batch + at,
+						(const uint8_t *)(uintptr_t)slot,
+						s->block_size);
+				}
+			}
+			if (!bad && f3_spill_run_flush(s, batch, &spill) != 0)
+				bad = 1;
+			if (bad ||
+					u->dev.write_blocks(&u->dev, (const char *)batch,
+						pos[chunk], pos[chunk_end]) != 0) {
+				/* Keep the old isolation: a failed batch still attempts
+				 * every other block in it, one by one. */
+				u->recover_error = -EIO;
+				for (k = chunk; k <= chunk_end; k++) {
+					if (f3_restore_one(u, pos[k]) != 0)
+						u->recover_error = -EIO;
+				}
+			}
+			chunk = chunk_end + 1;
+		}
+		i = run_end + 1;
+	}
+	free(pos);
 }
 
 int f3_probe_run(uint64_t block_handle, uint64_t sector_size,
