@@ -70,6 +70,12 @@ jobs:
           ref: ${{ steps.meta.outputs.tag || github.ref }}
           fetch-depth: 0
 
+      - name: Cache pinned third-party engines
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: third_party
+          key: third-party-${{ hashFiles('scripts/fetch-third-party.sh', 'scripts/patches/**') }}
+
       - name: Fetch pinned engines
         run: ./scripts/fetch-third-party.sh
 
@@ -84,8 +90,10 @@ jobs:
 
       - name: Set up Rust 1.99.1 for the rescue engine
         run: |
-          rustup toolchain install 1.99.1 --profile minimal
-          rustup target add --toolchain 1.99.1 aarch64-linux-android
+          rustup toolchain list | grep -q '^1\.99\.1' ||
+            rustup toolchain install 1.99.1 --profile minimal
+          rustup target list --installed --toolchain 1.99.1 | grep -qx aarch64-linux-android ||
+            rustup target add --toolchain 1.99.1 aarch64-linux-android
 
       - name: SectorForge engine fault tests
         run: cargo +1.99.1 test --locked --manifest-path app/src/main/rust/sf-bridge/Cargo.toml
@@ -111,13 +119,19 @@ jobs:
 
       - name: Install SDK packages
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;29.0.14206865" \
-            "cmake;3.22.1"
+          if [ ! -d "$ANDROID_HOME/platform-tools" ] ||
+            [ ! -d "$ANDROID_HOME/ndk/29.0.14206865" ] ||
+            [ ! -d "$ANDROID_HOME/cmake/3.22.1" ] ||
+            [ ! -d "$ANDROID_HOME/platforms/android-36" ] ||
+            [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+              "platform-tools" \
+              "platforms;android-36" \
+              "build-tools;36.0.0" \
+              "ndk;29.0.14206865" \
+              "cmake;3.22.1"
+          fi
 
       - name: Materialize signing key
         env:
@@ -149,6 +163,9 @@ jobs:
           VERSION_CODE: ${{ steps.meta.outputs.versionCode }}
         run: |
           ./gradlew :app:assembleRelease :app:lintRelease --no-daemon \
+            --max-workers=4 \
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
+            -Pkotlin.daemon.jvmargs=-Xmx2g \
             -PreleaseVersionName="$VERSION_NAME" \
             -PreleaseVersionCode="$VERSION_CODE"
 
