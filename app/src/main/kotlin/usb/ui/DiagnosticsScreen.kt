@@ -219,6 +219,26 @@ private fun disabledActionReason(state: AppUiState): String = when {
     else -> UiReducer.presenceMessage(state.presence).localized()
 }
 
+/**
+ * Keys of the Diagnostics LazyColumn in emission order. Export and backup/restore are
+ * always emitted (report export and SAF picks need no stick); checks, GPT repair and
+ * the danger zone need the live disk. Single source for the danger scroll index in
+ * [DiagnosticsScreen] so it cannot drift from the emitted items (no phantom keys).
+ */
+internal fun diagnosticsItemKeys(usbPresent: Boolean): List<String> = buildList {
+    add("export")
+    if (usbPresent) {
+        add("checks")
+        add("exfat")
+        add("f3")
+    }
+    add("backup-restore")
+    if (usbPresent) {
+        add("gpt-repair")
+        add("danger")
+    }
+}
+
 @Composable
 fun DiagnosticsScreen(
     state: AppUiState,
@@ -248,24 +268,12 @@ fun DiagnosticsScreen(
     var restoreFromGpt by rememberSaveable { mutableStateOf(false) }
     val usbPresent = state.device != null &&
         (state.presence == DevicePresence.Ready || state.presence == DevicePresence.Busy)
-    // Mirrors the keys emitted by the LazyColumn below so hiding offline cards
-    // cannot shift the danger block onto another item. Cached because the item
-    // list only changes when USB presence flips.
+    // Index into [diagnosticsItemKeys] so hiding offline cards cannot shift the danger
+    // block onto another item. Cached because the item list only changes when USB
+    // presence flips; the backup/restore card is emitted unconditionally (SAF picks
+    // need no stick) and only its destructive actions gate on the device inside it.
     val dangerItemIndex = remember(usbPresent) {
-        buildList {
-            add("steps")
-            add("export")
-            if (usbPresent) {
-                add("checks")
-                add("exfat")
-                add("f3")
-                add("backup-restore")
-                add("gpt-repair")
-            } else {
-                add("presence-hint")
-            }
-            if (usbPresent) add("danger")
-        }.indexOf("danger")
+        diagnosticsItemKeys(usbPresent).indexOf("danger")
     }
     // Scroll state is hoisted so expanding the danger block can scroll its action into view.
     val listState = rememberLazyListState()
@@ -696,32 +704,34 @@ fun DiagnosticsScreen(
             }
         }
 
-        if (usbPresent) {
-            item(key = "backup-restore", contentType = "card") {
-                BackupRestoreCard(
-                    state = state,
-                    restoreMode = restoreMode,
-                    restoreFromGpt = restoreFromGpt,
-                    onRestoreModeChange = { restoreMode = it },
-                    onRestoreFromGptChange = { restoreFromGpt = it },
-                    backupFolderGrantValid = backupFolderGrantValid,
-                    onIntent = onIntent,
-                    onPickBackupFolder = onPickBackupFolder,
-                    onStartRescueBackup = onStartRescueBackup,
-                    onCreateGptCopy = onCreateGptCopy,
-                    onPickRescueFile = onPickRescueFile,
-                    onPickRescueMap = onPickRescueMap,
-                    onPickRescueFolder = onPickRescueFolder,
-                    onPickGptFile = onPickGptFile,
-                )
-            }
-
-            item(key = "gpt-repair", contentType = "card") {
-                GptRepairCard(state = state, onIntent = onIntent)
-            }
+        // Backup/restore stays reachable without a stick: the SAF file picks and
+        // their inspections read phone storage only. Inside the card the restore
+        // and backup writers stay disabled with a presence reason while no device
+        // is attached; GPT repair below still needs the live disk.
+        item(key = "backup-restore", contentType = "card") {
+            BackupRestoreCard(
+                state = state,
+                restoreMode = restoreMode,
+                restoreFromGpt = restoreFromGpt,
+                onRestoreModeChange = { restoreMode = it },
+                onRestoreFromGptChange = { restoreFromGpt = it },
+                backupFolderGrantValid = backupFolderGrantValid,
+                onIntent = onIntent,
+                onPickBackupFolder = onPickBackupFolder,
+                onStartRescueBackup = onStartRescueBackup,
+                onCreateGptCopy = onCreateGptCopy,
+                onPickRescueFile = onPickRescueFile,
+                onPickRescueMap = onPickRescueMap,
+                onPickRescueFolder = onPickRescueFolder,
+                onPickGptFile = onPickGptFile,
+            )
         }
 
         if (usbPresent) {
+            item(key = "gpt-repair", contentType = "card") {
+                GptRepairCard(state = state, onIntent = onIntent)
+            }
+
             item(key = "danger", contentType = "danger") {
             val wipeReason =
                 if (!state.actionsEnabled) disabledActionReason(state) else null
