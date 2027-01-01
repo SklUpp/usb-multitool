@@ -154,8 +154,10 @@ static void make_temp_path(char *path, size_t cap, int case_id)
  * probe writes short scattered ranges instead, so it is exempt. */
 static void assert_batched_io(void)
 {
-	assert(g_rd_max >= 64);
-	assert(g_post_max >= 64);
+	/* The bridge caps one batch at 64 KiB = 128 sectors here; requiring 128
+	 * pins the real cap instead of any smaller batching (e.g. 32 KiB). */
+	assert(g_rd_max >= 128);
+	assert(g_post_max >= 128);
 	assert(g_post_sectors >= 3 * g_post_calls);
 	assert(g_post_single * 8 <= g_post_sectors);
 }
