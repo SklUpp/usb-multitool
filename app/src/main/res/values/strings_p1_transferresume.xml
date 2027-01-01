@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- P1.3 SAF download conflicts: the provider cannot atomically replace an existing entry. -->
+    <string name="files_saf_replace_unavailable_hint">Replacing the existing destination in the chosen folder is not supported. Choose Skip or Cancel, or pick another folder.</string>
+    <string name="msg_saf_replace_unavailable">Cannot replace \"%1$s\" in the chosen folder; only Skip or Cancel are allowed.</string>
+</resources>

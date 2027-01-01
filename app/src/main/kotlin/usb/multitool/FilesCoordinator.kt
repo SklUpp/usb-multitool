@@ -851,6 +851,7 @@ class FilesCoordinator(
             val pin = pin()
             submitFilesOperation(
                 title = OperationTitle.UploadBatch(resumeBatchCount),
+                onTerminal = { _, _ -> intents(UiIntent.RefreshFiles) },
                 onSuccess = {
                     intents(
                         UiIntent.Status(
@@ -939,6 +940,16 @@ class FilesCoordinator(
             submitFilesOperation(
                 title = OperationTitle.UploadBatch(1),
                 onTerminal = { _, _ -> intents(UiIntent.RefreshFiles) },
+                onSuccess = {
+                    intents(
+                        UiIntent.Status(
+                            UiMessage.Key(
+                                UiMessageKey.UploadedFile,
+                                listOf("1", parked.directory),
+                            ),
+                        ),
+                    )
+                },
             ) { operation ->
                 require(parked.matchesAttachment(state())) { "folder import target changed" }
                 volume.write(pin, partitionId, operation) { volume ->

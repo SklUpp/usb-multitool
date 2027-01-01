@@ -136,6 +136,8 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.msg_select_xml_template)
             UiMessageKey.DirectoryConflictSkipOnly ->
                 stringResource(R.string.msg_directory_conflict_skip_only, *safeArgs.toTypedArray())
+            UiMessageKey.SafReplaceUnavailable ->
+                stringResource(R.string.msg_saf_replace_unavailable, *safeArgs.toTypedArray())
             UiMessageKey.DuplicateVentoyKeys ->
                 stringResource(R.string.settings_problem_duplicate_keys, *safeArgs.toTypedArray())
             UiMessageKey.ImportingInto ->

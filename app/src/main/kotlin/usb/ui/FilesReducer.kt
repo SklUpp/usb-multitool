@@ -397,6 +397,16 @@ internal object FilesReducer {
                             ),
                         ),
                     )
+                intent.decision == FilesConflictDecision.ReplaceFile &&
+                    !pending.replaceFileAvailable ->
+                    ReduceResult(
+                        state.withStatus(
+                            UiMessage.Key(
+                                UiMessageKey.SafReplaceUnavailable,
+                                listOf(pending.pathLabel),
+                            ),
+                        ),
+                    )
                 else ->
                     ReduceResult(
                         state.withoutDecision(),

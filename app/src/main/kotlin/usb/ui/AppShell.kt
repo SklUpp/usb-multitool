@@ -1239,10 +1239,18 @@ private fun BatchConflictDecisionDialog(
     conflict: FilesConflict,
     onIntent: (UiIntent) -> Unit,
 ) {
-    val replaceEnabled = remember(conflict) { !conflict.isDirectory }
+    val replaceEnabled = remember(conflict) { !conflict.isDirectory && conflict.replaceFileAvailable }
     val pathDisplay = remember(conflict) { filesBatchConflictPathDisplay(conflict) }
     val bodyText = stringResource(R.string.import_overwrite_body)
-    val message = remember(bodyText, pathDisplay) { "$bodyText\n$pathDisplay" }
+    val replaceHintText = stringResource(R.string.files_saf_replace_unavailable_hint)
+    val message =
+        remember(bodyText, pathDisplay, replaceHintText, conflict) {
+            if (conflict.replaceFileAvailable) {
+                "$bodyText\n$pathDisplay"
+            } else {
+                "$bodyText\n$pathDisplay\n$replaceHintText"
+            }
+        }
     AppAlertDialog(
         onDismissRequest = { onIntent(UiIntent.DismissDecision) },
         iconContentColor = MaterialTheme.colorScheme.primary,

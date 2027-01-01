@@ -219,6 +219,7 @@ class FilesOperationsBatchTest {
         assertEquals(1, decisions.size)
         assertTrue(decisions.single().isDirectory)
         assertEquals(false, decisions.single().destinationEmpty)
+        assertFalse("SAF downloads must not offer ReplaceFile", decisions.single().replaceFileAvailable)
         assertEquals(1, saf.listChildren(existing).size)
     }
 
@@ -262,6 +263,7 @@ class FilesOperationsBatchTest {
 
                 conflict = {
                     assertFalse(it.isDirectory)
+                    assertFalse("SAF downloads must not offer ReplaceFile", it.replaceFileAvailable)
                     FilesConflictDecision.ReplaceFile
                 },
             )
@@ -507,6 +509,7 @@ class FilesOperationsBatchTest {
             names = mapOf(a to "a.bin", b to "b.bin"),
         )
         var seen = 0
+        val replaceFlags = mutableListOf<Boolean>()
         FilesOperations.uploadDocuments(
             resolver = resolver.resolver,
             uris = listOf(a, b),
@@ -516,10 +519,16 @@ class FilesOperationsBatchTest {
             chunkBytes = 8,
             conflict = {
                 seen++
+                replaceFlags += it.replaceFileAvailable
                 if (it.name == "a.bin") FilesConflictDecision.ReplaceFile else FilesConflictDecision.Skip
             },
         )
         assertEquals(2, seen)
+        assertEquals(
+            "USB uploads keep ReplaceFile",
+            listOf(true, true),
+            replaceFlags,
+        )
         assertEquals(byteArrayOf(9).toList(), volume.read("/a.bin", 0, 1).toList())
         assertEquals(byteArrayOf(2).toList(), volume.read("/b.bin", 0, 1).toList())
     }

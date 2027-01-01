@@ -300,7 +300,12 @@ object DownloadService {
         var preflight: TransferDecision? = null
         if (hit != null && !hit.isDirectory) {
             preflight = TransferSupport.decideConflict(
-                TransferConflict(pathLabel = sourcePath, name = childName, isDirectory = false),
+                TransferConflict(
+                    pathLabel = sourcePath,
+                    name = childName,
+                    isDirectory = false,
+                    replaceFileAvailable = false,
+                ),
                 conflict,
             )
             if (preflight == TransferDecision.Skip) return
@@ -389,7 +394,12 @@ object DownloadService {
         if (!hit.isDirectory) {
             when (
                 TransferSupport.decideConflict(
-                    TransferConflict(pathLabel = pathLabel, name = childName, isDirectory = false),
+                    TransferConflict(
+                        pathLabel = pathLabel,
+                        name = childName,
+                        isDirectory = false,
+                        replaceFileAvailable = false,
+                    ),
                     conflict,
                 )
             ) {
@@ -415,6 +425,7 @@ object DownloadService {
                     name = childName,
                     isDirectory = true,
                     destinationEmpty = false,
+                    replaceFileAvailable = false,
                 ),
                 conflict,
             )
@@ -452,6 +463,7 @@ object DownloadService {
                         name = childName,
                         isDirectory = true,
                         destinationEmpty = empty,
+                        replaceFileAvailable = false,
                     ),
                     conflict,
                 )
@@ -469,7 +481,12 @@ object DownloadService {
             }
         }
         when (preflight ?: TransferSupport.decideConflict(
-            TransferConflict(pathLabel = pathLabel, name = childName, isDirectory = false),
+            TransferConflict(
+                pathLabel = pathLabel,
+                name = childName,
+                isDirectory = false,
+                replaceFileAvailable = false,
+            ),
             conflict,
         )) {
             TransferDecision.Skip -> return null
@@ -480,6 +497,8 @@ object DownloadService {
                         "provider atomic rename is unavailable; choose another name or Skip",
                 )
         }
-        return DownloadTarget(uri = hit.uri, created = false)
+        // Every branch above returns or throws (directory hits exited earlier), so
+        // there is no reachable target for an existing SAF file: ReplaceFile stays
+        // fail-closed instead of writing into a pre-existing document.
     }
 }

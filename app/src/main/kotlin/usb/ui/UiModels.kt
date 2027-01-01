@@ -229,6 +229,8 @@ enum class UiMessageKey {
     SelectIsoFile,
     SelectXmlTemplate,
     DirectoryConflictSkipOnly,
+    /** Args = conflicting path. SAF destinations cannot replace an existing entry. */
+    SafReplaceUnavailable,
     DuplicateVentoyKeys,
     /** Args = file name, destination directory. */
     ImportingInto,

@@ -6,6 +6,12 @@ data class TransferConflict(
     val name: String,
     val isDirectory: Boolean,
     val destinationEmpty: Boolean? = null,
+    /**
+     * False when the destination engine cannot safely replace the existing entry
+     * (SAF downloads: the provider offers no atomic rename), so the UI must not
+     * offer ReplaceFile. USB uploads keep the default true.
+     */
+    val replaceFileAvailable: Boolean = true,
 )
 
 enum class TransferDecision {

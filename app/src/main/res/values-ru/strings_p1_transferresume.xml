@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- P1.3 SAF download conflicts: the provider cannot atomically replace an existing entry. -->
+    <string name="files_saf_replace_unavailable_hint">Замена существующего объекта в выбранной папке не поддерживается. Выберите «Пропустить» или «Отмена» или укажите другую папку.</string>
+    <string name="msg_saf_replace_unavailable">Нельзя заменить «%1$s» в выбранной папке; доступны только «Пропустить» и «Отмена».</string>
+</resources>

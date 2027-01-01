@@ -1395,6 +1395,34 @@ class UiStateMachineTest {
     }
 
     @Test
+    fun resolveFilesBatchConflictRejectsReplaceWhenDestinationCannotReplace() {
+        val conflict =
+            FilesConflict(
+                pathLabel = "/a.bin",
+                name = "a.bin",
+                isDirectory = false,
+                replaceFileAvailable = false,
+            )
+        val state = ready().copy(pendingDecision = PendingDecision.BatchConflict(conflict))
+        val result = UiReducer.reduce(state, UiIntent.ResolveDecision(FilesConflictDecision.ReplaceFile))
+        assertTrue(result.effects.isEmpty())
+        assertNotNull(result.state.statusMessage)
+        assertEquals(
+            UiMessageKey.SafReplaceUnavailable,
+            (result.state.statusMessage as UiMessage.Key).key,
+        )
+        assertEquals(conflict, result.state.batchConflict())
+
+        val skip = UiReducer.reduce(state, UiIntent.ResolveDecision(FilesConflictDecision.Skip))
+        assertNull(skip.state.batchConflict())
+        assertTrue(skip.effects.single() is UiEffect.ContinueFilesBatch)
+        assertEquals(
+            FilesConflictDecision.Skip,
+            (skip.effects.single() as UiEffect.ContinueFilesBatch).decision,
+        )
+    }
+
+    @Test
     fun resolveFilesBatchConflictSkipClearsAndContinues() {
         val conflict = FilesConflict(pathLabel = "/a.bin", name = "a.bin", isDirectory = false)
         val state = ready().copy(pendingDecision = PendingDecision.BatchConflict(conflict))
