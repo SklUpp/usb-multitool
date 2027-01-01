@@ -6,6 +6,7 @@ minSdk = "28"
 targetSdk = "36"
 ndk = "29.0.14206865"
 coreKtx = "1.16.0"
+coreSplashscreen = "1.0.1"
 activityCompose = "1.10.1"
 composeBom = "2025.12.01"
 # ui-graphics 1.10.0 pulls 1.0.1, whose prebuilt .so (NDK r25c) violates
@@ -26,6 +27,7 @@ lifecycle = "2.8.7"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
