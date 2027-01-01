@@ -153,7 +153,8 @@ class DiagnosticsReducerTransitionsTest {
         val cancelled = UiReducer.reduce(opened.state, UiIntent.DismissDecision)
         assertNull(cancelled.state.pendingDecision)
         assertEquals(dirty, cancelled.state.exfatCheckOutcome)
-        assertTrue(cancelled.effects.isEmpty())
+        // Dismissing may release a deferred listing refresh, but must never submit the write.
+        assertTrue(cancelled.effects.none { it is UiEffect.SubmitDestructive })
     }
 
     private fun populatedSelection(): AppUiState {
