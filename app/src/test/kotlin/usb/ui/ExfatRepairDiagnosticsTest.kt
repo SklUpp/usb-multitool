@@ -74,7 +74,8 @@ class ExfatRepairDiagnosticsTest {
         val cancelled = UiReducer.reduce(opened.state, UiIntent.DismissDecision)
         assertNull(cancelled.state.confirmation())
         assertEquals(dirty, cancelled.state.exfatCheckOutcome)
-        assertTrue(cancelled.effects.isEmpty())
+        // Dismissing may release a deferred listing refresh, but must never submit the write.
+        assertTrue(cancelled.effects.none { it is UiEffect.SubmitDestructive })
     }
 
     @Test
@@ -116,8 +117,10 @@ class ExfatRepairDiagnosticsTest {
                 ),
             ).state
         assertEquals(fresh, applied.exfatCheckOutcome)
-        // The fresh dirty verdict re-enables Repair.
-        assertNotNull(openRepair(applied).state.confirmation())
+        // The fresh dirty verdict re-enables Repair once the check operation releases the lane.
+        val cleared = UiReducer.reduce(applied, UiIntent.OperationCleared(token)).state
+        assertNull(cleared.operation)
+        assertNotNull(openRepair(cleared).state.confirmation())
     }
 
     // Item 2: clean, repaired, foreign or missing verdicts block Repair.

@@ -277,6 +277,8 @@ class FilesCoordinatorResumeTest {
 
         fun seedFile(path: String, bytes: ByteArray) {
             files[path] = bytes
+            path.substringBeforeLast('/', missingDelimiterValue = "").takeIf { it.isNotEmpty() }
+                ?.let { dirs += it }
         }
 
         private fun entry(path: String): UsbFsDirEntry = UsbFsDirEntry(
