@@ -1,5 +1,6 @@
 package usb.ui
 
+import java.text.Collator
 import java.util.Locale
 
 /** Lifecycle of current directory listing; only Loading accepts list callbacks. */
@@ -310,6 +311,42 @@ fun fileNameParts(name: String, isDirectory: Boolean): FileNameParts {
         FileNameParts(name, "")
     }
 }
+
+/**
+ * Locale-aware listing order: folders first, then [order] within each group.
+ *
+ * Names compare through a [Collator] at secondary strength, so case is ignored while
+ * accents still count, instead of raw codepoint order. Ё/ё are folded to Е/е before
+ * collation: plain codepoints put Ё before the whole Cyrillic alphabet and ё after it,
+ * while folding keeps both spellings next to Е in every locale. A codepoint tie-break
+ * keeps case-only or Ё/Е equal names deterministic instead of listing-order dependent.
+ */
+internal fun sortFileEntries(
+    entries: List<FileEntry>,
+    order: FilesSortOrder,
+    locale: Locale,
+): List<FileEntry> {
+    val collator = Collator.getInstance(locale).apply { strength = Collator.SECONDARY }
+    fun nameCompare(left: String, right: String): Int {
+        val compared = collator.compare(left.filesSortFold(), right.filesSortFold())
+        return if (compared != 0) compared else left.compareTo(right)
+    }
+    val byName = Comparator<FileEntry> { left, right -> nameCompare(left.name, right.name) }
+    val byType = Comparator<FileEntry> { left, right ->
+        nameCompare(typeKey(left), typeKey(right))
+    }.then(byName)
+    val withinGroup = when (order) {
+        FilesSortOrder.NameAsc -> byName
+        FilesSortOrder.NameDesc -> byName.reversed()
+        FilesSortOrder.SizeDesc ->
+            compareByDescending<FileEntry> { it.sizeBytes }.then(byName)
+        FilesSortOrder.Type -> byType
+    }
+    return entries.sortedWith(compareBy<FileEntry> { it.isDirectory.not() }.then(withinGroup))
+}
+
+private fun String.filesSortFold(): String =
+    replace('Ё', 'Е').replace('ё', 'е')
 
 
 enum class FilesPickPurpose {

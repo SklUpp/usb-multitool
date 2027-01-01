@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_p3_write_read_only">Read-only</string>
+    <string name="files_p3_write_read_write">Read/write</string>
+    <string name="files_p3_write_image_read_only">Read-only image</string>
+    <string name="files_p3_write_not_verified">Not verified</string>
+    <string name="files_p3_write_image_ro_desc">Read-only image volume. Writes are not supported.</string>
+    <string name="files_p3_blocked_unavailable">Action unavailable right now</string>
+    <string name="files_p3_blocked_select_file">Select a file first</string>
+    <string name="files_p3_blocked_listing_not_ready">Folder listing is not ready yet</string>
+</resources>

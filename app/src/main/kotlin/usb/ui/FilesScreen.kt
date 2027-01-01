@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
@@ -83,6 +85,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
@@ -361,6 +364,7 @@ fun FilesScreen(
                 FilesPickHeader(
                     path = state.filesScreen.currentPath,
                     enabled = canAct && !state.isRunning,
+                    wholeDisk = pickPartition?.wholeDisk == true,
                     onOpen = { path -> onIntent(UiIntent.OpenDirectory(path)) },
                     onCancel = { onIntent(UiIntent.CancelFilesPick) },
                 )
@@ -378,8 +382,6 @@ fun FilesScreen(
                             text = message.localized(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                                 .semantics { liveRegion = LiveRegionMode.Polite },
@@ -548,9 +550,19 @@ fun FilesScreen(
         }
     }
     actionEntry?.let { entry ->
+        val sheetSyncReason = stringResource(R.string.msg_volume_sync_unconfirmed_no_cause)
+        val sheetWaitReason = stringResource(R.string.msg_wait_for_operation)
+        val sheetReadOnlyReason = stringResource(R.string.files_read_only_actions_hint)
+        val sheetWriteBlockedReason = when {
+            canWrite -> null
+            syncWarning != null -> sheetSyncReason
+            state.deviceBusy -> sheetWaitReason
+            else -> sheetReadOnlyReason
+        }
         FileActionSheet(
             entry = entry,
             canWrite = canWrite,
+            writeBlockedReason = sheetWriteBlockedReason,
             canDownload = filesBatchDownloadEnabled(canAct, listOf(entry.toBatchItem())),
             isSelected = state.filesScreen.selection.selects(
                 state.filesScreen.currentPath,
@@ -884,6 +896,15 @@ private fun FilesPickActionBar(
             state.isoImportSafInFlight == null &&
             state.isoImportUsbInFlight == null &&
             state.pendingDecision !is PendingDecision.IsoOverwrite
+    val unavailableReason = stringResource(R.string.files_p3_blocked_unavailable)
+    val listingBlockedReason = stringResource(R.string.files_p3_blocked_listing_not_ready)
+    val selectBlockedReason = stringResource(R.string.files_p3_blocked_select_file)
+    val confirmBlockedReason = when {
+        !canAct || state.isRunning -> unavailableReason
+        !listingUsable -> listingBlockedReason
+        selectsFile && selectedName == null -> selectBlockedReason
+        else -> unavailableReason
+    }
     Surface(
         tonalElevation = 3.dp,
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -925,7 +946,10 @@ private fun FilesPickActionBar(
                     enabled = deviceImageEnabled,
                     modifier = Modifier
                         .size(48.dp)
-                        .semantics { contentDescription = deviceImageDescription },
+                        .semantics {
+                            contentDescription = deviceImageDescription
+                            if (!deviceImageEnabled) stateDescription = unavailableReason
+                        },
                 ) {
                     GlyphIcon(Glyph.File, size = 22.dp)
                 }
@@ -938,7 +962,13 @@ private fun FilesPickActionBar(
                         onIntent(UiIntent.ConfirmFilesPickFile(name))
                     },
                     enabled = confirmEnabled && selectedName != null,
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            if (!(confirmEnabled && selectedName != null)) {
+                                stateDescription = confirmBlockedReason
+                            }
+                        },
                 ) {
                     Text(fileConfirmLabel)
                 }
@@ -946,8 +976,11 @@ private fun FilesPickActionBar(
                 Button(
                     onClick = { onIntent(UiIntent.ConfirmFilesPickFolder) },
                     enabled = confirmEnabled,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            if (!confirmEnabled) stateDescription = confirmBlockedReason
+                        },
                     Text(stringResource(R.string.import_folder_use))
                 }
             }
@@ -965,10 +998,14 @@ private fun FilesPickActionBar(
 private fun FilesPickHeader(
     path: String,
     enabled: Boolean,
+    wholeDisk: Boolean = false,
     onOpen: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
     val closeDescription = stringResource(R.string.files_pick_close)
+    val rootLabel = stringResource(
+        if (wholeDisk) R.string.files_whole_disk_badge else R.string.files_breadcrumb_root,
+    )
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
         Row(
             modifier = Modifier
@@ -981,6 +1018,7 @@ private fun FilesPickHeader(
             FolderBreadcrumbs(
                 path = path,
                 enabled = enabled,
+                rootLabel = rootLabel,
                 onOpen = onOpen,
                 modifier = Modifier.weight(1f),
             )
@@ -997,6 +1035,7 @@ private fun FilesPickHeader(
 }
 
 /** One block around the whole mounted volume: path/actions sub-block plus the lazy list. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderCard(
     state: AppUiState,
@@ -1044,7 +1083,17 @@ private fun FolderCard(
             listState.scrollToItem(0)
         }
     }
-    val rows = remember(state.filesScreen.files, state.filesScreen.filesSortOrder) { state.sortedFiles() }
+    val rows = remember(
+        state.filesScreen.files,
+        state.filesScreen.filesSortOrder,
+        state.numberLocale,
+    ) {
+        sortFileEntries(
+            state.filesScreen.files,
+            state.filesScreen.filesSortOrder,
+            state.numberLocale,
+        )
+    }
     var fileFilter by remember(
         state.selectedPartitionId,
         state.filesScreen.currentPath,
@@ -1144,12 +1193,34 @@ private fun FolderCard(
         if (hasSelection) onClearSelection()
         selectionMode = false
     }
+    // Blocked-reason strings are read unconditionally so TalkBack can state why a
+    // disabled action is unavailable instead of leaving a silent grey control.
+    val unavailableReason = stringResource(R.string.files_p3_blocked_unavailable)
+    val selectFileReason = stringResource(R.string.files_p3_blocked_select_file)
+    val syncBlockedReason = stringResource(R.string.msg_volume_sync_unconfirmed_no_cause)
+    val waitBlockedReason = stringResource(R.string.msg_wait_for_operation)
+    val readOnlyBlockedReason = stringResource(R.string.files_read_only_actions_hint)
+    val writeBlockedReason = when {
+        canWrite && !locked -> null
+        volumeSyncUnconfirmedWarning(state) != null -> syncBlockedReason
+        locked -> waitBlockedReason
+        else -> readOnlyBlockedReason
+    }
+    val downloadBlockedReason =
+        if (selectedEntries.isEmpty()) selectFileReason else unavailableReason
+    val deleteBlockedReason =
+        if (selectedEntries.isEmpty()) selectFileReason
+        else writeBlockedReason ?: unavailableReason
+    val wholeDiskVolume = state.selectedFilesVolume()?.wholeDisk == true
     Column(modifier = modifier.fillMaxSize()) {
         if (pickMode == null && (selectionMode || selectedEntries.isNotEmpty())) {
             FilesSelectionBar(
                 count = selectedEntries.size,
                 canDownload = canAct && selectedEntries.isNotEmpty(),
                 canDelete = canWrite && !locked && selectedEntries.isNotEmpty(),
+                downloadBlockedReason = downloadBlockedReason,
+                deleteBlockedReason = deleteBlockedReason,
+                selectFileReason = selectFileReason,
                 onSelectAll = onSelectAllFiles,
                 onClear = onClearSelection,
                 onDone = exitSelectionMode,
@@ -1177,12 +1248,24 @@ private fun FolderCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 userScrollEnabled = true
             ) {
-                if (pickMode == null) item(key = "folder-subblock", contentType = "folder-subblock") {
+                // Sticky like the fixed pick header: path/search/sort stay reachable
+                // while rows scroll under the opaque sub-block surface.
+                if (pickMode == null) stickyHeader(
+                    key = "folder-subblock",
+                    contentType = "folder-subblock",
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                    ) {
                     FolderSubblock(
                         path = state.filesScreen.currentPath,
                         pathLabel = folderPathLabel(state.filesScreen.currentPath),
                         canAct = canAct && !locked,
                         canWrite = canWrite && !locked,
+                        wholeDisk = wholeDiskVolume,
+                        writeBlockedReason = writeBlockedReason,
                         onOpenPath = onOpenPath,
                         onRefresh = onRefresh,
                         onNewFolder = onNewFolder,
@@ -1206,6 +1289,7 @@ private fun FolderCard(
                         onStartSelection = { selectionMode = true },
                         modifier = Modifier.padding(vertical = 6.dp),
                     )
+                    }
                 }
                 if (pickMode != null) {
                     val copying = state.operation?.takeIf { it.title is OperationTitle.ImportTarget }
@@ -1275,7 +1359,9 @@ private fun FolderCard(
                         }
                     }
                 }
-                if (state.deviceBusy) {
+                // The listing spinner below already states the wait while loading;
+                // showing both would duplicate the same status.
+                if (state.deviceBusy && rowsState != FilesListingState.Loading) {
                     item(key = "busy", contentType = "status") {
                         EmptyHint(
                             UiMessage.Key(UiMessageKey.WaitForOperation).localized(),
@@ -1314,7 +1400,9 @@ private fun FolderCard(
                                 text = stringResource(R.string.files_search_subfolders),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .semantics { heading() },
                             )
                         }
                         if (searchHits.isEmpty()) {
@@ -1340,7 +1428,7 @@ private fun FolderCard(
                                     headlineContent = {
                                         Text(
                                             text = hit.entry.name,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     },
@@ -1488,6 +1576,7 @@ private fun FilesListingFailure(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val unavailableReason = stringResource(R.string.files_p3_blocked_unavailable)
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.errorContainer,
@@ -1512,6 +1601,11 @@ private fun FilesListingFailure(
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 ),
+                modifier = Modifier.semantics {
+                    if (!canRetry) {
+                        stateDescription = unavailableReason
+                    }
+                },
             ) {
                 GlyphIcon(Glyph.Refresh, size = 18.dp)
                 Spacer(Modifier.width(8.dp))
@@ -1530,6 +1624,8 @@ private fun FolderSubblock(
     pathLabel: String,
     canAct: Boolean,
     canWrite: Boolean,
+    wholeDisk: Boolean = false,
+    writeBlockedReason: String? = null,
     onOpenPath: (String) -> Unit,
     onRefresh: () -> Unit,
     onNewFolder: () -> Unit,
@@ -1562,6 +1658,10 @@ private fun FolderSubblock(
     val clearSearchDescription = stringResource(R.string.files_search_clear)
     val closeSearchDescription = stringResource(R.string.files_search_close)
     val pathA11y = stringResource(R.string.files_current_path, pathLabel)
+    val rootLabel = stringResource(
+        if (wholeDisk) R.string.files_whole_disk_badge else R.string.files_breadcrumb_root,
+    )
+    val unavailableReason = stringResource(R.string.files_p3_blocked_unavailable)
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -1644,6 +1744,7 @@ private fun FolderSubblock(
                     FolderBreadcrumbs(
                         path = path,
                         enabled = canAct && !selectionMode,
+                        rootLabel = rootLabel,
                         onOpen = onOpenPath,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1664,6 +1765,7 @@ private fun FolderSubblock(
                         glyph = Glyph.Sort,
                         description = sortDescription,
                         enabled = canAct,
+                        blockedReason = unavailableReason,
                         onClick = { sortOpen = true },
                     )
                     DropdownMenu(
@@ -1700,7 +1802,11 @@ private fun FolderSubblock(
                     TextButton(
                         onClick = onStartSelection,
                         enabled = canAct,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                if (!canAct) stateDescription = unavailableReason
+                            },
                     ) {
                         Text(stringResource(R.string.files_select_action))
                     }
@@ -1710,6 +1816,7 @@ private fun FolderSubblock(
                         glyph = Glyph.More,
                         description = folderMoreDescription,
                         enabled = canAct,
+                        blockedReason = unavailableReason,
                         onClick = { folderMoreOpen = true },
                     )
                     DropdownMenu(
@@ -1729,6 +1836,12 @@ private fun FolderSubblock(
                             text = { Text(newFolderDescription) },
                             leadingIcon = { GlyphIcon(Glyph.FolderPlus, size = 20.dp) },
                             enabled = canWrite,
+                            modifier = Modifier.semantics {
+                                if (!canWrite) {
+                                    stateDescription =
+                                        writeBlockedReason ?: unavailableReason
+                                }
+                            },
                             onClick = {
                                 folderMoreOpen = false
                                 onNewFolder()
@@ -1746,10 +1859,10 @@ private fun FolderSubblock(
 private fun FolderBreadcrumbs(
     path: String,
     enabled: Boolean,
+    rootLabel: String,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val rootLabel = stringResource(R.string.files_breadcrumb_root)
     val parts = remember(path) { path.trim('/').split('/').filter { it.isNotBlank() } }
     val breadcrumbScroll = rememberScrollState()
     // A deep path must open on the current folder, not on the root end.
@@ -1806,13 +1919,17 @@ private fun FolderActionButton(
     enabled: Boolean,
     onClick: () -> Unit,
     tint: Color = LocalContentColor.current,
+    blockedReason: String? = null,
 ) {
     IconButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier
             .size(48.dp)
-            .semantics { contentDescription = description },
+            .semantics {
+                contentDescription = description
+                if (!enabled) blockedReason?.let { stateDescription = it }
+            },
     ) {
         // tint is captured outside IconButton's disabled color provider, so dim it here.
         GlyphIcon(
@@ -1855,6 +1972,8 @@ internal fun PartitionDropdown(
     val label = stringResource(R.string.files_partition_radio_group)
     val wholeDiskBadge = stringResource(R.string.files_whole_disk_badge)
     val clearFilterDescription = stringResource(R.string.partitions_filter_clear)
+    val filterHintDescription = stringResource(R.string.partitions_filter_hint)
+    val unavailableReason = stringResource(R.string.files_p3_blocked_unavailable)
     // One volume cannot be switched; a disabled dropdown would hide the access badge
     // behind a dead 56 dp control. Show the same facts as a compact read-only row.
     if (partitions.isEmpty()) return
@@ -1946,6 +2065,7 @@ internal fun PartitionDropdown(
                     }
                     .semantics(mergeDescendants = true) {
                         contentDescription = triggerDescription
+                        if (!rowEnabled) stateDescription = unavailableReason
                     }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2034,7 +2154,8 @@ internal fun PartitionDropdown(
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .semantics { contentDescription = filterHintDescription },
                 )
             }
             Column(
@@ -2250,34 +2371,66 @@ private fun PartitionOptionRow(
     }
 }
 
+/** Visible write-access class of [WriteAccessBadge]; labels are localized words, not codes. */
+internal enum class WriteAccessBadgeKind {
+    ImageReadOnly,
+    ReadOnly,
+    ReadWrite,
+    NotVerified,
+}
+
+/** Map measured access plus filesystem kind to the badge class; a read-write image wins. */
+internal fun writeAccessBadgeKind(
+    access: PartitionWriteAccess,
+    filesystemId: FilesystemId?,
+): WriteAccessBadgeKind {
+    val imageReadOnly = filesystemId == FilesystemId.ISO &&
+        access != PartitionWriteAccess.ReadWrite
+    return when {
+        imageReadOnly -> WriteAccessBadgeKind.ImageReadOnly
+        access == PartitionWriteAccess.ReadWrite -> WriteAccessBadgeKind.ReadWrite
+        access == PartitionWriteAccess.Unknown -> WriteAccessBadgeKind.NotVerified
+        else -> WriteAccessBadgeKind.ReadOnly
+    }
+}
+
 /**
  * Compact write chip on one neutral tonal container.
  *
- * `ISO/UDF` marks a read-only image format; `RO` marks app/EFI policy or a driver-mounted
- * read-only handle; `?` means the driver could not verify the handle, so write actions are
- * allowed but flagged. Tone from [writeAccessTone] for measured states; Unknown stays neutral.
- * Error is reserved for failures and destructive actions; the long description is the a11y label.
+ * The visible label is a localized word (read-only, read/write, read-only image, not
+ * verified); the long description distinguishes app/EFI policy from a driver-mounted
+ * read-only handle. Tone from [writeAccessTone] for measured states; NotVerified stays
+ * neutral. Error is reserved for failures and destructive actions.
  */
 @Composable
 internal fun WriteAccessBadge(
     access: PartitionWriteAccess,
     filesystemId: FilesystemId? = null,
 ) {
-    val imageReadOnly = filesystemId == FilesystemId.ISO &&
-        access != PartitionWriteAccess.ReadWrite
-    val label = when {
-        imageReadOnly -> stringResource(R.string.files_write_short_image)
-        access == PartitionWriteAccess.Unknown ->
-            stringResource(R.string.files_write_short_unknown)
-        access == PartitionWriteAccess.ReadWrite -> stringResource(R.string.files_write_short_rw)
-        else -> stringResource(R.string.files_write_short_ro)
+    val kind = writeAccessBadgeKind(access, filesystemId)
+    val label = when (kind) {
+        WriteAccessBadgeKind.ImageReadOnly ->
+            stringResource(R.string.files_p3_write_image_read_only)
+        WriteAccessBadgeKind.NotVerified ->
+            stringResource(R.string.files_p3_write_not_verified)
+        WriteAccessBadgeKind.ReadWrite ->
+            stringResource(R.string.files_p3_write_read_write)
+        WriteAccessBadgeKind.ReadOnly ->
+            stringResource(R.string.files_p3_write_read_only)
     }
-    val description = when {
-        imageReadOnly -> stringResource(R.string.files_write_image_ro)
-        access == PartitionWriteAccess.ReadOnly -> stringResource(R.string.files_write_policy_ro)
-        access == PartitionWriteAccess.DriverReadOnly -> stringResource(R.string.files_write_driver_ro)
-        access == PartitionWriteAccess.ReadWrite -> stringResource(R.string.files_write_driver_rw)
-        else -> stringResource(R.string.files_write_unknown)
+    val description = when (kind) {
+        WriteAccessBadgeKind.ImageReadOnly ->
+            stringResource(R.string.files_p3_write_image_ro_desc)
+        WriteAccessBadgeKind.ReadWrite ->
+            stringResource(R.string.files_write_driver_rw)
+        WriteAccessBadgeKind.NotVerified ->
+            stringResource(R.string.files_write_unknown)
+        WriteAccessBadgeKind.ReadOnly ->
+            if (access == PartitionWriteAccess.DriverReadOnly) {
+                stringResource(R.string.files_write_driver_ro)
+            } else {
+                stringResource(R.string.files_write_policy_ro)
+            }
     }
     val content = when (access) {
         PartitionWriteAccess.ReadWrite -> writeAccessTone(readWrite = true)
@@ -2339,6 +2492,7 @@ private fun FileRow(
 ) {
     val numberLocale = LocalAppNumberLocale.current
     val moreActionsDescription = stringResource(R.string.files_more_actions)
+    val unavailableReason = stringResource(R.string.files_p3_blocked_unavailable)
     val clickLabel = when {
         selectionMode ->
             stringResource(if (isSelected) R.string.files_deselect else R.string.files_select_file)
@@ -2448,7 +2602,10 @@ private fun FileRow(
             .clip(MaterialTheme.shapes.small)
             .semantics {
                 selected = isSelected
-                if (!actionsEnabled) disabled()
+                if (!actionsEnabled) {
+                    disabled()
+                    stateDescription = unavailableReason
+                }
             }
             .combinedClickable(
                 enabled = actionsEnabled,
@@ -2535,9 +2692,14 @@ internal fun partitionSizeBytes(partition: PartitionTab, sectorSize: Int?): ULon
     return count * sectorSize.toULong()
 }
 
-internal fun partitionDisplayName(partition: PartitionTab): String =
-    partition.name.ifBlank { partition.id } +
-        partition.volumeLabel.orEmpty().trim().takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
+internal fun partitionDisplayName(partition: PartitionTab): String {
+    val base = partition.name.ifBlank { partition.id }
+    val label = partition.volumeLabel.orEmpty().trim()
+    // A whole-disk volume takes its name from the filesystem label, so appending the
+    // same label again would only repeat it and push real text off the end.
+    if (label.isEmpty() || label.equals(base, ignoreCase = true)) return base
+    return "$base ($label)"
+}
 
 internal fun FileEntry.toBatchItem(): FilesBatchItem =
     FilesBatchItem(name = name, isDirectory = isDirectory, sizeBytes = sizeBytes)
@@ -2705,11 +2867,14 @@ private fun FilePreviewSheet(
                                 value = previewPath,
                                 monospaceValue = true,
                             )
-                            InfoRow(
-                                label = stringResource(R.string.files_preview_size),
-                                value = DeviceIdentity.formatCapacity(preview.sizeBytes, numberLocale),
-                                monospaceValue = true,
-                            )
+                            // A folder has no meaningful byte size; never show "0 B".
+                            if (!preview.isDirectory) {
+                                InfoRow(
+                                    label = stringResource(R.string.files_preview_size),
+                                    value = DeviceIdentity.formatCapacity(preview.sizeBytes, numberLocale),
+                                    monospaceValue = true,
+                                )
+                            }
                         }
                     }
                 }
@@ -2764,6 +2929,9 @@ private fun FilesSelectionBar(
     count: Int,
     canDownload: Boolean,
     canDelete: Boolean,
+    downloadBlockedReason: String? = null,
+    deleteBlockedReason: String? = null,
+    selectFileReason: String? = null,
     onSelectAll: () -> Unit,
     onClear: () -> Unit,
     onDone: () -> Unit,
@@ -2809,14 +2977,22 @@ private fun FilesSelectionBar(
                 TextButton(
                     onClick = onClear,
                     enabled = count > 0,
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            if (count == 0) selectFileReason?.let { stateDescription = it }
+                        },
                 ) {
                     Text(stringResource(R.string.files_clear_selection))
                 }
                 TextButton(
                     onClick = onDownload,
                     enabled = canDownload,
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            if (!canDownload) downloadBlockedReason?.let { stateDescription = it }
+                        },
                 ) {
                     Text(stringResource(R.string.files_download_selected))
                 }
@@ -2826,8 +3002,11 @@ private fun FilesSelectionBar(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            if (!canDelete) deleteBlockedReason?.let { stateDescription = it }
+                        },
                     Text(stringResource(R.string.files_delete_selected))
                 }
                 val doneLabel = stringResource(R.string.files_redesign_done)
@@ -2847,6 +3026,7 @@ private fun FilesSelectionBar(
 private fun FileActionSheet(
     entry: FileEntry,
     canWrite: Boolean,
+    writeBlockedReason: String? = null,
     canDownload: Boolean,
     isSelected: Boolean,
     onDismiss: () -> Unit,
@@ -2857,6 +3037,9 @@ private fun FileActionSheet(
     onToggleSelection: () -> Unit = {},
 ) {
     val numberLocale = LocalAppNumberLocale.current
+    val unavailableReason = stringResource(R.string.files_p3_blocked_unavailable)
+    val readOnlyHint = stringResource(R.string.files_read_only_actions_hint)
+    val effectiveWriteBlockedReason = writeBlockedReason ?: readOnlyHint
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -2916,18 +3099,22 @@ private fun FileActionSheet(
                 label = stringResource(R.string.files_save_to_phone),
                 glyph = Glyph.Download,
                 enabled = canDownload,
+                blockedReason = unavailableReason,
                 onClick = onDownload,
             )
             sheetActionRow(
                 label = stringResource(R.string.files_rename),
                 glyph = Glyph.Pencil,
                 enabled = canWrite,
+                blockedReason = effectiveWriteBlockedReason,
                 onClick = onRename,
             )
             sheetActionRow(
                 label = stringResource(R.string.action_delete),
                 glyph = Glyph.Trash,
                 enabled = canWrite,
+                destructive = true,
+                blockedReason = effectiveWriteBlockedReason,
                 onClick = onDelete,
             )
         }
@@ -2940,14 +3127,17 @@ private fun sheetActionRow(
     glyph: Glyph,
     enabled: Boolean,
     onClick: () -> Unit,
+    destructive: Boolean = false,
+    blockedReason: String? = null,
 ) {
     // Disabled dims only this row's text and icon; each action is a rounded plate.
-    val contentColor =
-        if (enabled) {
-            LocalContentColor.current
-        } else {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        }
+    // A destructive row keeps the error accent outside its confirm dialog, but a
+    // disabled destructive row stays dimmed so it reads as unavailable, not actionable.
+    val contentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        destructive -> MaterialTheme.colorScheme.error
+        else -> LocalContentColor.current
+    }
     PopupChoiceBlock(enabled = enabled, onClick = onClick) {
         ListItem(
             headlineContent = { Text(label, color = contentColor) },
@@ -2955,7 +3145,12 @@ private fun sheetActionRow(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier
                 .heightIn(min = 48.dp)
-                .semantics { if (!enabled) disabled() },
+                .semantics {
+                    if (!enabled) {
+                        disabled()
+                        blockedReason?.let { stateDescription = it }
+                    }
+                },
         )
     }
 }

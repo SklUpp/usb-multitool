@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_p3_write_read_only">Только чтение</string>
+    <string name="files_p3_write_read_write">Чтение и запись</string>
+    <string name="files_p3_write_image_read_only">Образ для чтения</string>
+    <string name="files_p3_write_not_verified">Не проверено</string>
+    <string name="files_p3_write_image_ro_desc">Образ только для чтения. Запись не поддерживается.</string>
+    <string name="files_p3_blocked_unavailable">Действие сейчас недоступно</string>
+    <string name="files_p3_blocked_select_file">Сначала выберите файл</string>
+    <string name="files_p3_blocked_listing_not_ready">Список папки ещё не готов</string>
+</resources>
