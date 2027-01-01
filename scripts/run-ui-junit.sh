@@ -9,7 +9,8 @@ trap cleanup EXIT
 
 # Host jars are discovered from the environment (KOTLIN_HOME / kotlinc location /
 # PREFIX / the Gradle cache) rather than fixed install paths, so the same script
-# runs on a Termux host and in CI. Newest matching jar wins; no hash segments needed.
+# runs on a Termux host and in CI. Highest version wins (sort -V), deterministically,
+# independent of cache mtime; no hash segments needed.
 PREFIX_ROOT="${PREFIX:-}"
 HOME_ROOT="${HOME:-}"
 GRADLE_MODULES="$HOME_ROOT/.gradle/caches/modules-2/files-2.1"
@@ -36,8 +37,8 @@ find_jar() {
           case "$p" in
             */transforms/*|*/transformed/*) continue ;;
           esac
-          printf '%s\t%s\n' "$(stat -c '%Y' "$p" 2>/dev/null || stat -f '%m' "$p" 2>/dev/null || echo 0)" "$p"
-        done | sort -n | tail -n 1 | cut -f2-)
+          printf '%s\n' "$p"
+        done | LC_ALL=C sort -V | tail -n 1)
     if [ -n "$cand" ] && [ -f "$cand" ]; then
       found="$cand"
       break
@@ -47,6 +48,8 @@ find_jar() {
 }
 
 STDLIB=$(find_jar 'kotlin-stdlib.jar' $KOTLIN_LIB_ROOTS)
+[ -n "$STDLIB" ] || STDLIB=$(find_jar 'kotlin-stdlib-[0-9]*.jar' \
+  "$GRADLE_MODULES/org.jetbrains.kotlin/kotlin-stdlib")
 JDK7=$(find_jar 'kotlin-stdlib-jdk7.jar' $KOTLIN_LIB_ROOTS)
 JDK8=$(find_jar 'kotlin-stdlib-jdk8.jar' $KOTLIN_LIB_ROOTS)
 COROUTINES=""
@@ -454,6 +457,7 @@ java -cp "$OUT:$CP" org.junit.runner.JUnitCore \
   usb.ui.PartitionRepairUiTest \
   usb.ui.SchemeInitUiTest \
   usb.ui.ConfirmationTest \
+  usb.ui.UiStateMachineTest \
   usb.ui.BackupFolderUiTest \
   usb.ui.BackupFolderLaunchTest \
   usb.ui.RestoreInspectionTest \

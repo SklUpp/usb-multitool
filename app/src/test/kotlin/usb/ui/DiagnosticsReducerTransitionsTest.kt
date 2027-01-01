@@ -116,6 +116,18 @@ class DiagnosticsReducerTransitionsTest {
             )
         assertEquals(previous, wrongGeneration!!.state.exfatCheckOutcome)
 
+        val wrongIdentity =
+            DiagnosticsReducer.reduce(
+                running,
+                UiIntent.ExfatCheckResulted(
+                    attachGeneration = device.attachGeneration,
+                    deviceIdentity = device.identity + "-other",
+                    operationToken = token,
+                    outcome = fresh,
+                ),
+            )
+        assertEquals(previous, wrongIdentity!!.state.exfatCheckOutcome)
+
         val applied =
             DiagnosticsReducer.reduce(
                 running,

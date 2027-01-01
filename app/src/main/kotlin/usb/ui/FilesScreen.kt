@@ -981,6 +981,7 @@ private fun FilesPickActionBar(
                         .semantics {
                             if (!confirmEnabled) stateDescription = confirmBlockedReason
                         },
+                ) {
                     Text(stringResource(R.string.import_folder_use))
                 }
             }
@@ -3007,6 +3008,7 @@ private fun FilesSelectionBar(
                         .semantics {
                             if (!canDelete) deleteBlockedReason?.let { stateDescription = it }
                         },
+                ) {
                     Text(stringResource(R.string.files_delete_selected))
                 }
                 val doneLabel = stringResource(R.string.files_redesign_done)
