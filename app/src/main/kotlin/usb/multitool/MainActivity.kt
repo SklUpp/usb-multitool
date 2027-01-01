@@ -20,6 +20,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
@@ -1115,30 +1116,35 @@ class MainActivity : ComponentActivity() {
             }
             val darkTheme = state.isDarkTheme(androidx.compose.foundation.isSystemInDarkTheme())
             SideEffect { applySystemBarIconAppearance(darkTheme) }
+            // Every callback below is remembered (or a bound method reference cached by
+            // remember): setContent recomposes on each state change, and a fresh lambda
+            // instance per composition would look like a changed parameter to AppShell,
+            // defeating its skippable parameters and recomposing the whole shell.
             AppShell(
                 state = state,
                 progressFlow = viewModel.progressFlow,
                 journalFlow = viewModel.journal,
-                onIntent = { intent ->
-                    viewModel.onIntent(intent)
+                onIntent = remember { viewModel::onIntent },
+                onPickImage = remember {
+                    {
+                        // A raw image may be called anything; filtering by MIME hid real files.
+                        launchSaf(
+                            SafLaunchRequest.OpenDocument(
+                                SafPickKind.Image,
+                                arrayOf("*/*"),
+                                ::handleSafOutcome,
+                            ),
+                        )
+                    }
                 },
-                onPickImage = {
-                    // A raw image may be called anything; filtering by MIME hid real files.
-                    launchSaf(
-                        SafLaunchRequest.OpenDocument(
-                            SafPickKind.Image,
-                            arrayOf("*/*"),
-                            ::handleSafOutcome,
-                        ),
-                    )
+                onRequestUsbPermission = remember { usbAttachController::requestPermissionForAttached },
+                onRequestDownload = remember {
+                    { binding ->
+                        viewModel.stageDownloadForPicker(binding)
+                    }
                 },
-                onRequestUsbPermission = {
-                    usbAttachController.requestPermissionForAttached()
-                },
-            onRequestDownload = { binding ->
-                viewModel.stageDownloadForPicker(binding)
-            },
-                onRequestBatchDownload = { selection ->
+                onRequestBatchDownload = remember {
+                    { selection ->
                     if (batchDownloadPicker.pending != null) {
                         viewModel.onIntent(
                             UiIntent.Status(UiMessage.Key(UiMessageKey.FilesPickActive)),
@@ -1164,89 +1170,108 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    }
                 },
-                onRequestBatchUpload = { launchBatchUpload() },
-                onRequestBatchUploadFolder = { launchBatchUploadFolder() },
-                onPickWindowsFile = { kind, directory ->
-                    // Images and XML templates may have any name or MIME type; filtering hid
-                    // real files, and the host validates the content, not the extension.
-                    launchWindowsImport(kind, directory, pickSessionId = null)
+                onRequestBatchUpload = remember { { launchBatchUpload() } },
+                onRequestBatchUploadFolder = remember { { launchBatchUploadFolder() } },
+                onPickWindowsFile = remember {
+                    { kind, directory ->
+                        // Images and XML templates may have any name or MIME type; filtering hid
+                        // real files, and the host validates the content, not the extension.
+                        launchWindowsImport(kind, directory, pickSessionId = null)
+                    }
                 },
-                onPickWindowsImage = { directory, sessionId ->
-                    launchWindowsImport(
-                        usb.ui.WindowsImportKind.Image,
-                        directory,
-                        sessionId,
-                    )
+                onPickWindowsImage = remember {
+                    { directory, sessionId ->
+                        launchWindowsImport(
+                            usb.ui.WindowsImportKind.Image,
+                            directory,
+                            sessionId,
+                        )
+                    }
                 },
-                onPickVentoySettingsFile = {
-                    // Any name and MIME type: the engine validates the JSON, not the label.
-                    launchSaf(
-                        SafLaunchRequest.OpenDocument(
-                            SafPickKind.VentoySettings,
-                            arrayOf("*/*"),
-                            ::handleSafOutcome,
-                        ),
-                    )
+                onPickVentoySettingsFile = remember {
+                    {
+                        // Any name and MIME type: the engine validates the JSON, not the label.
+                        launchSaf(
+                            SafLaunchRequest.OpenDocument(
+                                SafPickKind.VentoySettings,
+                                arrayOf("*/*"),
+                                ::handleSafOutcome,
+                            ),
+                        )
+                    }
                 },
-                onPickBackupFolder = {
-                    openBackupFolderPicker(BackupFolderAction.ChangeFolder)
+                onPickBackupFolder = remember {
+                    { openBackupFolderPicker(BackupFolderAction.ChangeFolder) }
                 },
-                onPickRescueFile = {
-                    launchSaf(
-                        SafLaunchRequest.OpenDocument(
-                            SafPickKind.RescueFile,
-                            arrayOf("*/*"),
-                            ::handleSafOutcome,
-                        ),
-                    )
+                onPickRescueFile = remember {
+                    {
+                        launchSaf(
+                            SafLaunchRequest.OpenDocument(
+                                SafPickKind.RescueFile,
+                                arrayOf("*/*"),
+                                ::handleSafOutcome,
+                            ),
+                        )
+                    }
                 },
-                onPickRescueFolder = {
-                    launchSaf(
-                        SafLaunchRequest.OpenTree(
-                            SafPickKind.RescueFolder,
-                            ::handleSafOutcome,
-                        ),
-                    )
+                onPickRescueFolder = remember {
+                    {
+                        launchSaf(
+                            SafLaunchRequest.OpenTree(
+                                SafPickKind.RescueFolder,
+                                ::handleSafOutcome,
+                            ),
+                        )
+                    }
                 },
-                onPickRescueMap = {
-                    launchSaf(
-                        SafLaunchRequest.OpenDocument(
-                            SafPickKind.RescueMap,
-                            arrayOf("*/*"),
-                            ::handleSafOutcome,
-                        ),
-                    )
+                onPickRescueMap = remember {
+                    {
+                        launchSaf(
+                            SafLaunchRequest.OpenDocument(
+                                SafPickKind.RescueMap,
+                                arrayOf("*/*"),
+                                ::handleSafOutcome,
+                            ),
+                        )
+                    }
                 },
-                onPickGptFile = {
-                    launchSaf(
-                        SafLaunchRequest.OpenDocument(
-                            SafPickKind.GptBackup,
-                            arrayOf("*/*"),
-                            ::handleSafOutcome,
-                        ),
-                    )
+                onPickGptFile = remember {
+                    {
+                        launchSaf(
+                            SafLaunchRequest.OpenDocument(
+                                SafPickKind.GptBackup,
+                                arrayOf("*/*"),
+                                ::handleSafOutcome,
+                            ),
+                        )
+                    }
                 },
-                onStartRescueBackup = {
-                    viewModel.startCreateWithBackupFolder(BackupFolderAction.RescueBackup)
+                onStartRescueBackup = remember {
+                    { viewModel.startCreateWithBackupFolder(BackupFolderAction.RescueBackup) }
                 },
-                onCreateGptCopy = {
-                    viewModel.startCreateWithBackupFolder(BackupFolderAction.GptCopy)
+                onCreateGptCopy = remember {
+                    { viewModel.startCreateWithBackupFolder(BackupFolderAction.GptCopy) }
                 },
                 // Live persisted-grant check for the Diagnostics create buttons; the write
                 // path still re-verifies it in requireBackupFolder() before opening the disk.
-                backupFolderGrantValid = { viewModel.hasUsableBackupFolder() },
-                onExportTrace = {
-                    launchSaf(
-                        SafLaunchRequest.CreateDocument(
-                            kind = SafPickKind.TraceExport,
-                            mime = SafCreateMime.Text,
-                            suggestedName = "usb-multitool-trace-${exportStamp()}.log",
-                            onOutcome = ::handleSafOutcome,
-                        ),
-                    )
+                backupFolderGrantValid = remember { viewModel::hasUsableBackupFolder },
+                onExportTrace = remember {
+                    {
+                        launchSaf(
+                            SafLaunchRequest.CreateDocument(
+                                kind = SafPickKind.TraceExport,
+                                mime = SafCreateMime.Text,
+                                suggestedName = "usb-multitool-trace-${exportStamp()}.log",
+                                onOutcome = ::handleSafOutcome,
+                            ),
+                        )
+                    }
                 },
-                onExportDiagnostics = ::exportDiagnostics,
+                onExportDiagnostics = remember {
+                    { format: DiagnosticsExportFormat -> exportDiagnostics(format) }
+                },
             )
         }
     }

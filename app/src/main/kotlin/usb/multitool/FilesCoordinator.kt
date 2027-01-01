@@ -7,8 +7,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import java.io.IOException
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -80,6 +80,12 @@ class FilesCoordinator(
         private const val SEARCH_MAX_DEPTH = 3
         private const val SEARCH_MAX_DIRS = 200
         private const val SEARCH_MAX_HITS = 100
+
+        // DateTimeFormatter is immutable and thread-safe, unlike SimpleDateFormat,
+        // which corrupts output when formatting concurrently. Pattern/locale are
+        // unchanged from the SimpleDateFormat version logLine used before.
+        private val LOG_STAMP: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
     }
 
     private var parkedBatchWork: ParkedFilesBatch? = null
@@ -229,7 +235,7 @@ class FilesCoordinator(
             // of publishing a false empty result.
             searchMutex.withLock {
                 ensureActive()
-                val hits = withContext(Dispatchers.IO) {
+                val (hits, truncated) = withContext(Dispatchers.IO) {
                     // Captured here: the try-lock body below is a plain lambda without
                     // this coroutine's receiver, but cancellation stays cooperative.
                     val stillActive: () -> Boolean = { isActive }
@@ -240,6 +246,7 @@ class FilesCoordinator(
                             val queue = ArrayDeque<Pair<String, Int>>()
                             queue.add(rootPath to 0)
                             var dirsVisited = 0
+                            var truncated = false
                             while (queue.isNotEmpty() &&
                                 result.size < SEARCH_MAX_HITS &&
                                 dirsVisited < SEARCH_MAX_DIRS
@@ -249,26 +256,50 @@ class FilesCoordinator(
                                 dirsVisited++
                                 val entries = runCatching { FilesOperations.list(vol, dir) }
                                     .getOrDefault(emptyList())
-                                for (entry in entries) {
+                                for ((index, entry) in entries.withIndex()) {
                                     val fileEntry = entry.toFileEntry()
                                     if (fileEntry.name.contains(query, ignoreCase = true)) {
                                         result += usb.ui.FilesSearchHit(fileEntry, dir)
                                     }
-                                    if (result.size >= SEARCH_MAX_HITS) break
+                                    if (result.size >= SEARCH_MAX_HITS) {
+                                        // Hit the cap with unscanned entries or queued
+                                        // folders left: the answer is incomplete.
+                                        truncated = index < entries.lastIndex || queue.isNotEmpty()
+                                        break
+                                    }
                                     if (fileEntry.isDirectory && depth < SEARCH_MAX_DEPTH) {
                                         queue.add(fatChildPath(dir, fileEntry.name) to depth + 1)
                                     }
                                 }
                             }
-                            result
-                        }.getOrDefault(emptyList())
-                    } ?: emptyList()
+                            if (!truncated && dirsVisited >= SEARCH_MAX_DIRS && queue.isNotEmpty()) {
+                                truncated = true
+                            }
+                            result to truncated
+                        }.getOrDefault(emptyList<usb.ui.FilesSearchHit>() to false)
+                    } ?: (emptyList<usb.ui.FilesSearchHit>() to false)
                 }
                 intents(
                     UiIntent.FilesSearchResults(
                         query, rootPath, hits, generation, identity, partitionId, attachGen,
                     ),
                 )
+                // Surface an incomplete scan in the journal instead of silently
+                // presenting partial hits as complete. Freshness-guarded like the
+                // results above: a newer query has already superseded this one.
+                if (truncated &&
+                    state().filesScreen.filesSearchQuery == query &&
+                    state().filesScreen.filesSearchRoot == rootPath
+                ) {
+                    intents(
+                        UiIntent.AppendLog(
+                            logLine(
+                                "Search limited to $SEARCH_MAX_HITS matches / " +
+                                    "$SEARCH_MAX_DIRS folders for \"$query\"",
+                            ),
+                        ),
+                    )
+                }
             }
         }
     }
@@ -1309,10 +1340,7 @@ class FilesCoordinator(
         return handle
     }
 
-    private fun logLine(message: String): String {
-        val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        return "[$ts] $message"
-    }
+    private fun logLine(message: String): String = "[${LocalDateTime.now().format(LOG_STAMP)}] $message"
 
     /** Disk thread -> main thread hop for result intents. */
     private fun post(intent: UiIntent) {

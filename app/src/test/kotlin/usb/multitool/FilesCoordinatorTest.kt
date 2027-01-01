@@ -493,6 +493,58 @@ class FilesCoordinatorTest {
     }
 
     @Test
+    fun searchOverHitCapPublishesCappedHitsAndLimitedJournalLine() = runTest {
+        val published = CountDownLatch(1)
+        val realScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val volume = FakeUsbVolume().apply {
+            entriesToList += (1..105).map { index ->
+                UsbFsDirEntry(name = "needle-$index.txt", isDirectory = false, size = 1L)
+            }
+        }
+        val cappedState = AppUiState(
+            presence = DevicePresence.Ready,
+            device = testIdentity,
+            selectedPartitionId = "part-1",
+            filesScreen = FilesUiState(
+                filesListGeneration = 5L,
+                filesSearchQuery = "needle",
+                filesSearchRoot = "/",
+            ),
+        )
+        val coord = coordinator(
+            volume = volume,
+            submitter = FakeSubmitter(this),
+            stateProvider = { cappedState },
+            coroutineScope = realScope,
+            onIntent = { if (it is UiIntent.AppendLog) published.countDown() },
+        )
+        try {
+            coord.search("needle", "/")
+
+            assertTrue(
+                "truncated search appends its limited journal line",
+                published.await(10, TimeUnit.SECONDS),
+            )
+            val results = intents.filterIsInstance<UiIntent.FilesSearchResults>()
+            assertEquals(1, results.size)
+            assertEquals(100, results[0].hits.size)
+            val lines = intents.filterIsInstance<UiIntent.AppendLog>().map { it.line }
+            assertEquals(1, lines.size)
+            assertTrue(
+                "limited line keeps the timestamped logLine format, was: ${lines.single()}",
+                lines.single().matches(
+                    Regex(
+                        "\\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\] " +
+                            "Search limited to 100 matches / 200 folders for \"needle\"",
+                    ),
+                ),
+            )
+        } finally {
+            realScope.cancel()
+        }
+    }
+
+    @Test
     fun deleteBatchMismatchSubmitsNothing() = runTest {
         val volume = FakeUsbVolume()
         val submitter = FakeSubmitter(this)

@@ -912,20 +912,24 @@ internal class DestructiveOperationCoordinator(
                     ),
                 )
                 scope.launch {
-                    val ticker = launch {
+                    // UI progress and the journal run on independent cadences (as in
+                    // FilesCoordinator): progress samples at ~120 ms so the bar stays
+                    // smooth, while the journal appends at ~1000 ms so a long write
+                    // does not flood the log. The journal keeps its token freshness
+                    // guard; only the first Running sample goes through intents,
+                    // later samples ride publishProgress (post-transition only).
+                    val progressTicker = launch {
                         var runningPublished = false
                         while (true) {
-                            delay(LOG_TICK_MS)
+                            delay(PROGRESS_TICK_MS)
                             val sample = op.progressSnapshot()
-                            val done = sample.bytesDone
-                            val total = sample.bytesTotal
                             if (handle.state == usb.operation.OperationState.Running) {
                                 val sampleProgress = OperationProgress(
                                     state = OperationState.Running,
                                     title = opTitle,
                                     token = token,
-                                    bytesDone = done,
-                                    bytesTotal = total,
+                                    bytesDone = sample.bytesDone,
+                                    bytesTotal = sample.bytesTotal,
                                     bytesPerSecond = sample.bytesPerSecond,
                                     cancelable = isCooperative,
                                     phase = sample.phase,
@@ -936,6 +940,16 @@ internal class DestructiveOperationCoordinator(
                                     runningPublished = true
                                     intents(UiIntent.OperationUpdated(sampleProgress))
                                 }
+                            }
+                        }
+                    }
+                    val journalTicker = launch {
+                        while (true) {
+                            delay(LOG_TICK_MS)
+                            val sample = op.progressSnapshot()
+                            if (handle.state == usb.operation.OperationState.Running) {
+                                val done = sample.bytesDone
+                                val total = sample.bytesTotal
                                 val phaseName = sample.phase?.let { " [${it.name}]" }.orEmpty()
                                 val progress = if (total > 0) " ${(done.toDouble() / total * 100).toInt().coerceIn(0, 100)}%" else " $done bytes"
                                 val message = "$actionName$phaseName$progress"
@@ -948,7 +962,8 @@ internal class DestructiveOperationCoordinator(
                     }
                     try {
                         val outcome = handle.await()
-                        ticker.cancel()
+                        progressTicker.cancel()
+                        journalTicker.cancel()
                         val result = outcome.toOperationResult(op.failureCause)
                         val outcomeGeneration = confirmed.identity.attachGeneration
                         if (attachGeneration() == outcomeGeneration &&
@@ -1022,13 +1037,15 @@ internal class DestructiveOperationCoordinator(
                             else -> Unit
                         }
                     } finally {
-                        ticker.cancel()
+                        progressTicker.cancel()
+                        journalTicker.cancel()
                         if (activeHandle() === handle) setActiveHandle(null)
                         activeHandles.remove(handle)
                     }
                 }
             }
     private companion object {
+        const val PROGRESS_TICK_MS = 120L
         const val LOG_TICK_MS = 1_000L
     }
 }

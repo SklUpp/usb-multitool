@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,7 +35,11 @@ import usb.ui.AppUiState
 import usb.ui.DestructiveAction
 import usb.ui.DestructiveConfirmation
 import usb.ui.DeviceIdentity
+import usb.ui.OperationProgress
+import usb.ui.OperationState as UiOperationState
+import usb.ui.OperationTitle
 import usb.ui.UiEffect
+import usb.ui.UiIntent
 
 /**
  * Pins two coordinator contracts without a real device or native engines:
@@ -103,9 +108,39 @@ class DestructiveOperationCoordinatorTest {
         return UsbDisk(bot, BlockGeometry(512, sectorCount))
     }
 
+    /** Like [RecordingDiskAccess] but the handle reports Running and never completes. */
+    private class RunningDiskAccess : DiskWorkAccess {
+        val submitted = mutableListOf<DiskOperation>()
+
+        override val usbClaim: UsbExclusiveClaim = UsbExclusiveClaim()
+
+        override fun submit(operation: DiskOperation, token: OperationToken): OperationHandle {
+            submitted += operation
+            val result = CompletableDeferred<OperationState>()
+            return object : OperationHandle {
+                override val token: OperationToken get() = token
+
+                override val state: OperationState get() = OperationState.Running
+
+                override suspend fun await(): OperationState = result.await()
+
+                override fun cancel() {
+                    result.complete(OperationState.Cancelled)
+                }
+            }
+        }
+
+        override fun onConnected(deviceId: String?) = Unit
+
+        override fun onDisconnected() = Unit
+
+        override fun hasOutstandingWork(): Boolean = false
+    }
+
     private fun coordinatorFor(
         disk: UsbDisk,
-        diskAccess: RecordingDiskAccess,
+        diskAccess: DiskWorkAccess,
+        publishProgress: (OperationProgress) -> Unit = {},
         state: () -> AppUiState,
     ): DestructiveOperationCoordinator {
         val device = mockk<UsbDevice>(relaxed = true)
@@ -117,7 +152,7 @@ class DestructiveOperationCoordinatorTest {
             openRawDisk = { UsbOpenBoundary.RawUsbSession(disk, device) },
             intents = { intents += it },
             disk = diskAccess,
-            publishProgress = {},
+            publishProgress = publishProgress,
             logLine = { it },
             nextToken = { OperationToken(9_001L) },
             activeHandle = { null },
@@ -218,5 +253,80 @@ class DestructiveOperationCoordinatorTest {
             "refusal must say the URI changed, was: ${failure?.message}",
             failure?.message.orEmpty().contains("changed after confirmation"),
         )
+    }
+
+    /**
+     * Progress samples ride the ~120 ms ticker while journal lines wait for the
+     * ~1000 ms ticker, and the journal keeps its token freshness guard: once the
+     * live operation token moves on, no further lines are appended for this run.
+     */
+    @Test
+    fun progressTickerPublishesBeforeJournalTickerAndJournalKeepsTokenGuard() {
+        val disk = fakeDisk()
+        val access = RunningDiskAccess()
+        val published = mutableListOf<OperationProgress>()
+        var currentState = AppUiState(
+            device = identity,
+            operation = OperationProgress(
+                state = UiOperationState.Running,
+                title = OperationTitle.Destructive(DestructiveAction.FORMAT_PARTITION),
+                token = OperationToken(9_001L),
+            ),
+        )
+        val coordinator = coordinatorFor(
+            disk,
+            access,
+            publishProgress = { published += it },
+        ) { currentState }
+        coordinator.run(
+            UiEffect.SubmitDestructive(
+                action = DestructiveAction.FORMAT_PARTITION,
+                confirmation = DestructiveConfirmation(
+                    action = DestructiveAction.FORMAT_PARTITION,
+                    identity = identity,
+                    formatId = FilesystemId.EXT,
+                    volumeLabel = "OK",
+                ),
+            ),
+        )
+        val scheduler = testScope.testScheduler
+        scheduler.runCurrent()
+
+        // First Running sample at 120 ms goes through intents; publishProgress
+        // and the journal ticker have not fired yet.
+        scheduler.advanceTimeBy(120)
+        scheduler.runCurrent()
+        assertTrue(
+            "first Running sample must go through intents",
+            intents.filterIsInstance<UiIntent.OperationUpdated>().any {
+                it.progress.state == UiOperationState.Running
+            },
+        )
+        assertTrue("publishProgress waits for the second sample", published.isEmpty())
+        assertTrue(
+            "journal must wait for its own ticker",
+            intents.filterIsInstance<UiIntent.AppendLog>().isEmpty(),
+        )
+
+        // Second sample at 240 ms rides publishProgress; still no journal line.
+        scheduler.advanceTimeBy(120)
+        scheduler.runCurrent()
+        assertEquals(1, published.size)
+        assertTrue(intents.filterIsInstance<UiIntent.AppendLog>().isEmpty())
+
+        // Crossing 1000 ms appends exactly one journal line.
+        scheduler.advanceTimeBy(761)
+        scheduler.runCurrent()
+        assertEquals(1, intents.filterIsInstance<UiIntent.AppendLog>().size)
+
+        // A different live token fences the journal off; progress keeps flowing.
+        val publishedBefore = published.size
+        currentState = currentState.copy(
+            operation = currentState.operation?.copy(token = OperationToken(9_999L)),
+        )
+        scheduler.advanceTimeBy(1_001)
+        scheduler.runCurrent()
+        assertEquals(1, intents.filterIsInstance<UiIntent.AppendLog>().size)
+        assertTrue("progress samples keep flowing", published.size > publishedBefore)
     }
 }
