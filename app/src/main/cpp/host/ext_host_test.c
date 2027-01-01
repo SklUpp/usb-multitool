@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include "ext_engine.h"
@@ -194,6 +195,105 @@ static void check_utf16_to_utf8(void)
 	assert(ext_utf16_to_utf8(emoji, 2, out, 4) == -1);         /* 4 bytes plus NUL overflow */
 	assert(ext_utf16_to_utf8(ascii, 0, out, sizeof(out)) == 0);
 	assert(out[0] == '\0');
+}
+
+/*
+ * Sparse >=512 MiB image: ext_engine_mkfs must pick 4 KiB blocks
+ * (s_log_block_size == 2) at the threshold. ftruncate keeps the image
+ * sparse, so this costs metadata writes only; hosts that cannot keep a
+ * truncated file sparse (or lack ~64 MiB free) skip instead of failing.
+ */
+static void check_sparse_big_mkfs(void)
+{
+	const char *img = "ext_host_big.img";
+	const uint32_t ss = 512;
+	const uint64_t bytes = 512ull * 1024 * 1024;
+	const uint64_t sc = bytes / ss;
+	FileBlockCtx ctx;
+	struct stat st;
+	struct statvfs sv;
+	uint64_t block;
+	uint64_t vol;
+	uint8_t sector[4096];
+	uint32_t log_block_size = 0;
+	uint64_t total_bytes = 0, free_bytes = 0;
+	size_t wrote = 0;
+	int err = 0;
+	int fd;
+
+	unlink(img);
+	fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0600);
+	if (fd < 0) {
+		printf("SKIP: sparse 512 MiB image open failed\n");
+		return;
+	}
+	if (ftruncate(fd, (off_t)bytes) != 0) {
+		printf("SKIP: sparse 512 MiB truncate failed\n");
+		close(fd);
+		unlink(img);
+		return;
+	}
+	if (fstat(fd, &st) != 0 || (uint64_t)st.st_blocks * 512u > 64ull * 1024 * 1024) {
+		printf("SKIP: host fs does not keep truncated image sparse\n");
+		close(fd);
+		unlink(img);
+		return;
+	}
+	if (statvfs(".", &sv) == 0 &&
+	    (uint64_t)sv.f_bavail * (uint64_t)sv.f_frsize < 64ull * 1024 * 1024) {
+		printf("SKIP: host fs has <64 MiB free for sparse 512 MiB mkfs\n");
+		close(fd);
+		unlink(img);
+		return;
+	}
+
+	memset(&ctx, 0, sizeof(ctx));
+	ctx.fd = fd;
+	ctx.sector_size = ss;
+	ctx.sector_count = sc;
+	g_ops.read = file_read;
+	g_ops.write = file_write;
+	g_ops.sync = file_sync;
+	g_ops.ctx = &ctx;
+	g_ops.sector_size = ss;
+	g_ops.sector_count = sc;
+	block = usb_block_register(&g_ops);
+	assert(block != 0);
+
+	assert(ext_engine_mkfs(block, "BIG512") == 0);
+	assert(ext_engine_probe(block) == 1);
+	assert(pread(fd, sector, ss, (off_t)(1024 / ss) * ss) == (ssize_t)ss);
+	memcpy(&log_block_size, sector + (1024 % ss) + 0x18, sizeof(log_block_size));
+	printf("sparse 512 MiB mkfs: s_log_block_size=%u (expect 2)\n",
+	       (unsigned)log_block_size);
+	assert(log_block_size == 2);
+
+	vol = ext_engine_mount(block, false, &err);
+	assert(vol != 0 && err == 0);
+	assert(ext_engine_usage(vol, &total_bytes, &free_bytes) == 0);
+	assert(total_bytes == bytes);
+	assert(free_bytes > 0 && free_bytes <= total_bytes);
+	assert(ext_engine_write(vol, "/big.txt", 0, "sparse-ok", 9, true, &wrote) == 0);
+	assert(wrote == 9);
+	assert(ext_engine_sync(vol) == 0);
+	assert(ext_engine_close(vol) == 0);
+
+	err = 0;
+	vol = ext_engine_mount(block, true, &err);
+	assert(vol != 0 && err == 0);
+	{
+		char buf[16] = {0};
+		size_t got = 0;
+
+		assert(ext_engine_read(vol, "/big.txt", 0, buf, sizeof(buf) - 1, &got) == 0);
+		assert(got == 9 && strcmp(buf, "sparse-ok") == 0);
+	}
+	assert(ext_engine_close(vol) == 0);
+
+	usb_block_unregister(block);
+	close(fd);
+	unlink(img);
+	printf("PASS: sparse 512 MiB mkfs selects 4 KiB blocks (log_block_size=2)\n");
 }
 
 int main(void)
@@ -587,6 +687,8 @@ int main(void)
 			       (unsigned)gss);
 		}
 	}
+
+	check_sparse_big_mkfs();
 
 	/* Optional: real mkfs.ext4 image (metadata_csum etc.). Skip if tool missing. */
 	{

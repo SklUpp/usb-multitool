@@ -19,6 +19,9 @@ static uint8_t *g_image;
 static int g_fail_write_at = -1;
 static int g_fail_sync_at = -1;
 static int g_sync_count = 0;
+/* One-shot read injection: fail the first read covering this LBA. */
+static int64_t g_fail_read_lba = -1;
+static int g_injected_read_failures = 0;
 
 typedef struct {
 	uint64_t done;
@@ -72,6 +75,12 @@ static void arm_cleanup_write_failure(void *ctx, uint64_t done, uint64_t total)
 static int img_read(void *ctx, uint64_t lba, void *buf, uint32_t sectors)
 {
 	(void)ctx;
+	if (g_fail_read_lba >= 0 && (uint64_t)g_fail_read_lba >= lba &&
+	    (uint64_t)g_fail_read_lba < lba + sectors) {
+		g_fail_read_lba = -1;
+		g_injected_read_failures++;
+		return -1;
+	}
 	if (lba + sectors > SECTOR_COUNT) return -1;
 	memcpy(buf, g_image + lba * SECTOR_SIZE, (size_t)sectors * SECTOR_SIZE);
 	return 0;
@@ -132,6 +141,144 @@ static int check_tail(uint64_t vol, const char *path, const uint8_t *chunk)
 	if (rc != 0) return rc;
 	if (read != sizeof(readback) || memcmp(readback, chunk, sizeof(readback)) != 0) {
 		return FAT_ENGINE_CLEANUP_FAILED;
+	}
+	return 0;
+}
+
+static uint16_t rd_le16(const uint8_t *p)
+{
+	return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
+}
+
+static uint32_t rd_le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+	       ((uint32_t)p[3] << 24);
+}
+
+/* Cluster size from the FAT32 BPB at sector 0 of the in-memory image. */
+static uint32_t frag_cluster_bytes(void)
+{
+	uint16_t bps = rd_le16(g_image + 11);
+	uint32_t spc = g_image[13];
+
+	if (bps == 0 || spc == 0 || (spc & (spc - 1)) != 0) return 0;
+	return (uint32_t)bps * spc;
+}
+
+/*
+ * Build /frag.dat with one cluster per fragment: a spacer file takes the
+ * next free cluster after every target chunk, so the allocator cannot keep
+ * the target contiguous. With >511 fragments CREATE_LINKMAP outgrows the
+ * initial 1024-entry CLMT in fat_engine_format_file_as_ext4.
+ */
+static int create_fragmented_file(uint64_t vol, uint32_t cluster_bytes, int fragments)
+{
+	uint8_t *buf = (uint8_t *)malloc(cluster_bytes);
+	uint64_t total = (uint64_t)fragments * cluster_bytes;
+	int rc = 0;
+
+	if (!buf) return -1;
+	memset(buf, 0x5A, cluster_bytes);
+	for (int i = 0; i < fragments && rc == 0; i++) {
+		size_t written = 0;
+
+		rc = fat_engine_write_file(vol, "/frag.dat", (uint64_t)i * cluster_bytes,
+					   buf, cluster_bytes, &written, total,
+					   i == 0 ? 2 : 0);
+		if (rc != 0 || written != cluster_bytes) break;
+		if (i + 1 < fragments) {
+			char spacer[32];
+			int n = snprintf(spacer, sizeof(spacer), "/sp%04d.bin", i);
+
+			written = 0;
+			if (n < 0 || (size_t)n >= sizeof(spacer)) {
+				rc = -1;
+				break;
+			}
+			rc = fat_engine_write_file(vol, spacer, 0, buf, 1, &written,
+						   1, 2);
+			if (rc != 0 || written != 1) break;
+		}
+	}
+	free(buf);
+	return rc;
+}
+
+/*
+ * Walk /frag.dat's on-disk FAT chain straight from g_image and report the
+ * fragment count (same definition ff.c uses), the cluster count, the file
+ * size, and the FAT sector holding the ~300th cluster's entry, so a test
+ * can fail exactly the read CREATE_LINKMAP needs mid-walk.
+ */
+static int frag_chain_info(int *out_fragments, uint64_t *out_clusters,
+			   uint64_t *out_size, uint64_t *out_mid_fat_lba)
+{
+	uint16_t bps = rd_le16(g_image + 11);
+	uint32_t spc = g_image[13];
+	uint32_t reserved = rd_le16(g_image + 14);
+	uint32_t nfats = g_image[16];
+	uint32_t fatsz = rd_le32(g_image + 36);
+	uint32_t root_cluster = rd_le32(g_image + 44);
+	uint64_t fat_base = (uint64_t)reserved * bps;
+	uint64_t data_base_lba = (uint64_t)reserved + (uint64_t)nfats * fatsz;
+	uint32_t first_cluster = 0;
+	uint32_t file_size = 0;
+	uint32_t dir_cluster = root_cluster;
+	int found = 0;
+
+	if (bps == 0 || spc == 0 || fatsz == 0 || root_cluster < 2) return -1;
+	for (int guard = 0; guard < 4096 && !found && dir_cluster >= 2 &&
+	     dir_cluster < 0x0FFFFFF8u; guard++) {
+		uint64_t dir_off = (data_base_lba + (uint64_t)(dir_cluster - 2) * spc) *
+				   bps;
+		uint32_t entries = (uint32_t)bps * spc / 32u;
+
+		for (uint32_t i = 0; i < entries; i++) {
+			const uint8_t *e = g_image + dir_off + (uint64_t)i * 32u;
+
+			if (e[0] == 0x00) break;
+			if (e[0] == 0xE5 || (e[11] & 0x0F) == 0x0F) continue;
+			if (memcmp(e, "FRAG    DAT", 11) == 0) {
+				first_cluster = ((uint32_t)rd_le16(e + 20) << 16) |
+						rd_le16(e + 26);
+				file_size = rd_le32(e + 28);
+				found = 1;
+				break;
+			}
+		}
+		if (!found)
+			dir_cluster = rd_le32(g_image + fat_base +
+					      (uint64_t)dir_cluster * 4u) &
+					0x0FFFFFFFu;
+	}
+	if (!found || first_cluster < 2) return -1;
+
+	{
+		int fragments = 0;
+		uint64_t clusters = 0;
+		uint64_t mid_fat_lba = 0;
+		uint32_t prev = 0;
+		uint32_t cl = first_cluster;
+
+		while (cl >= 2 && cl < 0x0FFFFFF8u) {
+			uint32_t next;
+
+			if (clusters == 0 || cl != prev + 1) fragments++;
+			clusters++;
+			if (clusters == 300)
+				mid_fat_lba = (uint64_t)reserved + ((uint64_t)cl * 4u) / bps;
+			next = rd_le32(g_image + fat_base + (uint64_t)cl * 4u) &
+			       0x0FFFFFFFu;
+			if (next == cl || clusters > 1000000u) return -1;
+			prev = cl;
+			cl = next;
+		}
+		if (mid_fat_lba == 0) return -1;
+		*out_fragments = fragments;
+		*out_clusters = clusters;
+		*out_size = file_size;
+		*out_mid_fat_lba = mid_fat_lba;
 	}
 	return 0;
 }
@@ -480,6 +627,112 @@ int main(void)
 #endif
 	/* -ENOTSUP unlinks the image; a successful format leaves it for cleanup. */
 	(void)fat_engine_delete(vol, "/ext4.img");
+
+	/*
+	 * >511-fragment .dat: CREATE_LINKMAP must outgrow the initial
+	 * 1024-entry CLMT and take the realloc path, then still format.
+	 * A one-shot disk_read failure on the FAT sector CREATE_LINKMAP
+	 * needs mid-walk must then hit the fallback (fil->err cleared,
+	 * normal FAT-walk seeks) and still format.
+	 */
+	{
+		uint32_t cluster_bytes = frag_cluster_bytes();
+		int frag_want = 600;
+		uint64_t frag_total;
+
+		/* The formatter also demands >= 1 MiB; with tiny clusters that
+		 * needs more than 600 one-cluster fragments. */
+		if (cluster_bytes > 0) {
+			uint64_t min_for_1mib =
+				(1024ull * 1024ull + cluster_bytes - 1) / cluster_bytes + 16;
+
+			if ((uint64_t)frag_want < min_for_1mib)
+				frag_want = (int)min_for_1mib;
+		}
+		frag_total = (uint64_t)frag_want * cluster_bytes;
+		int frag_count = 0;
+		uint64_t frag_clusters = 0, frag_size = 0, mid_fat_lba = 0;
+
+		if (cluster_bytes == 0) return fail("frag cluster size", 0);
+		rc = create_fragmented_file(vol, cluster_bytes, frag_want);
+		if (rc != 0) return fail("frag create", rc);
+		rc = fat_engine_sync(vol);
+		if (rc != 0) return fail("frag sync", rc);
+		if (frag_chain_info(&frag_count, &frag_clusters, &frag_size,
+				    &mid_fat_lba) != 0)
+			return fail("frag chain parse", 0);
+		if (frag_count <= 511) return fail("frag fragments <=511", frag_count);
+		if (frag_clusters < 512 || frag_size != frag_total)
+			return fail("frag size/clusters", (int)frag_size);
+		printf("frag.dat: cluster=%u fragments=%d clusters=%llu size=%llu "
+		       "mid_fat_lba=%llu\n",
+		       cluster_bytes, frag_count,
+		       (unsigned long long)frag_clusters,
+		       (unsigned long long)frag_size,
+		       (unsigned long long)mid_fat_lba);
+
+#ifndef USB_WITH_LWEXT4
+		rc = fat_engine_format_file_as_ext4(vol, "/frag.dat", "HOSTTEST", NULL);
+		if (rc != -ENOTSUP) return fail("frag ext4 without engine", rc);
+		rc = fat_engine_stat(vol, "/frag.dat", &st);
+		if (rc != 0 || st.size != frag_total)
+			return fail("frag ENOTSUP size", rc);
+		{
+			uint8_t byte = 0;
+			size_t readn = 0;
+
+			rc = fat_engine_read_file(vol, "/frag.dat", cluster_bytes,
+						  &byte, 1, &readn);
+			if (rc != 0 || readn != 1 || byte != 0x5A)
+				return fail("frag ENOTSUP content", rc);
+		}
+#else
+		rc = fat_engine_format_file_as_ext4(vol, "/frag.dat", "HOSTTEST", NULL);
+		if (rc != 0) return fail("frag ext4 format (CLMT realloc)", rc);
+		rc = fat_engine_stat(vol, "/frag.dat", &st);
+		if (rc != 0 || st.size != frag_total)
+			return fail("frag ext4 size", rc);
+		{
+			uint8_t magic[2] = {0, 0};
+			size_t readn = 0;
+
+			/* ext4 superblock magic at byte 1024 + 0x38. */
+			rc = fat_engine_read_file(vol, "/frag.dat", 1080, magic,
+						  sizeof(magic), &readn);
+			if (rc != 0 || readn != sizeof(magic) || magic[0] != 0x53 ||
+			    magic[1] != 0xEF)
+				return fail("frag ext4 magic", rc);
+		}
+#endif
+		g_fail_read_lba = (int64_t)mid_fat_lba;
+		g_injected_read_failures = 0;
+		rc = fat_engine_format_file_as_ext4(vol, "/frag.dat", "HOSTTEST", NULL);
+#ifndef USB_WITH_LWEXT4
+		if (rc != -ENOTSUP) return fail("frag fallback without engine", rc);
+#else
+		if (rc != 0) return fail("frag fallback format", rc);
+#endif
+		if (g_injected_read_failures != 1)
+			return fail("frag read failure not injected",
+				    g_injected_read_failures);
+		rc = fat_engine_stat(vol, "/frag.dat", &st);
+		if (rc != 0 || st.size != frag_total)
+			return fail("frag fallback size", rc);
+#ifdef USB_WITH_LWEXT4
+		{
+			uint8_t magic[2] = {0, 0};
+			size_t readn = 0;
+
+			rc = fat_engine_read_file(vol, "/frag.dat", 1080, magic,
+						  sizeof(magic), &readn);
+			if (rc != 0 || readn != sizeof(magic) || magic[0] != 0x53 ||
+			    magic[1] != 0xEF)
+				return fail("frag fallback magic", rc);
+		}
+#endif
+		rc = fat_engine_delete(vol, "/frag.dat");
+		if (rc != 0) return fail("frag delete", rc);
+	}
 
 	/* unmount alone must close the writer, not discard the last chunk. */
 	rc = fat_engine_write_file(vol, "/nosync.bin", 0, chunk, CHUNK_SIZE, &written,

@@ -429,6 +429,7 @@ try
 	std::vector<FatDirEnt> tmp;
 	size_t count = 0;
 	int rc = 0;
+	bool retried_for_growth = false;
 	for (;;) {
 		tmp.assign(cap, FatDirEnt{});
 		count = 0;
@@ -439,6 +440,14 @@ try
 			return nullptr;
 		}
 		if (count <= tmp.size()) break;
+		/* The directory may keep growing between passes; retry once with
+		 * the exact size, then clamp to what the last pass actually
+		 * filled instead of livelocking on a moving target. */
+		if (retried_for_growth) {
+			count = tmp.size();
+			break;
+		}
+		retried_for_growth = true;
 		cap = count;
 	}
 	jclass entryCls = env->FindClass("usb/fs/FatDirEntry");

@@ -1367,6 +1367,10 @@ int fat_engine_format_file_as_ext4(uint64_t volume, const char *path,
 			fil->cltbl = NULL;
 			free(clmt);
 			clmt = NULL;
+			/* ABORT paths in CREATE_LINKMAP set fil->err, which poisons
+			 * every later f_lseek/f_read/f_write. Clear it so the
+			 * normal FAT-walk fallback below can actually seek. */
+			fil->err = 0;
 		}
 	}
 #endif
