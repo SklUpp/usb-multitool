@@ -206,15 +206,16 @@ object SelfTestRunner {
     }
 
     private fun testNativeFatFs(): String {
-        val memDisk = MemoryDisk(sectorCount = 32768UL, sectorSize = 512)
+        // 4096 sectors x 512 B = 2 MiB in-memory volume; mkfs/mount sizes must match.
+        val memDisk = MemoryDisk(sectorCount = 4096UL, sectorSize = 512)
         val callback = BlockDeviceFatCallback(memDisk)
         return try {
-            FatFs.mkfs(callback, 512, 32768L, FatMkfsType.FAT)
+            FatFs.mkfs(callback, 512, 4096L, FatMkfsType.FAT)
             val boot = memDisk.data.copyOfRange(0, 512)
             check((boot[510].toInt() and 0xFF) == 0x55 && (boot[511].toInt() and 0xFF) == 0xAA) {
                 "invalid boot signature after mkfs"
             }
-            val vol = FatFs.mount(callback, 512, 32768L)
+            val vol = FatFs.mount(callback, 512, 4096L)
             try {
                 vol.mkdir("/selftest")
                 val payload = "multitool-native-fatfs-ok".toByteArray(Charsets.UTF_8)

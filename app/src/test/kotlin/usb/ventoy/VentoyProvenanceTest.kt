@@ -2,6 +2,7 @@ package usb.ventoy
 
 import java.io.File
 import java.nio.file.Files
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -11,6 +12,17 @@ import org.junit.Test
 
 /** Independent pin, exact-snapshot resolution and no-fallback install contract. */
 class VentoyProvenanceTest {
+    private val tempDirs = mutableListOf<File>()
+
+    @After
+    fun cleanTempDirs() {
+        tempDirs.forEach { it.deleteRecursively() }
+        tempDirs.clear()
+    }
+
+    private fun tempDir(): File =
+        Files.createTempDirectory("ventoy-install").toFile().also { tempDirs += it }
+
     private fun assetDir(): File {
         var dir: File? = File("").absoluteFile
         repeat(8) {
@@ -72,7 +84,7 @@ class VentoyProvenanceTest {
 
     @Test
     fun downloadedSnapshotResolvesOnlyTheMatchingStoredProvenance() {
-        val root = Files.createTempDirectory("ventoy-install").toFile()
+        val root = tempDir()
         val source = VentoyDownloader.pinnedSourceOrNull(realAssets.release)!!
         val stored = VentoyReleaseStore.save(
             root,

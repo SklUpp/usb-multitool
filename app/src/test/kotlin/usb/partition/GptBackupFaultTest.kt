@@ -214,19 +214,25 @@ class GptBackupFaultTest {
             val shrunkCount = if (sectorSize == 512) 1024UL else 256UL
             val entrySectors = entrySectorsFor(sectorSize)
 
-            // Torn backup entries: primary stays valid; multi-sector entry write fails before header.
+            // Torn backup entries: write 2 is the multi-sector entry array (write 1 is the
+            // protective-MBR repair on a shrunk disk). It fails before any backup header
+            // lands, and the primary stays valid.
             val shrunkTorn2 = shrink(SyntheticGpt.build(originalCount, sectorSize), shrunkCount)
-            val devTorn3 = VolatileCacheBlockDevice(
+            val devTorn2 = VolatileCacheBlockDevice(
                 shrunkTorn2.snapshot(),
                 sectorSize,
                 shrunkCount,
-                tornWriteAt = 3,
+                tornWriteAt = 2,
             )
             assertThrows(DiskException.IoFailure::class.java) {
-                GptBackup.relocateBackup(devTorn3, shrunkCount)
+                GptBackup.relocateBackup(devTorn2, shrunkCount)
             }
-            assertNull(GptTable.readHeaderOrNull(devTorn3.liveDevice(), shrunkCount - 1UL))
-            assertNotNull(GptTable.readHeaderOrNull(devTorn3.liveDevice(), 1UL))
+            assertEquals(
+                listOf(0UL, shrunkCount - 1UL - entrySectors),
+                devTorn2.writeLbas,
+            )
+            assertNull(GptTable.readHeaderOrNull(devTorn2.liveDevice(), shrunkCount - 1UL))
+            assertNotNull(GptTable.readHeaderOrNull(devTorn2.liveDevice(), 1UL))
 
             // Torn backup entries on grown non-overlapping disk: primary + old backup remain intact.
             val grownTorn2 = grow(SyntheticGpt.build(shrunkCount, sectorSize), originalCount)

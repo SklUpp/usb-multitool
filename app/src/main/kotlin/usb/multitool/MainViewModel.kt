@@ -142,6 +142,12 @@ class MainViewModel(
     private val savedStateHandle: SavedStateHandle,
     /** Disk port; production default is the process singleton, tests inject a fake. */
     private val disk: DiskWorkAccess = DiskController.get(),
+    /**
+     * Upstream Ventoy release probe; production default hits the network. Tests inject a
+     * fixed tag (or null) so Robolectric runs stay deterministic and offline.
+     */
+    private val upstreamReleaseChecker: () -> String? =
+        { usb.ventoy.VentoyDownloader.checkLatestRelease() },
 ) : AndroidViewModel(application) {
     /** Unit tests may construct without a host-owned handle. */
     constructor(application: Application) : this(application, SavedStateHandle())
@@ -3813,7 +3819,7 @@ class MainViewModel(
         scope.launch {
             val outcome = runCatching {
                 withContext(Dispatchers.IO) {
-                    usb.ventoy.VentoyDownloader.checkLatestRelease()
+                    upstreamReleaseChecker()
                         ?: throw IllegalStateException("upstream latest release unavailable")
                 }
             }

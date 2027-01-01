@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.security.MessageDigest
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -18,6 +19,14 @@ import org.junit.Test
  * pass these tests because a self-consistent `sha256.txt` is not a trust anchor.
  */
 class VentoyReleaseStoreTest {
+    private val tempDirs = mutableListOf<File>()
+
+    @After
+    fun cleanTempDirs() {
+        tempDirs.forEach { it.deleteRecursively() }
+        tempDirs.clear()
+    }
+
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }
@@ -45,7 +54,8 @@ class VentoyReleaseStoreTest {
         )
     }
 
-    private fun filesDir(): File = Files.createTempDirectory("ventoy-store").toFile()
+    private fun filesDir(): File =
+        Files.createTempDirectory("ventoy-store").toFile().also { tempDirs += it }
 
     private fun copyDir(from: File, to: File) {
         to.mkdirs()

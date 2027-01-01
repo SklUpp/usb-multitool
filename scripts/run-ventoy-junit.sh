@@ -106,6 +106,9 @@ fi
 
 # Every *.kt under ventoy tests is compiled. JUnitCore gets files that declare @Test
 # (helpers without @Test stay compile-only — no hardcoded suite denylist).
+# This host build compiles no usb.ui sources, so tests here must not reference
+# usb.ui types (e.g. AppUiState): the bundled-catalog default check for AppUiState
+# lives in usb.ui/AppUiStateDefaultsTest.kt, run by scripts/run-ui-junit.sh.
 TEST_CLASSES=""
 class_count=0
 run_count=0

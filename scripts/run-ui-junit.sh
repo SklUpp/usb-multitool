@@ -7,22 +7,83 @@ mkdir -p "$OUT"
 cleanup() { rm -rf "$OUT"; }
 trap cleanup EXIT
 
-STDLIB="/data/data/com.termux/files/usr/opt/kotlin/lib/kotlin-stdlib.jar"
-JDK7="/data/data/com.termux/files/usr/opt/kotlin/lib/kotlin-stdlib-jdk7.jar"
-JDK8="/data/data/com.termux/files/usr/opt/kotlin/lib/kotlin-stdlib-jdk8.jar"
-COROUTINES="/data/data/com.termux/files/usr/opt/kotlin/lib/kotlinx-coroutines-core-jvm.jar"
-JUNIT="/data/data/com.termux/files/usr/tmp/junit-4.13.2.jar"
-HAMCREST="/data/data/com.termux/files/usr/tmp/hamcrest-core-1.3.jar"
-CP="$STDLIB:$JDK7:$JDK8:$COROUTINES:$JUNIT:$HAMCREST"
+# Host jars are discovered from the environment (KOTLIN_HOME / kotlinc location /
+# PREFIX / the Gradle cache) rather than fixed install paths, so the same script
+# runs on a Termux host and in CI. Newest matching jar wins; no hash segments needed.
+PREFIX_ROOT="${PREFIX:-}"
+HOME_ROOT="${HOME:-}"
+GRADLE_MODULES="$HOME_ROOT/.gradle/caches/modules-2/files-2.1"
+KOTLIN_LIB=""
+[ -n "${KOTLIN_HOME:-}" ] && KOTLIN_LIB="$KOTLIN_HOME/lib"
+KOTLIN_ROOT=""
+if KOTLINC_BIN=$(command -v kotlinc 2>/dev/null); then
+  KOTLIN_ROOT=$(dirname "$(dirname "$KOTLINC_BIN")")
+fi
+# Space-separated search roots; only non-empty bases contribute, so no bare "/lib" appears.
+KOTLIN_LIB_ROOTS=""
+[ -n "$KOTLIN_LIB" ] && KOTLIN_LIB_ROOTS="$KOTLIN_LIB_ROOTS $KOTLIN_LIB"
+[ -n "$KOTLIN_ROOT" ] && KOTLIN_LIB_ROOTS="$KOTLIN_LIB_ROOTS $KOTLIN_ROOT/lib $KOTLIN_ROOT/opt/kotlin/lib"
+[ -n "$PREFIX_ROOT" ] && KOTLIN_LIB_ROOTS="$KOTLIN_LIB_ROOTS $PREFIX_ROOT/opt/kotlin/lib"
+
+find_jar() {
+  name="$1"
+  shift
+  found=""
+  for root in "$@"; do
+    [ -n "$root" ] && [ -d "$root" ] || continue
+    cand=$(find "$root" -type f -name "$name" ! -name '*-sources.jar' ! -name '*-javadoc.jar' 2>/dev/null \
+      | while IFS= read -r p; do
+          case "$p" in
+            */transforms/*|*/transformed/*) continue ;;
+          esac
+          printf '%s\t%s\n' "$(stat -c '%Y' "$p" 2>/dev/null || stat -f '%m' "$p" 2>/dev/null || echo 0)" "$p"
+        done | sort -n | tail -n 1 | cut -f2-)
+    if [ -n "$cand" ] && [ -f "$cand" ]; then
+      found="$cand"
+      break
+    fi
+  done
+  printf '%s' "$found"
+}
+
+STDLIB=$(find_jar 'kotlin-stdlib.jar' $KOTLIN_LIB_ROOTS)
+JDK7=$(find_jar 'kotlin-stdlib-jdk7.jar' $KOTLIN_LIB_ROOTS)
+JDK8=$(find_jar 'kotlin-stdlib-jdk8.jar' $KOTLIN_LIB_ROOTS)
+COROUTINES=""
+for root in $KOTLIN_LIB_ROOTS; do
+  if [ -n "$root" ] && [ -f "$root/kotlinx-coroutines-core-jvm.jar" ]; then
+    COROUTINES="$root/kotlinx-coroutines-core-jvm.jar"
+    break
+  fi
+done
+[ -n "$COROUTINES" ] || COROUTINES=$(find_jar 'kotlinx-coroutines-core-jvm-*.jar' \
+  "$GRADLE_MODULES/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm" $KOTLIN_LIB_ROOTS)
+JUNIT=$(find_jar 'junit-4*.jar' "$PREFIX_ROOT/tmp" \
+  "$GRADLE_MODULES/junit/junit")
+HAMCREST=$(find_jar 'hamcrest-core-*.jar' "$PREFIX_ROOT/tmp" \
+  "$GRADLE_MODULES/org.hamcrest/hamcrest-core")
 
 # Fail with one sentence instead of a page of unresolved-reference errors when the host jars
-# are not installed in this environment; CI provides them.
-for jar in "$STDLIB" "$JUNIT" "$HAMCREST"; do
-  if [ ! -f "$jar" ]; then
-    echo "run-ui-junit: missing $jar (host JUnit jars are only installed in CI)" >&2
+# are not installed in this environment.
+for entry in \
+  "STDLIB:$STDLIB" \
+  "COROUTINES:$COROUTINES" \
+  "JUNIT:$JUNIT" \
+  "HAMCREST:$HAMCREST"
+do
+  label=${entry%%:*}
+  path=${entry#*:}
+  if [ -z "$path" ] || [ ! -f "$path" ]; then
+    echo "run-ui-junit: missing $label (searched KOTLIN_HOME / kotlinc lib / PREFIX tmp / Gradle cache)" >&2
     exit 1
   fi
 done
+
+# jdk7/jdk8 are only present in older stdlib layouts; add them when found.
+CP="$STDLIB"
+[ -n "$JDK7" ] && CP="$CP:$JDK7"
+[ -n "$JDK8" ] && CP="$CP:$JDK8"
+CP="$CP:$COROUTINES:$JUNIT:$HAMCREST"
 
 # Every suite that must run here; a missing file is a merge error, not a silent skip.
 for suite in \
@@ -46,13 +107,15 @@ for suite in \
   VentoyUiStateTest \
   VentoySettingsUiTest \
   FilePreviewTest \
-  PartitionCreatePresetsTest \
   VentoyPluginSectionsUiTest \
   PhoneImportUiTest \
   FilesPickUiTest \
   UiEffectTypingTest \
   ServiceOperationMappingTest \
-  TargetDiskLayoutEditorTest
+  TargetDiskLayoutEditorTest \
+  UiStateHostCheckTest \
+  DiagnosticsReducerTransitionsTest \
+  AppUiStateDefaultsTest
 do
   test -f "$ROOT/app/src/test/kotlin/usb/ui/$suite.kt" || {
     echo "run-ui-junit: missing app/src/test/kotlin/usb/ui/$suite.kt" >&2
@@ -149,6 +212,7 @@ set -- \
   "$ROOT/app/src/main/kotlin/usb/ui/FilesReducer.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/PartitionsReducer.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/VentoyReducer.kt" \
+  "$ROOT/app/src/main/kotlin/usb/ui/PendingDecision.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/DiagnosticsReducer.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/UiReducer.kt" \
   "$ROOT/app/src/main/kotlin/usb/ui/VentoyReleasePresentation.kt" \
@@ -189,8 +253,6 @@ set -- \
   "$ROOT/app/src/test/kotlin/usb/ui/AutounattendReloadUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoyUiStateTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/FilePreviewTest.kt" \
-  "$ROOT/app/src/main/kotlin/usb/ui/PartitionCreatePresets.kt" \
-  "$ROOT/app/src/test/kotlin/usb/ui/PartitionCreatePresetsTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoyPluginSectionsUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoySettingsUiTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/VentoyReleaseUiTest.kt" \
@@ -199,6 +261,10 @@ set -- \
   "$ROOT/app/src/test/kotlin/usb/ui/UiEffectTypingTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/ServiceOperationMappingTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ui/TargetDiskLayoutEditorTest.kt" \
+  "$ROOT/app/src/test/kotlin/usb/ui/UiStateHostCheck.kt" \
+  "$ROOT/app/src/test/kotlin/usb/ui/UiStateHostCheckTest.kt" \
+  "$ROOT/app/src/test/kotlin/usb/ui/DiagnosticsReducerTransitionsTest.kt" \
+  "$ROOT/app/src/test/kotlin/usb/ui/AppUiStateDefaultsTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/fs/VolumeLabelTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ventoy/AutounattendTest.kt" \
   "$ROOT/app/src/test/kotlin/usb/ventoy/FolderPathsTest.kt" \
@@ -392,7 +458,6 @@ java -cp "$OUT:$CP" org.junit.runner.JUnitCore \
   usb.ui.BackupFolderLaunchTest \
   usb.ui.RestoreInspectionTest \
   usb.ui.OperationProgressMapperTest \
-  usb.ui.UiStateMachineTest \
   usb.ui.StringResourceParityTest \
   usb.ui.ShellLogBehaviorTest \
   usb.ui.ShellPanelBehaviorTest \
@@ -404,7 +469,6 @@ java -cp "$OUT:$CP" org.junit.runner.JUnitCore \
   usb.ui.VentoyUiStateTest \
   usb.ui.VentoySettingsUiTest \
   usb.ui.FilePreviewTest \
-  usb.ui.PartitionCreatePresetsTest \
   usb.ui.VentoyPluginSectionsUiTest \
   usb.ui.VentoyReleaseUiTest \
   usb.ui.PhoneImportUiTest \
@@ -412,6 +476,9 @@ java -cp "$OUT:$CP" org.junit.runner.JUnitCore \
   usb.ui.UiEffectTypingTest \
   usb.ui.ServiceOperationMappingTest \
   usb.ui.TargetDiskLayoutEditorTest \
+  usb.ui.UiStateHostCheckTest \
+  usb.ui.DiagnosticsReducerTransitionsTest \
+  usb.ui.AppUiStateDefaultsTest \
   usb.fs.VolumeLabelTest \
   usb.ventoy.AutounattendTest \
   usb.ventoy.FolderPathsTest \

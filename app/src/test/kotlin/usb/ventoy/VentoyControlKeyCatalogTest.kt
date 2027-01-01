@@ -48,10 +48,8 @@ class VentoyControlKeyCatalogTest {
             VentoyControlKeyKind.INTEGER,
             catalog.key("VTOY_SECONDARY_TIMEOUT")!!.kind,
         )
-        val state = usb.ui.AppUiState()
-        assertEquals(catalog, state.ventoyControlKeyCatalog)
-        assertFalse(state.ventoyControlKeyCatalogLoading)
-        assertEquals(null, state.ventoyControlKeyCatalogError)
+        // The AppUiState bundled-catalog default lives in usb.ui tests
+        // (AppUiStateDefaultsTest): this host suite compiles without usb.ui sources.
     }
 
     @Test

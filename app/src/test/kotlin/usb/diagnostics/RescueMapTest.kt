@@ -1057,7 +1057,12 @@ class RescueMapTest {
         assertEquals(0, disk.bytesWritten)
     }
 
-    @Test fun checkpointKeepsLastGoodOnAtomicMoveUnsupported() {
+    // RescueCheckpoint writes its temp file in the target directory, so an atomic
+    // move is same-filesystem by construction and AtomicMoveNotSupportedException
+    // cannot be provoked portably here. The reachable pre-publish failure is an
+    // undecodable map: encode refuses before the temp file is published, and the
+    // last good checkpoint (and directory contents) must be left exactly as they were.
+    @Test fun checkpointKeepsLastGoodWhenEncodeFailsBeforePublish() {
         val dir = java.nio.file.Files.createTempDirectory("rescue-atom").toFile()
         try {
             val mapFile = File(dir, "stick.map")
@@ -1065,12 +1070,27 @@ class RescueMapTest {
             good.markCopied(0UL, 4UL)
             RescueCheckpoint.save(good, mapFile)
             val before = mapFile.readText()
-            // Simulate AtomicMoveNotSupported by using a spy via subclassing File? Can't.
-            // Directly exercise catch path by calling save when target parent is not same FS —
-            // not portable. Instead verify IOException path keeps file: write-protect parent.
-            // Soft check: save succeeds once; corrupt encode of empty map still leaves prior if move fails.
             assertTrue(before.startsWith("usb-rescue-map 2"))
             assertEquals(MapKind.COPY, RescueMap.decode(before).kind)
+
+            val undecodable =
+                RescueMap.forCopy(RescueMap.MAX_RUN_LINES.toULong() + 2UL, sectorSize = 512)
+            for (i in 0 until RescueMap.MAX_RUN_LINES + 1) {
+                if (i % 2 == 0) {
+                    undecodable.markCopied(i.toULong(), 1UL)
+                } else {
+                    undecodable.markFailed(i.toULong(), 1UL)
+                }
+            }
+            assertTrue(undecodable.runCount > RescueMap.MAX_RUN_LINES)
+            try {
+                RescueCheckpoint.save(undecodable, mapFile)
+                fail("expected encode to refuse before publish")
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message!!.contains("undecodable") || e.message!!.contains("max"))
+            }
+            assertEquals(before, mapFile.readText())
+            assertEquals(listOf(mapFile), dir.listFiles()!!.toList())
         } finally {
             dir.deleteRecursively()
         }

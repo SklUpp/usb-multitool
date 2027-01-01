@@ -1650,10 +1650,11 @@ class FilesVolumeSessionTest {
     fun ejectMountedFlushesInOrderAndBlocksReuseUntilRescan() {
         val events = mutableListOf<String>()
         val session = pinnedSession { partitionId, writable ->
-            val disk = (mounted(partitionId, writable, volumeClose = null, diskClose = null) as MountedFilesVolume)
+            val disk = (mounted(partitionId, writable, events, volumeClose = null, diskClose = null) as MountedFilesVolume)
             disk
         }
         session.withLock { session.volumeForLocked(pinA, "1") }
+        assertEquals(emptyList<String>(), events)
         val result = session.withLock {
             session.ejectLocked(
                 pin = pinA,
@@ -1661,6 +1662,9 @@ class FilesVolumeSessionTest {
             )
         }
         assertEquals(CloseEpochResult.ClosedOk, result)
+        // Mounted eject flushes and closes the filesystem before syncing/closing
+        // the underlying disk; the raw-disk opener must stay unused above.
+        assertEquals(listOf("volume", "disk"), events)
         assertFalse(session.claim.isHeld())
         assertEquals(pinA, session.withLock { session.ejectedLocked(pinA) })
         assertThrows(EjectedException::class.java) {

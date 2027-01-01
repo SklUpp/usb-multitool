@@ -202,7 +202,7 @@ class FilesOperationsBatchTest {
         val op = DiskOperation("dl-nonempty")
         val thrown = assertThrows(IOException::class.java) {
             FilesOperations.downloadTree(
-                resolver = RecordingResolver.paired().second.resolver,
+                resolver = resolver.resolver,
                 volume = volume,
                 sourcePath = "/docs",
                 destTree = saf,
@@ -221,6 +221,8 @@ class FilesOperationsBatchTest {
         assertEquals(false, decisions.single().destinationEmpty)
         assertFalse("SAF downloads must not offer ReplaceFile", decisions.single().replaceFileAvailable)
         assertEquals(1, saf.listChildren(existing).size)
+        assertEquals("keep.bin", saf.listChildren(existing).single().name)
+        assertNull(saf.child(existing, "a.bin"))
     }
 
     @Test
