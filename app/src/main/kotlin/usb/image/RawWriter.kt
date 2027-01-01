@@ -347,11 +347,23 @@ object RawWriter {
         var attemptedBlocks = 0UL
         var attemptedDecoded = 0L
         var attemptedWriteFailed = false
+        // Hash every padded chunk handed to the disk (including a failed attempt, whose
+        // bytes were already consumed) so readback can compare the medium against what
+        // was actually written without re-opening the source.
+        val writeHashes =
+            if (verifyMode == RawVerifyMode.None) {
+                null
+            } else {
+                WriteHashes(
+                    blockBytes = hashBlockBytes(sectorSize),
+                    recordWindows = verifyMode == RawVerifyMode.Quick,
+                )
+            }
         // Decode into pooled buffers on a bounded producer while this thread writes.
         val reader =
             startSourcePipeline(
                 input = input,
-                limitBytes = capacity.toLong(),
+                limitBytes = minOf(capacity, Long.MAX_VALUE.toULong()).toLong(),
                 chunkBytes = chunkBytes,
                 probeExtra = true,
                 operation = operation,
@@ -454,6 +466,7 @@ object RawWriter {
                             chunk.fill(0, allowed, pad)
                             pad
                         }
+                    writeHashes?.update(chunk, 0, padded)
                     operation.mutationAttempted = true
                     try {
                         disk.write(
@@ -479,6 +492,7 @@ object RawWriter {
                 }
             }
 
+            writeHashes?.finish()
             if (expected != null && stop == null && total in 1L until expected) {
                 stop = EOFException("Premature EOF: wrote $total of $expected bytes")
             }
@@ -554,6 +568,7 @@ object RawWriter {
                         requireSourceExhausted = stop == null,
                         checkActive = stop == null,
                         mode = verifyMode,
+                        hashes = writeHashes,
                     )
                 } catch (e: ImageCancelledException) {
                     ReadbackOutcome(
@@ -673,14 +688,18 @@ object RawWriter {
     }
 
     /**
-     * Re-open [source] and compare against the disk starting at absolute [startLba].
-     * [RawVerifyMode.Full] compares every decoded byte; [RawVerifyMode.Quick] compares
-     * the first [QUICK_HEAD_BYTES] and the last [QUICK_TAIL_BYTES] (sector aligned)
-     * using every chunk that overlaps either window, while still decoding the source
-     * once — skipped source chunks are validated for length and discarded, never
-     * re-opened in a second pass. The zero pad of a final
-     * partial sector is compared too. Cancellation aborts between chunks. Mismatches are
-     * counted, not thrown, so the caller can report how many compared sectors differ.
+     * Readback against the hashes taken during the write pass. On the happy path only
+     * the destination disk is read: Full compares every stored block hash, Quick
+     * compares exactly the head/tail window hashes (reading every block once when the
+     * windows cover the whole image), so the source is never re-opened — and for a
+     * compressed source never re-decompressed a third time. A block or window mismatch
+     * falls back to [verifyBySourceComparison] restricted to the mismatched ranges,
+     * which re-opens the source once to count exact mismatched sectors and the first
+     * mismatching LBA, and surfaces a source that shrank or grew as
+     * [ImageVerifyException] (SourceChanged). When no usable hashes were stored the
+     * source comparison runs over the full compared ranges, as before. The zero pad of
+     * a final partial sector is part of the hashed bytes. Cancellation aborts between
+     * disk chunks on both paths.
      */
     private fun verify(
         source: ImageSource,
@@ -692,13 +711,24 @@ object RawWriter {
         requireSourceExhausted: Boolean,
         checkActive: Boolean,
         mode: RawVerifyMode = RawVerifyMode.Full,
+        hashes: WriteHashes? = null,
     ): ReadbackOutcome {
         if (totalDecoded <= 0L) {
             return ReadbackOutcome(ReadbackVerdict.Verified)
         }
+        if (mode == RawVerifyMode.None) {
+            return ReadbackOutcome(ReadbackVerdict.Skipped)
+        }
         val chunkBytes = rawChunkBytes(sectorSize)
         val expectedDiskBytes =
             ((totalDecoded - 1) / sectorSize + 1) * sectorSize.toLong()
+        hashes?.finish()
+        val storedHashes = hashes
+        val usableHashes =
+            storedHashes != null &&
+                storedHashes.totalPaddedBytes == expectedDiskBytes &&
+                storedHashes.blockHashes.size.toLong() ==
+                    (expectedDiskBytes - 1) / storedHashes.blockBytes + 1
         val quickHeadBytes =
             if (mode == RawVerifyMode.Quick) {
                 minOf(QUICK_HEAD_BYTES, expectedDiskBytes)
@@ -711,6 +741,215 @@ object RawWriter {
             } else {
                 expectedDiskBytes
             }
+        fun sourceComparison(ranges: List<Pair<Long, Long>>) =
+            verifyBySourceComparison(
+                source = source,
+                disk = disk,
+                startLba = startLba,
+                totalDecoded = totalDecoded,
+                expectedDiskBytes = expectedDiskBytes,
+                sectorSize = sectorSize,
+                operation = operation,
+                requireSourceExhausted = requireSourceExhausted,
+                checkActive = checkActive,
+                mode = mode,
+                compareRanges = ranges,
+                chunkBytes = chunkBytes,
+            )
+        if (mode == RawVerifyMode.Full) {
+            if (!usableHashes || storedHashes == null) {
+                return sourceComparison(listOf(0L to expectedDiskBytes))
+            }
+            val mismatchedBlocks =
+                hashVerifyBlocks(
+                    disk = disk,
+                    startLba = startLba,
+                    sectorSize = sectorSize,
+                    operation = operation,
+                    checkActive = checkActive,
+                    chunkBytes = chunkBytes,
+                    expectedDiskBytes = expectedDiskBytes,
+                    hashes = storedHashes,
+                )
+            if (mismatchedBlocks.isEmpty()) {
+                return ReadbackOutcome(ReadbackVerdict.Verified)
+            }
+            return sourceComparison(
+                blockRanges(mismatchedBlocks, storedHashes.blockBytes, expectedDiskBytes),
+            )
+        }
+        // Quick: exact head/tail windows, or every block when they cover the image.
+        val headHash = storedHashes?.headHash
+        val tailHash = storedHashes?.tailHash
+        if (
+            usableHashes && storedHashes != null && headHash != null && tailHash != null
+        ) {
+            if (expectedDiskBytes <= QUICK_HEAD_BYTES + QUICK_TAIL_BYTES) {
+                val mismatchedBlocks =
+                    hashVerifyBlocks(
+                        disk = disk,
+                        startLba = startLba,
+                        sectorSize = sectorSize,
+                        operation = operation,
+                        checkActive = checkActive,
+                        chunkBytes = chunkBytes,
+                        expectedDiskBytes = expectedDiskBytes,
+                        hashes = storedHashes,
+                    )
+                if (mismatchedBlocks.isEmpty()) {
+                    return ReadbackOutcome(ReadbackVerdict.VerifiedSampled)
+                }
+                return sourceComparison(
+                    blockRanges(mismatchedBlocks, storedHashes.blockBytes, expectedDiskBytes),
+                )
+            }
+            val headMatches =
+                hashVerifyRange(
+                    disk = disk,
+                    startLba = startLba,
+                    sectorSize = sectorSize,
+                    operation = operation,
+                    checkActive = checkActive,
+                    chunkBytes = chunkBytes,
+                    rangeStart = 0L,
+                    rangeEnd = quickHeadBytes,
+                    expectedHash = headHash,
+                )
+            val tailMatches =
+                hashVerifyRange(
+                    disk = disk,
+                    startLba = startLba,
+                    sectorSize = sectorSize,
+                    operation = operation,
+                    checkActive = checkActive,
+                    chunkBytes = chunkBytes,
+                    rangeStart = quickTailStart,
+                    rangeEnd = expectedDiskBytes,
+                    expectedHash = tailHash,
+                )
+            if (headMatches && tailMatches) {
+                return ReadbackOutcome(ReadbackVerdict.VerifiedSampled)
+            }
+            val ranges = mutableListOf<Pair<Long, Long>>()
+            if (!headMatches) ranges.add(0L to quickHeadBytes)
+            if (!tailMatches) ranges.add(quickTailStart to expectedDiskBytes)
+            return sourceComparison(ranges)
+        }
+        val ranges = mutableListOf<Pair<Long, Long>>()
+        if (quickHeadBytes > 0L) ranges.add(0L to quickHeadBytes)
+        if (quickTailStart < expectedDiskBytes) {
+            ranges.add(quickTailStart to expectedDiskBytes)
+        }
+        return sourceComparison(ranges)
+    }
+
+    private fun blockRanges(
+        blocks: List<Int>,
+        blockBytes: Int,
+        expectedDiskBytes: Long,
+    ): List<Pair<Long, Long>> =
+        blocks.map { block ->
+            val start = block.toLong() * blockBytes
+            start to minOf(start + blockBytes, expectedDiskBytes)
+        }
+
+    /** Disk-only Full pass: returns indices of blocks whose stored hash differs. */
+    private fun hashVerifyBlocks(
+        disk: BlockDevice,
+        startLba: ULong,
+        sectorSize: Int,
+        operation: DiskOperation,
+        checkActive: Boolean,
+        chunkBytes: Int,
+        expectedDiskBytes: Long,
+        hashes: WriteHashes,
+    ): List<Int> {
+        val mismatched = mutableListOf<Int>()
+        val diskChunk = ByteArray(chunkBytes)
+        val digest = newSha256()
+        var blockStart = 0L
+        var blockIndex = 0
+        while (blockStart < expectedDiskBytes) {
+            if (checkActive && !operation.isActive()) {
+                throw ImageCancelledException("readback cancelled at byte $blockStart")
+            }
+            val blockEnd = minOf(blockStart + hashes.blockBytes, expectedDiskBytes)
+            var offset = blockStart
+            while (offset < blockEnd) {
+                if (checkActive && !operation.isActive()) {
+                    throw ImageCancelledException("readback cancelled at byte $offset")
+                }
+                val want = minOf(chunkBytes.toLong(), blockEnd - offset).toInt()
+                check(want % sectorSize == 0) { "readback chunk is not sector aligned" }
+                val lba = startLba + (offset / sectorSize).toULong()
+                disk.read(lba, ByteBuffer.wrap(diskChunk, 0, want))
+                digest.update(diskChunk, 0, want)
+                offset += want
+                operation.report(offset)
+            }
+            // digest() finalizes this block and resets for the next one.
+            if (!digest.digest().contentEquals(hashes.blockHashes[blockIndex])) {
+                mismatched.add(blockIndex)
+            }
+            blockStart = blockEnd
+            blockIndex++
+        }
+        return mismatched
+    }
+
+    /** Disk-only pass over one Quick window: true when its stored hash matches. */
+    private fun hashVerifyRange(
+        disk: BlockDevice,
+        startLba: ULong,
+        sectorSize: Int,
+        operation: DiskOperation,
+        checkActive: Boolean,
+        chunkBytes: Int,
+        rangeStart: Long,
+        rangeEnd: Long,
+        expectedHash: ByteArray,
+    ): Boolean {
+        val diskChunk = ByteArray(chunkBytes)
+        val digest = newSha256()
+        var offset = rangeStart
+        while (offset < rangeEnd) {
+            if (checkActive && !operation.isActive()) {
+                throw ImageCancelledException("readback cancelled at byte $offset")
+            }
+            val want = minOf(chunkBytes.toLong(), rangeEnd - offset).toInt()
+            check(want % sectorSize == 0) { "readback chunk is not sector aligned" }
+            val lba = startLba + (offset / sectorSize).toULong()
+            disk.read(lba, ByteBuffer.wrap(diskChunk, 0, want))
+            digest.update(diskChunk, 0, want)
+            offset += want
+            operation.report(offset)
+        }
+        return digest.digest().contentEquals(expectedHash)
+    }
+
+    /**
+     * Fallback/mismatch path: re-open [source] and compare only sectors inside
+     * [compareRanges] against the disk, counting exact mismatched sectors and the first
+     * mismatching absolute LBA. The source is still streamed sequentially through
+     * [totalDecoded] (skipped chunks are length-checked and discarded) so a source that
+     * shrank is reported as [ImageVerifyException], and [requireSourceExhausted] still
+     * refuses extra bytes past the written range. The zero pad of a final partial
+     * sector is compared too when it falls in a compared range.
+     */
+    private fun verifyBySourceComparison(
+        source: ImageSource,
+        disk: BlockDevice,
+        startLba: ULong,
+        totalDecoded: Long,
+        expectedDiskBytes: Long,
+        sectorSize: Int,
+        operation: DiskOperation,
+        requireSourceExhausted: Boolean,
+        checkActive: Boolean,
+        mode: RawVerifyMode,
+        compareRanges: List<Pair<Long, Long>>,
+        chunkBytes: Int,
+    ): ReadbackOutcome {
         val srcChunk = ByteArray(chunkBytes)
         val diskChunk = ByteArray(chunkBytes)
         var mismatched = 0UL
@@ -762,7 +1001,7 @@ object RawWriter {
                         null
                     }
                 try {
-                    val source: ByteArray
+                    val sourceBytes: ByteArray
                     if (piece != null) {
                         if (piece.cancelled) {
                             throw ImageCancelledException("readback cancelled at byte $offset")
@@ -785,37 +1024,43 @@ object RawWriter {
                                     "got ${piece.length} of $need",
                             )
                         }
-                        source = piece.bytes
+                        sourceBytes = piece.bytes
                             ?: throw IllegalStateException("source chunk has no buffer")
-                        if (need < want) source.fill(0, need, want)
+                        if (need < want) sourceBytes.fill(0, need, want)
                     } else {
                         // Past the decoded payload the disk must still hold the zero pad.
                         srcChunk.fill(0, 0, want)
-                        source = srcChunk
+                        sourceBytes = srcChunk
                     }
-                    // Quick mode samples head and tail; the source chunk is still
-                    // decoded and length-checked above, then discarded here. A chunk that
-                    // straddles the tail boundary must be compared: offset-aligned selection
-                    // would skip bytes from tailStart to the next chunk boundary.
-                    val compare =
-                        offset < quickHeadBytes || offset + want > quickTailStart
-                    if (compare) {
+                    val chunkOverlapsRange =
+                        compareRanges.any { (rangeStart, rangeEnd) ->
+                            offset < rangeEnd && offset + want > rangeStart
+                        }
+                    if (chunkOverlapsRange) {
                         val lba = startLba + (offset / sectorSize).toULong()
                         disk.read(lba, ByteBuffer.wrap(diskChunk, 0, want))
                         var inChunk = 0
                         while (inChunk < want) {
                             val sectorLen = minOf(sectorSize, want - inChunk)
-                            var differs = false
-                            for (i in 0 until sectorLen) {
-                                if (source[inChunk + i] != diskChunk[inChunk + i]) {
-                                    differs = true
-                                    break
+                            val sectorStart = offset + inChunk
+                            val inRange =
+                                compareRanges.any { (rangeStart, rangeEnd) ->
+                                    sectorStart >= rangeStart && sectorStart < rangeEnd
                                 }
-                            }
-                            if (differs) {
-                                mismatched++
-                                if (firstMismatchLba == null) {
-                                    firstMismatchLba = lba + (inChunk / sectorSize).toULong()
+                            if (inRange) {
+                                var differs = false
+                                for (i in 0 until sectorLen) {
+                                    if (sourceBytes[inChunk + i] != diskChunk[inChunk + i]) {
+                                        differs = true
+                                        break
+                                    }
+                                }
+                                if (differs) {
+                                    mismatched++
+                                    if (firstMismatchLba == null) {
+                                        firstMismatchLba =
+                                            lba + (inChunk / sectorSize).toULong()
+                                    }
                                 }
                             }
                             inChunk += sectorLen
@@ -863,6 +1108,107 @@ object RawWriter {
         return ReadbackOutcome(
             ReadbackVerdict.Mismatch(mismatched, firstMismatchLba ?: startLba),
         )
+    }
+
+    /**
+     * Hashes of the padded bytes handed to the disk during the write pass, so readback
+     * can compare the medium against what was actually written without re-opening (and
+     * for compressed sources re-decompressing) the source. [blockHashes] holds one
+     * SHA-256 per [blockBytes] block for Full mode; when windows are recorded,
+     * [headHash]/[tailHash] hold the exact Quick windows — the first
+     * [QUICK_HEAD_BYTES] / last [QUICK_TAIL_BYTES] padded bytes — the tail kept in a
+     * rolling ring because its start is only known at [finish]. A failed write attempt
+     * is hashed before the attempt, so its range is covered too.
+     */
+    private class WriteHashes(
+        val blockBytes: Int,
+        recordWindows: Boolean,
+    ) {
+        val blockHashes = mutableListOf<ByteArray>()
+        var totalPaddedBytes: Long = 0L
+            private set
+        var headHash: ByteArray? = null
+            private set
+        var tailHash: ByteArray? = null
+            private set
+
+        private var blockDigest = newSha256()
+        private var blockFilled = 0
+        private val headDigest = if (recordWindows) newSha256() else null
+        private var headFilled = 0L
+        private val tailRing =
+            if (recordWindows) ByteArray(QUICK_TAIL_BYTES.toInt()) else null
+        private var finished = false
+
+        fun update(bytes: ByteArray, offset: Int, length: Int) {
+            check(!finished) { "write hashes already finished" }
+            var consumed = 0
+            while (consumed < length) {
+                val take = minOf(blockBytes - blockFilled, length - consumed)
+                blockDigest.update(bytes, offset + consumed, take)
+                blockFilled += take
+                if (headDigest != null) {
+                    val headTake =
+                        minOf(take.toLong(), QUICK_HEAD_BYTES - headFilled).toInt()
+                    if (headTake > 0) {
+                        headDigest.update(bytes, offset + consumed, headTake)
+                        headFilled += headTake
+                    }
+                }
+                tailRing?.let { ring ->
+                    var ringConsumed = 0
+                    while (ringConsumed < take) {
+                        val ringPos =
+                            ((totalPaddedBytes + consumed + ringConsumed) % ring.size)
+                                .toInt()
+                        val copy = minOf(take - ringConsumed, ring.size - ringPos)
+                        System.arraycopy(
+                            bytes,
+                            offset + consumed + ringConsumed,
+                            ring,
+                            ringPos,
+                            copy,
+                        )
+                        ringConsumed += copy
+                    }
+                }
+                consumed += take
+                if (blockFilled == blockBytes) {
+                    blockHashes.add(blockDigest.digest())
+                    blockDigest = newSha256()
+                    blockFilled = 0
+                }
+            }
+            totalPaddedBytes += length
+        }
+
+        fun finish() {
+            if (finished) return
+            finished = true
+            if (blockFilled > 0) {
+                blockHashes.add(blockDigest.digest())
+                blockFilled = 0
+            }
+            headHash = headDigest?.digest()
+            val ring = tailRing ?: return
+            val tail = newSha256()
+            val tailLength = minOf(totalPaddedBytes, ring.size.toLong()).toInt()
+            if (tailLength > 0) {
+                val start = ((totalPaddedBytes - tailLength) % ring.size).toInt()
+                val first = minOf(tailLength, ring.size - start)
+                tail.update(ring, start, first)
+                if (first < tailLength) tail.update(ring, 0, tailLength - first)
+            }
+            tailHash = tail.digest()
+        }
+    }
+
+    private fun newSha256(): java.security.MessageDigest =
+        java.security.MessageDigest.getInstance("SHA-256")
+
+    private fun hashBlockBytes(sectorSize: Int): Int {
+        val aligned = HASH_BLOCK_BYTES - HASH_BLOCK_BYTES % sectorSize
+        return if (aligned >= sectorSize) aligned else sectorSize
     }
 
     /**
@@ -1215,6 +1561,9 @@ private const val SOURCE_CLOSE_WAIT_MS = 2_000L
 /** Quick readback window: verify the first 16 MiB and the last 4 MiB. */
 private const val QUICK_HEAD_BYTES = 16L * 1024 * 1024
 private const val QUICK_TAIL_BYTES = 4L * 1024 * 1024
+
+/** Write-pass hash granularity for Full readback: one SHA-256 per 1 MiB block. */
+private const val HASH_BLOCK_BYTES = 1024 * 1024
 
 private fun ByteArray.digestHex(): String {
     val digits = "0123456789abcdef"

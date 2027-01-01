@@ -39,7 +39,7 @@ class RawWriterTest {
     private fun rawSource(bytes: ByteArray, decodedSize: Long? = bytes.size.toLong()) =
         ImageSource.fromBytes(bytes, format = ImageFormat.IMG, decodedSize = decodedSize)
 
-    @Test fun verifyIsSkippedWithoutItsOwnAdmission() {
+    @Test fun verifyDoesNotNeedAdmissionWhenSourceIsNotReopened() {
         awaitFreshBudget()
         val held = mutableListOf<MeasurementHandle>()
         try {
@@ -65,8 +65,11 @@ class RawWriterTest {
                     overwrite = true,
                     range = wholeDisk(disk),
                 )
+            // Hash readback reads only the disk, so it needs no source stream and
+            // therefore no admission of its own: the write alone opens the source.
             assertEquals("verify must not open a second unadmitted stream", 1, opens)
-            assertTrue(result.readback is ReadbackVerdict.Incomplete)
+            assertEquals(RawWriteStatus.Completed, result.state)
+            assertEquals(ReadbackVerdict.Verified, result.readback)
         } finally {
             held.forEach {
                 it.cancel()
@@ -76,7 +79,7 @@ class RawWriterTest {
         awaitFreshBudget()
     }
 
-    @Test fun snapshotWithKnownSizeAndDigestIsNotReadTwice() {
+    @Test fun snapshotWithKnownSizeAndDigestIsReadOnce() {
         awaitFreshBudget()
         val payload = ByteArray(1024) { 8 }
         var opens = 0
@@ -103,7 +106,11 @@ class RawWriterTest {
                 range = wholeDisk(disk),
                 expectedSha256 = digest,
             )
-        assertEquals("snapshot size+digest must skip measure (write + readback only)", 2, opens)
+        assertEquals(
+            "snapshot size+digest must skip measure and source readback (write only)",
+            1,
+            opens,
+        )
         assertEquals(RawWriteStatus.Completed, result.state)
         assertEquals(ReadbackVerdict.Verified, result.readback)
         awaitFreshBudget()
@@ -266,6 +273,145 @@ class RawWriterTest {
         val mismatch = result.readback
         assertTrue("expected mismatch near tail boundary", mismatch is ReadbackVerdict.Mismatch)
         assertEquals(tailStartLba, (mismatch as ReadbackVerdict.Mismatch).firstMismatchLba)
+        awaitFreshBudget()
+    }
+
+    @Test fun fullVerifySuccessDoesNotReopenCompressedSource() {
+        awaitFreshBudget()
+        val payload = ByteArray(6000) { (it * 11 + 1).toByte() }
+        val compressed = gzip(payload)
+        var opens = 0
+        val source =
+            ImageSource.fromContent(
+                openRaw = {
+                    opens++
+                    java.io.ByteArrayInputStream(compressed)
+                },
+                displayName = "image.img.gz",
+                size = compressed.size.toLong(),
+            )
+        val disk = RecordingDisk(sectorCount = 16UL, sectorSize = 512)
+        val result =
+            RawWriter.write(
+                source,
+                disk,
+                identity,
+                conf(disk),
+                overwrite = true,
+                range = wholeDisk(disk),
+                verifyMode = RawVerifyMode.Full,
+            )
+        assertEquals(RawWriteStatus.Completed, result.state)
+        assertEquals(ReadbackVerdict.Verified, result.readback)
+        // One decompression to measure, one to write; readback uses stored hashes.
+        assertEquals("verify must not re-decompress the source", 2, opens)
+        assertTrue("full verify must still read the disk", disk.readCount > 0L)
+        awaitFreshBudget()
+    }
+
+    @Test fun quickVerifySuccessReadsExactlyHeadPlusTailAndDoesNotReopenSource() {
+        awaitFreshBudget()
+        val sectorSize = 512
+        val payload = ByteArray(24 * 1024 * 1024) { (it * 131 + 7).toByte() }
+        var opens = 0
+        val source =
+            ImageSource.fromContent(
+                openRaw = {
+                    opens++
+                    java.io.ByteArrayInputStream(payload)
+                },
+                displayName = "quick.img",
+                size = payload.size.toLong(),
+            )
+        var diskBytesRead = 0L
+        val disk =
+            object : RecordingDisk(
+                sectorCount = (payload.size / sectorSize).toULong(),
+                sectorSize = sectorSize,
+            ) {
+                override fun read(lba: ULong, destination: ByteBuffer) {
+                    diskBytesRead += destination.remaining().toLong()
+                    super.read(lba, destination)
+                }
+            }
+        val result =
+            RawWriter.write(
+                source,
+                disk,
+                identity,
+                conf(disk),
+                overwrite = true,
+                range = wholeDisk(disk),
+                verifyMode = RawVerifyMode.Quick,
+            )
+        assertEquals(RawWriteStatus.Completed, result.state)
+        assertEquals(ReadbackVerdict.VerifiedSampled, result.readback)
+        assertEquals("quick verify must not re-open the source", 1, opens)
+        assertEquals(
+            "quick verify reads exactly 16 MiB head + 4 MiB tail",
+            20L * 1024 * 1024,
+            diskBytesRead,
+        )
+        awaitFreshBudget()
+    }
+
+    @Test fun fullMismatchFallsBackToSourceComparisonWithExactSectors() {
+        awaitFreshBudget()
+        val sectorSize = 512
+        val startLba = 10UL
+        val payload = ByteArray(2 * 1024 * 1024 + sectorSize) { (it * 17 + 3).toByte() }
+        // Two sectors inside the second 1 MiB hash block.
+        val targets = listOf(1024 * 1024 + sectorSize, 1024 * 1024 + 3 * sectorSize)
+        var opens = 0
+        val source =
+            ImageSource.fromContent(
+                openRaw = {
+                    opens++
+                    java.io.ByteArrayInputStream(payload)
+                },
+                displayName = "mismatch.img",
+                size = payload.size.toLong(),
+            )
+        val disk =
+            object : RecordingDisk(
+                sectorCount =
+                    startLba + (payload.size / sectorSize).toULong() + 2UL,
+                sectorSize = sectorSize,
+            ) {
+                override fun read(lba: ULong, destination: ByteBuffer) {
+                    val at = destination.position()
+                    super.read(lba, destination)
+                    val readBytes = destination.position() - at
+                    val readStart = (lba - startLba).toLong() * sectorSize
+                    for (target in targets) {
+                        if (target >= readStart && target < readStart + readBytes) {
+                            val index = at + (target - readStart).toInt()
+                            destination.put(
+                                index,
+                                (destination.get(index).toInt() xor 0x5A).toByte(),
+                            )
+                        }
+                    }
+                }
+            }
+        val result =
+            RawWriter.write(
+                source,
+                disk,
+                identity,
+                conf(disk),
+                overwrite = true,
+                range = RawWriteRange(startLba, (payload.size / sectorSize).toULong()),
+                verifyMode = RawVerifyMode.Full,
+            )
+        assertEquals(RawWriteStatus.Partial, result.state)
+        val verdict = result.readback as ReadbackVerdict.Mismatch
+        assertEquals(2UL, verdict.mismatchedSectors)
+        assertEquals(
+            startLba + (targets.first() / sectorSize).toULong(),
+            verdict.firstMismatchLba,
+        )
+        assertEquals("only the mismatch fallback re-opens the source", 2, opens)
         awaitFreshBudget()
     }
 
@@ -804,7 +950,7 @@ class RawWriterTest {
         assertEquals(1L, disk.writeCount)
     }
 
-    @Test fun readbackSourceShortIsReportedAsSourceChanged() {
+    @Test fun readbackSourceShortOnFallbackIsReportedAsSourceChanged() {
         var opens = 0
         val source =
             ImageSource.fromContent(
@@ -816,7 +962,18 @@ class RawWriterTest {
                 displayName = "stick.img",
                 size = 512L,
             )
-        val disk = RecordingDisk(sectorCount = 8UL, sectorSize = 512)
+        // Corrupt every disk read so the hash pass mismatches and the targeted
+        // source-comparison fallback re-opens the (now short) source.
+        val disk =
+            object : RecordingDisk(sectorCount = 8UL, sectorSize = 512) {
+                override fun read(lba: ULong, destination: ByteBuffer) {
+                    super.read(lba, destination)
+                    destination.put(
+                        0,
+                        (destination.get(0).toInt() xor 0x5A).toByte(),
+                    )
+                }
+            }
         val result = RawWriter.write(
             source,
             disk,
@@ -829,6 +986,7 @@ class RawWriterTest {
         val verdict = result.readback as ReadbackVerdict.Incomplete
         assertEquals(ReadbackProblem.SourceChanged, verdict.reason)
         assertEquals(1L, disk.syncCount)
+        assertEquals("fallback must re-open the source exactly once", 2, opens)
     }
 
     @Test fun cancelAfterFirstCommitIsPartialWithSyncAndReadback() {
@@ -1151,7 +1309,7 @@ class RawWriterTest {
             ImageSource.fromContent(
                 openRaw = {
                     opens++
-                    // Only the write stream fails to close; readback reopens normally.
+                    // Only the single write stream fails to close; hash readback needs no reopen.
                     ClosingStream(payload, failClose = opens == 1)
                 },
                 displayName = "stick.img",
@@ -1261,42 +1419,26 @@ class RawWriterTest {
         assertEquals(ReadbackVerdict.Verified, result.readback)
     }
 
-    @Test fun diskReadbackOverlapsSourceRead() {
-        val chunk = TransferPlan.MAX_CHUNK
-        val payload = ByteArray(chunk * 2) { (it and 0x7F).toByte() }
-        val secondRead = CountDownLatch(1)
+    @Test fun verifyDoesNotReopenTheSource() {
+        // Hash readback no longer streams the source a second time, so there is no
+        // verify pipeline to overlap with disk reads: the single write open must be
+        // the only one, and the disk is still read back in full.
+        val payload = ByteArray(TransferPlan.MAX_CHUNK * 2) { (it and 0x7F).toByte() }
         var opens = 0
         val source =
             ImageSource.fromContent(
                 openRaw = {
                     opens++
-                    LatchingStream(
-                        payload,
-                        readyAfterBytes = if (opens == 2) chunk + 1L else Long.MAX_VALUE,
-                        ready = secondRead,
-                    )
+                    java.io.ByteArrayInputStream(payload)
                 },
                 displayName = "verify-pipeline.img",
                 size = payload.size.toLong(),
             )
         val disk =
-            object : RecordingDisk(
+            RecordingDisk(
                 sectorCount = (payload.size / 512).toULong(),
                 sectorSize = 512,
-            ) {
-                private var first = true
-
-                override fun read(lba: ULong, destination: ByteBuffer) {
-                    if (first) {
-                        first = false
-                        assertTrue(
-                            "verify must read the next source chunk while the disk reads",
-                            secondRead.await(2, TimeUnit.SECONDS),
-                        )
-                    }
-                    super.read(lba, destination)
-                }
-            }
+            )
         val result =
             RawWriter.write(
                 source,
@@ -1308,6 +1450,8 @@ class RawWriterTest {
             )
         assertEquals(RawWriteStatus.Completed, result.state)
         assertEquals(ReadbackVerdict.Verified, result.readback)
+        assertEquals("verify must not re-open the source", 1, opens)
+        assertTrue("verify must still read the disk", disk.readCount > 0L)
     }
 
     @Test fun blockedProducerCancellationClosesSourceWithoutHanging() {
