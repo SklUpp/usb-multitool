@@ -88,7 +88,6 @@ internal object FilesPickTransitions {
                     )
                 ReduceResult(
                     state.copy(
-                        pendingFilesPickPartitionId = null,
                         tab = ShellTab.Files,
                         filesPickSession = session,
                         filesPickMode = mode,
@@ -139,41 +138,18 @@ internal object FilesPickTransitions {
             }
         }
     }
-    fun selectPartition(state: AppUiState, partitionId: String): ReduceResult =
-        selectPartition(state, partitionId, confirmed = false)
-
-    /**
-     * The user confirmed abandoning the active inspection/copy for [pendingFilesPickPartitionId].
-     * Answering always clears the request, even when the target stopped being selectable
-     * while the dialog was open; the switch itself revalidates pin, geometry and support.
-     */
-    fun confirmPendingPartitionSwitch(state: AppUiState): ReduceResult {
-        val pendingId = state.pendingFilesPickPartitionId ?: return ReduceResult(state)
-        val answered = state.copy(pendingFilesPickPartitionId = null)
-        if (state.filesPickMode == null) return ReduceResult(answered)
-        return selectPartition(answered, pendingId, confirmed = true)
-    }
-
-    /** Declining keeps the pinned volume and the active work; only the request is dropped. */
-    fun dismissPendingPartitionSwitch(state: AppUiState): ReduceResult =
-        if (state.pendingFilesPickPartitionId == null) {
-            ReduceResult(state)
-        } else {
-            ReduceResult(state.copy(pendingFilesPickPartitionId = null))
-        }
-
-    private fun selectPartition(
-        state: AppUiState,
-        partitionId: String,
-        confirmed: Boolean,
-    ): ReduceResult {
+    fun selectPartition(state: AppUiState, partitionId: String): ReduceResult {
         val mode = state.filesPickMode ?: return ReduceResult(state)
         if (!mode.matches(state)) return abortPinLost(state)
+        if (!state.actionsEnabled) {
+            return ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
+        }
         val partition = state.filesVolumes.firstOrNull { it.id == partitionId }
             ?: return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.FilesPickTargetInvalid)))
         if (partition.startLba == null || partition.sectorCount == null) {
             return ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.PartitionGeometryUnknown)))
         }
+        if (partition.id == mode.partitionId) return ReduceResult(state)
         // Unsupported volumes are refused up front, not after browsing them: every
         // non-raw purpose confirms only on the writable Ventoy data partition (the
         // same rule confirmFile/confirmFolder enforce), so VTOYEFI and any other
@@ -199,34 +175,11 @@ internal object FilesPickTransitions {
                 ),
             )
         }
-        if (partition.id == mode.partitionId) {
-            // Reselecting the pinned volume answers a pending switch dialog with "stay".
-            return if (state.pendingFilesPickPartitionId == null) {
-                ReduceResult(state)
-            } else {
-                ReduceResult(state.copy(pendingFilesPickPartitionId = null))
-            }
-        }
-        val hostInspection = state.isoImportSafInFlight != null || state.isoImportUsbInFlight != null
-        val activeCopy =
-            state.operation?.state == OperationState.Running ||
-                state.operation?.state == OperationState.Queued
-        if (!confirmed && (hostInspection || activeCopy) &&
-            state.pendingDecision == null && state.deviceReady
-        ) {
-            // Switching now would silently cancel the inspection/copy below. Park the
-            // request instead: no repin, no cancel effects, pinned volume untouched.
-            return ReduceResult(
-                state.copy(pendingFilesPickPartitionId = partition.id).withStatus(null),
-            )
-        }
-        if (!confirmed && !state.actionsEnabled) {
-            return ReduceResult(state.withStatus(UiReducer.presenceMessage(state.presence)))
-        }
+        val hostInspection =
+            state.isoImportSafInFlight != null || state.isoImportUsbInFlight != null
         val session = newFilesPickSession()
         return ReduceResult(
             state.copy(
-                pendingFilesPickPartitionId = null,
                 filesPickSession = session,
                 filesPickMode = mode.copy(sessionId = session, partitionId = partition.id,
                     startLba = partition.startLba, sectorCount = partition.sectorCount),
@@ -273,7 +226,6 @@ internal object FilesPickTransitions {
         return settleListingAfterExit(
             ReduceResult(
                 clearNames(state).copy(
-                    pendingFilesPickPartitionId = null,
                     tab = mode.returnTab,
                     filesPickSession = newFilesPickSession(),
                     filesPickMode = null,
@@ -314,7 +266,6 @@ internal object FilesPickTransitions {
         return settleListingAfterExit(
             ReduceResult(
                 clearNames(state).copy(
-                    pendingFilesPickPartitionId = null,
                     tab = mode.returnTab,
                     filesPickSession = newFilesPickSession(),
                     filesPickMode = null,
@@ -545,7 +496,6 @@ internal object FilesPickTransitions {
                 state.isoImportError != null
         return ReduceResult(
             clearNames(state).copy(
-                pendingFilesPickPartitionId = null,
                 tab = mode.returnTab,
                 filesPickSession = newFilesPickSession(),
                 filesPickMode = null,

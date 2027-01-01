@@ -358,8 +358,7 @@
     <string name="ventoy_update_to">Update, %1$s</string>
     <string name="ventoy_download_warning_title">Download this Ventoy release?</string>
     <string name="ventoy_download_unpinned_warning_title">Download unpinned release?</string>
-    <string name="ventoy_download_already_latest_title">Ventoy is already latest</string>
-    <string name="ventoy_download_already_latest_body">Already latest release %1$s (%2$s).</string>
+
     <string name="ventoy_download_warning_confirm">Download</string>
     <string name="ventoy_download">Download release</string>
     <string name="ventoy_download_warning_body">Downloading archive to phone storage.</string>

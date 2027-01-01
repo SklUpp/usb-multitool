@@ -1382,12 +1382,6 @@ data class AppUiState(
      * renders without hardware. Persisted by the host; a real attach replaces it.
      */
     val demoMode: Boolean = false,
-    /**
-     * Pick-volume id awaiting switch confirmation while an inspection or copy is active;
-     * null when no switch dialog is pending. Set only by FilesPickTransitions and cleared
-     * on confirm, dismiss, reselecting the pinned volume, or any pick exit.
-     */
-    val pendingFilesPickPartitionId: String? = null,
 ) {
     /** Number formatting for the selected app language; RU uses comma decimals. */
     val numberLocale: Locale

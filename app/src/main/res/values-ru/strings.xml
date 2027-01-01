@@ -362,8 +362,7 @@
     <string name="ventoy_download_warning_body">Загрузка архива в память телефона.</string>
     <string name="ventoy_check_version">Проверить версию на сервере</string>
     <string name="ventoy_check_download">Проверить и загрузить релиз</string>
-    <string name="ventoy_download_already_latest_title">Ventoy уже последней версии</string>
-    <string name="ventoy_download_already_latest_body">Установлен последний релиз %1$s (%2$s).</string>
+
     <string name="ventoy_download_recovered">%1$s не сохранён; доступен сохранённый %2$s.</string>
     <string name="ventoy_download_unconfirmed">Релиз %1$s загружен, но каталог кэша не синхронизирован с диском.</string>
     <string name="ventoy_download_unknown">Релиз %1$s не проверен.</string>

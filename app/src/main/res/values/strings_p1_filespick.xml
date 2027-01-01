@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="files_pick_switch_volume_title">Switch volume?</string>
-    <string name="files_pick_switch_volume_body">Switching volume will cancel the current inspection or copy. The current volume and work stay unchanged if you cancel.</string>
-</resources>

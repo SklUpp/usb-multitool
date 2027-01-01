@@ -154,13 +154,16 @@ internal fun MainViewModel.rescueBackup() {
                 "$copied copied, $unreadable unreadable of ${copyMap.sectorCount} sectors$note"
         } catch (failure: Throwable) {
             when {
-                preparedArchive == null -> Unit // preflight refusal: nothing was created
+                // Nothing was created: a preflight refusal (serial/space) or a
+                // subfolder creation that failed validation before returning (its
+                // own exception already carries the retained URI, if any).
+                preparedArchive == null -> Unit
                 !setupComplete -> {
                     runCatching { prepared?.close() }.onFailure(failure::addSuppressed)
                     failure.addSuppressed(
                         IOException(
                             "SAF backup retained after setup failure: " +
-                                (preparedArchive?.toString() ?: "(no archive)") +
+                                "$preparedArchive" +
                                 (preparedImage?.let { ", $it" } ?: ""),
                         ),
                     )

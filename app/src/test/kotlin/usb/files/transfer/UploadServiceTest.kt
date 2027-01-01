@@ -8,7 +8,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import usb.files.FilesOperationPolicy
-import usb.files.RecordingResolver
+import usb.files.FilesOperationsBatchTest.RecordingResolver
 import usb.fs.UsbFsDirEntry
 import usb.fs.UsbFsVolume
 import usb.operation.DiskOperation

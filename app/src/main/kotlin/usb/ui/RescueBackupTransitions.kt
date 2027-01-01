@@ -89,8 +89,9 @@ internal object RescueBackupTransitions {
                     intent.uri != state.rescueImageUri &&
                     state.rescueMapUri != null &&
                     // Both halves delivered by one folder pick share its requestId;
-                    // they must not invalidate each other.
-                    state.rescueMapSelectionGeneration != intent.requestId
+                    // generation 0 is the default/intent sentinel, never a folder pick.
+                    (state.rescueMapSelectionGeneration != intent.requestId ||
+                        intent.requestId == 0L)
             ReduceResult(
                 state.copy(
                     rescueImageUri = intent.uri,

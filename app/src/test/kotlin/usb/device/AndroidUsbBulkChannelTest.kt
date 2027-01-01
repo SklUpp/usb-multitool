@@ -108,7 +108,9 @@ class AndroidUsbBulkChannelTest {
         val (bulkThread, bulkFailure) = holdBulk(channel, blocking)
         val controlResult = AtomicInteger(Int.MIN_VALUE)
         val controlFailure = AtomicReference<Throwable?>()
+        val attempting = CountDownLatch(1)
         val controlThread = Thread {
+            attempting.countDown()
             try {
                 controlResult.set(channel.controlTransfer(0x40, 0x01, 0, 0, null, 0))
             } catch (t: Throwable) {
@@ -117,6 +119,10 @@ class AndroidUsbBulkChannelTest {
         }
         controlThread.start()
         try {
+            assertTrue(
+                "controlTransfer thread must attempt the call",
+                attempting.await(5, TimeUnit.SECONDS),
+            )
             assertFalse(
                 "controlTransfer must not reach the connection while bulk holds the lock",
                 blocking.controlEntered.await(300, TimeUnit.MILLISECONDS),
@@ -139,7 +145,9 @@ class AndroidUsbBulkChannelTest {
         val channel = channel(blockingConnection(blocking))
         val (bulkThread, bulkFailure) = holdBulk(channel, blocking)
         val clearFailure = AtomicReference<Throwable?>()
+        val attempting = CountDownLatch(1)
         val clearThread = Thread {
+            attempting.countDown()
             try {
                 channel.clearHaltIn()
             } catch (t: Throwable) {
@@ -148,6 +156,10 @@ class AndroidUsbBulkChannelTest {
         }
         clearThread.start()
         try {
+            assertTrue(
+                "clearHalt thread must attempt the call",
+                attempting.await(5, TimeUnit.SECONDS),
+            )
             assertFalse(
                 "clearHalt must not reach the connection while bulk holds the lock",
                 blocking.controlEntered.await(300, TimeUnit.MILLISECONDS),

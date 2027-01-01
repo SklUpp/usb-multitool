@@ -307,8 +307,13 @@ class ExfatRepairDiagnosticsTest {
         assertEquals(imageB, imageFirst.rescueImageUri)
         assertEquals(mapB, imageFirst.rescueMapUri)
 
+        val imageOnly =
+            UiReducer.reduce(
+                AppUiState(),
+                UiIntent.SetRescueImage(imageA, imageInspection(imageA), 1L),
+            ).state
         val mapFirst =
-            UiReducer.reduce(pairState(), UiIntent.SetRescueMap(mapB, mapInspection(mapB), 9L)).state
+            UiReducer.reduce(imageOnly, UiIntent.SetRescueMap(mapB, mapInspection(mapB), 9L)).state
         val mapFirstDone =
             UiReducer.reduce(mapFirst, UiIntent.SetRescueImage(imageB, imageInspection(imageB), 9L)).state
         assertEquals(imageB, mapFirstDone.rescueImageUri)
