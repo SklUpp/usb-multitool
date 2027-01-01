@@ -1037,6 +1037,11 @@ class MainActivity : ComponentActivity() {
             val startupReady = performancePreferencesLoaded && viewModel.startupDone
             !startupReady && SystemClock.uptimeMillis() - splashStartedAt < SPLASH_MAX_WAIT_MS
         }
+        // The library evaluates the condition from OnPreDrawListener, but readiness does
+        // not itself schedule a traversal: re-check at the deadline and when the async
+        // performance prefs finish, so an idle first frame cannot pin the splash.
+        val splashDecor = window.decorView
+        splashDecor.postDelayed({ splashDecor.postInvalidate() }, SPLASH_MAX_WAIT_MS + 50L)
         configureSystemBars(resolveDarkTheme())
         // Transfer knobs are read once per operation, so persisted values must be live
         // before the first disk action; the SharedPreferences read stays off the main thread.
@@ -1045,6 +1050,7 @@ class MainActivity : ComponentActivity() {
                 usb.diagnostics.PerformancePreferences.load(applicationContext)
             } finally {
                 performancePreferencesLoaded = true
+                splashDecor.postInvalidate()
             }
         }
         // Restored so a configuration change during a running operation does not prompt again.

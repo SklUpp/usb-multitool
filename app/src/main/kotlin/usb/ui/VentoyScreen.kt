@@ -2,7 +2,6 @@ package usb.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.widget.Toast
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -1304,6 +1303,8 @@ private fun PersistenceIsoStep(
     onOpenVerify: () -> Unit,
 ) {
     val context = LocalContext.current
+    val showSnackbar = LocalAppSnackbar.current
+    val copiedLabel = stringResource(R.string.msg_copied)
     val retryLabel = stringResource(R.string.settings_retry)
     val copyShaLabel = stringResource(R.string.settings_ventoy_polish2_sha256_copy)
     val isoPath = wizard.isoPath
@@ -1430,11 +1431,7 @@ private fun PersistenceIsoStep(
                                         digest,
                                     ),
                                 )
-                            Toast.makeText(
-                                context,
-                                R.string.msg_copied,
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                            showSnackbar(copiedLabel)
                         },
                         modifier = Modifier
                             .size(48.dp)

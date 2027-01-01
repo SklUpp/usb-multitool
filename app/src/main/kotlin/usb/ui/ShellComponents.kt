@@ -772,7 +772,7 @@ internal fun InfoHelpButton(infoTitle: String, infoText: String) {
         // Material Symbols outlined "info" (google/material-design-icons,
         // src/action/info/materialiconsoutlined/24px.svg, Apache 2.0).
         Icon(
-            painter = painterResource(R.drawable.ic_info_outlined),
+            painter = painterResource(R.drawable.ic_sym_info),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
         )

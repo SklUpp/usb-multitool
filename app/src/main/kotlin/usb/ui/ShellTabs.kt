@@ -56,6 +56,9 @@ import usb.multitool.R
 /** App-language locale for visible size/rate labels; US default keeps previews deterministic. */
 internal val LocalAppNumberLocale = staticCompositionLocalOf { Locale.US }
 
+/** Shared transient feedback channel owned by AppShell's SnackbarHost. */
+internal val LocalAppSnackbar = staticCompositionLocalOf<(String) -> Unit> { {} }
+
 internal fun reducedMotionEnabled(context: Context): Boolean = runCatching {
     Settings.Global.getFloat(
         context.contentResolver,
@@ -265,9 +268,9 @@ internal fun TabIcon(tab: ShellTab) {
     Icon(
         painter = painterResource(
             when (tab) {
-                ShellTab.Files -> R.drawable.ic_tab_files
-                ShellTab.Ventoy -> R.drawable.ic_tab_ventoy
-                ShellTab.Partitions -> R.drawable.ic_tab_partitions
+                ShellTab.Files -> R.drawable.ic_sym_folder
+                ShellTab.Ventoy -> R.drawable.ic_sym_usb
+                ShellTab.Partitions -> R.drawable.ic_sym_table
                 ShellTab.Diagnostics -> R.drawable.ic_tab_diagnostics
                 ShellTab.Settings -> R.drawable.ic_theme
             },

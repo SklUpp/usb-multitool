@@ -249,10 +249,21 @@ fun AppShell(
     val localizedContext = remember(baseContext, state.language) {
         createLocalizedContext(baseContext, state.language)
     }
+    // One snackbar host owns all transient shell feedback. Sequence/token markers are
+    // saveable so a rotation or process restore does not repeat a shown message.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val shellScope = rememberCoroutineScope()
+    val shellSnackbar = remember(shellScope, snackbarHostState) {
+        { message: String ->
+            shellScope.launch { snackbarHostState.showSnackbar(message) }
+            Unit
+        }
+    }
     CompositionLocalProvider(
         LocalContext provides localizedContext,
         LocalResources provides localizedContext.resources,
         LocalAppNumberLocale provides state.numberLocale,
+        LocalAppSnackbar provides shellSnackbar,
     ) {
     UsbMultitoolTheme(themeMode = state.themeMode) {
         // Navigation 3 back stack and return memory: one saveable owner holds the route
@@ -327,10 +338,6 @@ fun AppShell(
         val popRoute = remember(navigation) {
             { navigation.pop() }
         }
-        // One snackbar host owns all transient shell feedback. Sequence/token markers are
-        // saveable so a rotation or process restore does not repeat a shown message.
-        val snackbarHostState = remember { SnackbarHostState() }
-        val shellScope = rememberCoroutineScope()
         var lastStatusSnackbarSequence by rememberSaveable { mutableStateOf(Long.MIN_VALUE) }
         var lastTerminalSnackbarToken by rememberSaveable { mutableStateOf(0L) }
         val journalSnackbarAction = stringResource(R.string.log_screen_title)

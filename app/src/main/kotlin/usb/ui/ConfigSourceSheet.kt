@@ -73,7 +73,7 @@ internal fun ConfigSourceSheet(
                             },
                             leadingContent = {
                                 Icon(
-                                    painterResource(R.drawable.ic_pick_file_usb_duotone),
+                                    painterResource(R.drawable.ic_sym_usb),
                                     contentDescription = null,
                                 )
                             },
@@ -92,7 +92,7 @@ internal fun ConfigSourceSheet(
                             { Text(stringResource(R.string.ventoy_pick_stick_unavailable)) }
                         },
                         leadingContent = {
-                            Icon(painterResource(R.drawable.ic_pick_file_usb_duotone), contentDescription = null)
+                            Icon(painterResource(R.drawable.ic_sym_usb), contentDescription = null)
                         },
                         colors = androidx.compose.material3.ListItemDefaults.colors(
                             containerColor = androidx.compose.ui.graphics.Color.Transparent,

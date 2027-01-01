@@ -238,6 +238,7 @@ val syncRobolectricSdks =
 tasks.withType<Test>().configureEach {
     dependsOn(syncRobolectricSdks)
     systemProperty("robolectric.offline", "true")
+    // Fixed layout provider: eager resolution is configuration-cache safe.
     systemProperty(
         "robolectric.dependency.dir",
         layout.buildDirectory.dir("robolectric-sdks").get().asFile.absolutePath,

@@ -2,7 +2,6 @@ package usb.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -614,6 +613,8 @@ internal fun VentoyMokGuideRoute(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val showSnackbar = LocalAppSnackbar.current
+    val copiedLabel = stringResource(R.string.msg_copied)
     val copyPathLabel = stringResource(R.string.ventoy_mok_copy_path)
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -697,11 +698,7 @@ internal fun VentoyMokGuideRoute(
                                             VentoyMokCertPath,
                                         ),
                                     )
-                                Toast.makeText(
-                                    context,
-                                    R.string.msg_copied,
-                                    Toast.LENGTH_SHORT,
-                                ).show()
+                                showSnackbar(copiedLabel)
                             },
                             modifier = Modifier
                                 .size(48.dp)

@@ -2,7 +2,6 @@ package usb.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -2755,6 +2754,8 @@ private fun FilePreviewSheet(
     onDismiss: () -> Unit,
 ) {
     val numberLocale = LocalAppNumberLocale.current
+    val showSnackbar = LocalAppSnackbar.current
+    val copiedLabel = stringResource(R.string.msg_copied)
     val context = LocalContext.current
     val bytes = preview.bytes
     // Decode + line splitting off the main thread, once per content; null while preparing.
@@ -2789,7 +2790,7 @@ private fun FilePreviewSheet(
     val copyToClipboard = { label: String, text: String ->
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
-        Toast.makeText(context, R.string.msg_copied, Toast.LENGTH_SHORT).show()
+        showSnackbar(copiedLabel)
     }
     val previewLineStyle = MaterialTheme.typography.bodySmall.monoTnum()
     // Short/landscape windows cap at a fraction of window height instead of a fixed

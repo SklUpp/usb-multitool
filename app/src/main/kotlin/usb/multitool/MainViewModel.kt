@@ -557,41 +557,45 @@ class MainViewModel(
         }
         // Persisted prefs and SAF binder checks are disk/process work: never on the main thread.
         scope.launch {
-            val startup = withContext(Dispatchers.IO) { readStartupState(application) }
-            val loadedMode = startupPendingThemeMode ?: startup.themeMode
-            val loadedSort = startupPendingSort ?: startup.filesSortOrder
-            val loadedDark = loadedMode != AppThemeMode.Light
-            stateFlow.value =
-                state.copy(
-                    language = if (startupLanguageDirty) state.language else startup.language,
-                    themeMode = loadedMode,
-                    filesScreen = state.filesScreen.copy(
-                        filesSortOrder =
-                            if (startupSortDirty) state.filesScreen.filesSortOrder else loadedSort,
-                    ),
-                    backupFolderUri =
-                        if (startupFolderDirty) state.backupFolderUri else startup.folder.uri,
-                    backupFolderName =
-                        if (startupFolderDirty) state.backupFolderName else startup.folder.name,
-                    backupFolderUsable =
-                        if (startupFolderDirty) state.backupFolderUsable else startup.folder.usable,
-                )
-            languagePrefs.edit()
-                .putBoolean(THEME_KEY, loadedDark)
-                .putString(THEME_MODE_KEY, loadedMode.name)
-                .putString(FILES_SORT_KEY, loadedSort.name)
-                .apply()
-            if (startup.leftoverCount > 0) {
-                onIntent(
-                    UiIntent.Status(
-                        UiMessage.Key(
-                            UiMessageKey.StagingLeftovers,
-                            listOf(startup.leftoverCount),
+            try {
+                val startup = withContext(Dispatchers.IO) { readStartupState(application) }
+                val loadedMode = startupPendingThemeMode ?: startup.themeMode
+                val loadedSort = startupPendingSort ?: startup.filesSortOrder
+                val loadedDark = loadedMode != AppThemeMode.Light
+                stateFlow.value =
+                    state.copy(
+                        language = if (startupLanguageDirty) state.language else startup.language,
+                        themeMode = loadedMode,
+                        filesScreen = state.filesScreen.copy(
+                            filesSortOrder =
+                                if (startupSortDirty) state.filesScreen.filesSortOrder else loadedSort,
                         ),
-                    ),
-                )
+                        backupFolderUri =
+                            if (startupFolderDirty) state.backupFolderUri else startup.folder.uri,
+                        backupFolderName =
+                            if (startupFolderDirty) state.backupFolderName else startup.folder.name,
+                        backupFolderUsable =
+                            if (startupFolderDirty) state.backupFolderUsable else startup.folder.usable,
+                    )
+                languagePrefs.edit()
+                    .putBoolean(THEME_KEY, loadedDark)
+                    .putString(THEME_MODE_KEY, loadedMode.name)
+                    .putString(FILES_SORT_KEY, loadedSort.name)
+                    .apply()
+                if (startup.leftoverCount > 0) {
+                    onIntent(
+                        UiIntent.Status(
+                            UiMessage.Key(
+                                UiMessageKey.StagingLeftovers,
+                                listOf(startup.leftoverCount),
+                            ),
+                        ),
+                    )
+                }
+            } finally {
+                // Even a corrupt prefs read must release startup-pending gates and the splash.
+                startupDone = true
             }
-            startupDone = true
         }
         val storeRevision = state.ventoyStoreRevision
         scope.launch {
