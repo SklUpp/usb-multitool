@@ -486,6 +486,7 @@ internal object FilesReducer {
                         filesSearchQuery = intent.query,
                         filesSearchRoot = intent.rootPath,
                         filesSearchHits = null,
+                        filesSearchTruncated = false,
                     ),
                 ),
             )
@@ -508,6 +509,7 @@ internal object FilesReducer {
                     state.copy(
                         filesScreen = state.filesScreen.copy(
                             filesSearchHits = intent.hits,
+                            filesSearchTruncated = intent.truncated,
                         ),
                     ),
                 )

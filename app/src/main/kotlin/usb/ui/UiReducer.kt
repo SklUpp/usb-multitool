@@ -888,6 +888,8 @@ sealed class UiIntent {
         val identity: String?,
         val partitionId: String,
         val attachGeneration: Long,
+        /** True when the scan stopped at a limit and [hits] may be incomplete. */
+        val truncated: Boolean = false,
     ) : UiIntent()
 
     /** Append a timestamped line to the bounded operation log. */

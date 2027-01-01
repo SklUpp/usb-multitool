@@ -920,6 +920,8 @@ data class FilesUiState(
     val filesSearchQuery: String = "",
     val filesSearchRoot: String = "",
     val filesSearchHits: List<FilesSearchHit>? = null,
+    /** True when the last completed search stopped at a scan limit; hits may be incomplete. */
+    val filesSearchTruncated: Boolean = false,
 ) {
     /** Selected entries resolved against this directory; other folders keep no ticks. */
     fun selectedFileEntries(): List<FileEntry> =

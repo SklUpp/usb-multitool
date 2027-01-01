@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_p2_search_truncated">Results are incomplete; the search limit was reached.</string>
+</resources>

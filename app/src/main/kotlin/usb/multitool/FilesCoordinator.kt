@@ -285,6 +285,7 @@ class FilesCoordinator(
                 intents(
                     UiIntent.FilesSearchResults(
                         query, rootPath, hits, generation, identity, partitionId, attachGen,
+                        truncated = truncated,
                     ),
                 )
                 // Surface an incomplete scan in the journal instead of silently

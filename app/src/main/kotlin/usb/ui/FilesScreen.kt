@@ -1136,6 +1136,7 @@ private fun FolderCard(
     }
     val filterQuery = fileFilter.trim()
     val searchHits = state.filesScreen.filesSearchHits
+    val searchTruncated = state.filesScreen.filesSearchTruncated
     // Debounced recursive search under the current folder; answers land in state
     // and replace the flat rows below once they arrive (null hits = local filter).
     LaunchedEffect(filterQuery, state.filesScreen.currentPath, pickMode) {
@@ -1405,6 +1406,16 @@ private fun FolderCard(
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                                     .semantics { heading() },
                             )
+                        }
+                        if (searchTruncated) {
+                            item(key = "search-truncated", contentType = "search-truncated") {
+                                Text(
+                                    text = stringResource(R.string.files_p2_search_truncated),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                         if (searchHits.isEmpty()) {
                             item(key = "search-empty", contentType = "empty") {

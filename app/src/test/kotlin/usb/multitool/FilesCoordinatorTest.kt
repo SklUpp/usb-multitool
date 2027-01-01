@@ -368,6 +368,7 @@ class FilesCoordinatorTest {
             val results = intents.filterIsInstance<UiIntent.FilesSearchResults>()
             assertEquals(1, results.size)
             assertEquals(listOf("needle.txt"), results[0].hits.map { it.entry.name })
+            assertFalse("single hit under every limit is not truncated", results[0].truncated)
             assertTrue(intents.filterIsInstance<UiIntent.Status>().isEmpty())
         } finally {
             release.countDown()
@@ -411,6 +412,7 @@ class FilesCoordinatorTest {
             // The volume holds a matching entry, so non-empty hits would prove
             // the scan read it without taking the session lock.
             assertTrue("busy lock => empty hits", results[0].hits.isEmpty())
+            assertFalse("quiet refusal is not a truncated scan", results[0].truncated)
             assertTrue(
                 "quiet refusal publishes no error status",
                 intents.filterIsInstance<UiIntent.Status>().isEmpty(),
@@ -529,6 +531,7 @@ class FilesCoordinatorTest {
             val results = intents.filterIsInstance<UiIntent.FilesSearchResults>()
             assertEquals(1, results.size)
             assertEquals(100, results[0].hits.size)
+            assertTrue("hit cap with unscanned entries is truncated", results[0].truncated)
             val lines = intents.filterIsInstance<UiIntent.AppendLog>().map { it.line }
             assertEquals(1, lines.size)
             assertTrue(
@@ -627,6 +630,9 @@ class FilesCoordinatorTest {
                 logged.await(10, TimeUnit.SECONDS),
             )
             assertEquals(100, intents.filterIsInstance<UiIntent.FilesSearchResults>().single().hits.size)
+            assertTrue(
+                intents.filterIsInstance<UiIntent.FilesSearchResults>().single().truncated,
+            )
             assertEquals(1, intents.filterIsInstance<UiIntent.AppendLog>().size)
         } finally {
             realScope.cancel()

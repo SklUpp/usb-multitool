@@ -192,6 +192,68 @@ class FilesListFreshnessTest {
     }
 
     @Test
+    fun searchResultsApplyTruncatedFlagAndNewQueryClearsIt() {
+        val base = ready(files = emptyList(), pending = true, generation = 9L)
+        val hit = FilesSearchHit(
+            FileEntry("needle.txt", isDirectory = false, sizeBytes = 1uL),
+            directory = "/",
+        )
+        val searching = base.copy(
+            filesScreen = base.filesScreen.copy(
+                filesSearchQuery = "needle",
+                filesSearchRoot = "/",
+                filesSearchHits = listOf(hit),
+                filesSearchTruncated = true,
+            ),
+        )
+
+        // A new query replaces query/root and clears the previous hits and flag.
+        val cleared = UiReducer.reduce(searching, UiIntent.SetFilesSearch("other", "/"))
+        assertEquals("other", cleared.state.filesScreen.filesSearchQuery)
+        assertEquals("/", cleared.state.filesScreen.filesSearchRoot)
+        assertNull(cleared.state.filesScreen.filesSearchHits)
+        assertFalse(cleared.state.filesScreen.filesSearchTruncated)
+
+        // A fresh truncated answer sets the flag; a stale one leaves it untouched.
+        fun results(
+            generation: Long,
+            truncated: Boolean,
+        ): UiIntent.FilesSearchResults = UiIntent.FilesSearchResults(
+            query = "other",
+            rootPath = "/",
+            hits = listOf(hit),
+            generation = generation,
+            identity = device.identity,
+            partitionId = data.id,
+            attachGeneration = device.attachGeneration,
+            truncated = truncated,
+        )
+
+        val truncatedState = UiReducer.reduce(cleared.state, results(9L, truncated = true)).state
+        assertEquals(listOf(hit), truncatedState.filesScreen.filesSearchHits)
+        assertTrue(truncatedState.filesScreen.filesSearchTruncated)
+
+        val stale = UiReducer.reduce(truncatedState, results(8L, truncated = false))
+        assertEquals(listOf(hit), stale.state.filesScreen.filesSearchHits)
+        assertTrue(stale.state.filesScreen.filesSearchTruncated)
+
+        // The default truncated=false clears the flag on a complete fresh answer.
+        val complete = UiReducer.reduce(
+            truncatedState,
+            UiIntent.FilesSearchResults(
+                query = "other",
+                rootPath = "/",
+                hits = listOf(hit),
+                generation = 9L,
+                identity = device.identity,
+                partitionId = data.id,
+                attachGeneration = device.attachGeneration,
+            ),
+        )
+        assertFalse(complete.state.filesScreen.filesSearchTruncated)
+    }
+
+    @Test
     fun emptyMatchingListIsRealEmptyNotPending() {
         val pending = ready(files = emptyList(), pending = true)
         val applied = UiReducer.reduce(pending, pending.listed(files = emptyList()))
