@@ -9,6 +9,7 @@ import org.junit.Test
 import usb.service.OperationTokenGenerator
 import usb.fs.FilesystemId
 import usb.ventoy.AutounattendBinding
+import usb.ventoy.AutounattendDocument
 import usb.ventoy.AutounattendState
 import usb.ventoy.BindProblem
 import usb.ventoy.FolderReadProblem
@@ -628,6 +629,218 @@ class VentoyUiStateTest {
         assertFalse(after.autounattendLoadInFlight)
         assertEquals(AutounattendState.Missing, after.autounattendState)
         assertEquals(template, after.windowsTemplatePath)
+    }
+
+    // --- Destructive-XML acknowledgement (AppUiState stamp, not composition) ---
+
+    private fun parsedAckState(sha: String = "aa11") = withVentoy().copy(
+        autounattendState = AutounattendState.Parsed(
+            AutounattendDocument(
+                existing = null,
+                unknownElements = emptyList(),
+                boundImages = emptyList(),
+                sourcePath = template,
+                destructiveMarkers = listOf("disk-layout"),
+                templateSha256 = sha,
+            ),
+        ),
+    )
+
+    @Test
+    fun ackSetStampsLiveShaAndDevice() {
+        val acked = UiReducer.reduce(
+            parsedAckState(),
+            UiIntent.SetAutounattendDestructiveAck(acked = true),
+        ).state
+        assertEquals("aa11", acked.autounattendDestructiveAckSha256)
+        assertEquals("Test Stick", acked.autounattendDestructiveAckDeviceIdentity)
+        assertEquals(1L, acked.autounattendDestructiveAckAttachGeneration)
+        assertTrue(acked.hasAutounattendDestructiveAck("aa11"))
+        // Different bytes, or no bytes at all, never inherit the tick.
+        assertFalse(acked.hasAutounattendDestructiveAck("bb22"))
+        assertFalse(acked.hasAutounattendDestructiveAck(null))
+    }
+
+    @Test
+    fun ackSurvivesTabSwitchToFilesAndBack() {
+        val acked = UiReducer.reduce(
+            parsedAckState(),
+            UiIntent.SetAutounattendDestructiveAck(acked = true),
+        ).state
+        val onFiles = UiReducer.reduce(acked, UiIntent.SelectTab(ShellTab.Files)).state
+        assertEquals(ShellTab.Files, onFiles.tab)
+        assertTrue(onFiles.hasAutounattendDestructiveAck("aa11"))
+        val back = UiReducer.reduce(onFiles, UiIntent.SelectTab(ShellTab.Ventoy)).state
+        assertTrue(back.hasAutounattendDestructiveAck("aa11"))
+    }
+
+    @Test
+    fun ackSurvivesSameStickReprobeButNotDetach() {
+        val acked = UiReducer.reduce(
+            parsedAckState(),
+            UiIntent.SetAutounattendDestructiveAck(acked = true),
+        ).state
+        val reprobed = UiReducer.reduce(
+            acked,
+            UiIntent.DeviceChanged(
+                presence = DevicePresence.Ready,
+                device = device(gen = 1L),
+                partitions = listOf(partition()),
+            ),
+        ).state
+        assertTrue(reprobed.hasAutounattendDestructiveAck("aa11"))
+
+        val detached = UiReducer.reduce(
+            acked,
+            UiIntent.DeviceChanged(
+                presence = DevicePresence.Disconnected,
+                device = device(gen = 1L),
+            ),
+        ).state
+        assertNull(detached.autounattendDestructiveAckSha256)
+        assertNull(detached.autounattendDestructiveAckDeviceIdentity)
+        assertNull(detached.autounattendDestructiveAckAttachGeneration)
+    }
+
+    @Test
+    fun ackClearIntentAndTemplateClearDropTheStamp() {
+        val acked = UiReducer.reduce(
+            parsedAckState(),
+            UiIntent.SetAutounattendDestructiveAck(acked = true),
+        ).state
+        val unticked = UiReducer.reduce(
+            acked,
+            UiIntent.SetAutounattendDestructiveAck(acked = false),
+        ).state
+        assertFalse(unticked.hasAutounattendDestructiveAck("aa11"))
+        assertNull(unticked.autounattendDestructiveAckSha256)
+
+        val cleared = UiReducer.reduce(acked, UiIntent.ClearWindowsTemplate).state
+        assertNull(cleared.autounattendDestructiveAckSha256)
+        assertFalse(cleared.hasAutounattendDestructiveAck("aa11"))
+    }
+
+    @Test
+    fun ackSetWithoutParsedTemplateIsRefused() {
+        val missing = withVentoy().copy(autounattendState = AutounattendState.Missing)
+        val refused = UiReducer.reduce(
+            missing,
+            UiIntent.SetAutounattendDestructiveAck(acked = true),
+        ).state
+        assertNull(refused.autounattendDestructiveAckSha256)
+        assertFalse(refused.hasAutounattendDestructiveAck("aa11"))
+    }
+
+    @Test
+    fun ackDroppedWhenReloadShowsDifferentBytes() {
+        val acked = UiReducer.reduce(
+            parsedAckState(),
+            UiIntent.SetAutounattendDestructiveAck(acked = true),
+        ).state
+        val reloaded = UiReducer.reduce(
+            acked,
+            UiIntent.AutounattendLoaded(
+                xmlName = template,
+                state = AutounattendState.Parsed(
+                    AutounattendDocument(
+                        existing = null,
+                        unknownElements = emptyList(),
+                        boundImages = emptyList(),
+                        sourcePath = template,
+                        destructiveMarkers = listOf("disk-layout"),
+                        templateSha256 = "bb22",
+                    ),
+                ),
+                generation = acked.autounattendRequestGeneration,
+            ),
+        ).state
+        assertNull(reloaded.autounattendDestructiveAckSha256)
+        assertFalse(reloaded.hasAutounattendDestructiveAck("bb22"))
+    }
+
+    @Test
+    fun missingHintSuppressedWhileLoadInFlight() {
+        val settled = withVentoy().copy(
+            autounattendState = AutounattendState.Missing,
+            autounattendLoadInFlight = false,
+        )
+        assertTrue(settled.showAutounattendMissingHint)
+
+        val loading = settled.copy(autounattendLoadInFlight = true)
+        assertFalse(loading.showAutounattendMissingHint)
+
+        val noTemplate = settled.copy(windowsTemplatePath = null)
+        assertFalse(noTemplate.showAutounattendMissingHint)
+    }
+
+    // --- Load-failure status messages are localized keys, never raw engine text ---
+
+    @Test
+    fun isoCandidatesFailurePublishesLocalizedKeyNotRawError() {
+        val base = withVentoy()
+        val failed = UiReducer.reduce(
+            base,
+            UiIntent.WindowsIsoCandidatesLoaded(
+                generation = base.windowsIsoCandidatesGeneration,
+                identity = base.device?.identity,
+                candidates = emptyList(),
+                error = "engine exploded at sector 9",
+            ),
+        ).state
+        assertEquals(
+            UiMessage.Key(UiMessageKey.VentoyIsoCandidatesLoadFailed),
+            failed.statusMessage,
+        )
+        // The technical detail remains only as the never-rendered presence sentinel.
+        assertEquals("engine exploded at sector 9", failed.windowsIsoCandidatesError)
+
+        val succeeded = UiReducer.reduce(
+            failed,
+            UiIntent.WindowsIsoCandidatesLoaded(
+                generation = failed.windowsIsoCandidatesGeneration,
+                identity = failed.device?.identity,
+                candidates = emptyList(),
+                error = null,
+            ),
+        ).state
+        assertEquals(
+            UiMessage.Key(UiMessageKey.VentoyIsoCandidatesLoadFailed),
+            succeeded.statusMessage,
+        )
+    }
+
+    @Test
+    fun imageLinksFailurePublishesLocalizedKeyNotRawError() {
+        val base = withVentoy()
+        val failed = UiReducer.reduce(
+            base,
+            UiIntent.WindowsImageLinksLoaded(
+                generation = base.windowsImageLinksGeneration,
+                identity = base.device?.identity,
+                links = emptyList(),
+                error = "engine exploded at sector 9",
+            ),
+        ).state
+        assertEquals(
+            UiMessage.Key(UiMessageKey.VentoyImageLinksLoadFailed),
+            failed.statusMessage,
+        )
+    }
+
+    @Test
+    fun bindingsFailurePublishesLocalizedKeyNotRawError() {
+        val base = withVentoy()
+        val failed = UiReducer.reduce(
+            base,
+            UiIntent.AutounattendBindingsLoaded(
+                bindings = emptyList(),
+                error = "engine exploded at sector 9",
+            ),
+        ).state
+        assertEquals(
+            UiMessage.Key(UiMessageKey.VentoyBindingsLoadFailed),
+            failed.statusMessage,
+        )
     }
 
     @Test

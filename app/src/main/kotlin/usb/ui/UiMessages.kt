@@ -351,6 +351,12 @@ fun UiMessage.localized(): String =
                 stringResource(R.string.ui_ventoy_msg_import_waiting, *safeArgs.toTypedArray())
             UiMessageKey.VentoyRecoveryNeedsPinnedRelease ->
                 stringResource(R.string.ui_ventoy_msg_recovery_unpinned)
+            UiMessageKey.VentoyIsoCandidatesLoadFailed ->
+                stringResource(R.string.ui_ventoy_p1_iso_candidates_load_failed)
+            UiMessageKey.VentoyImageLinksLoadFailed ->
+                stringResource(R.string.ui_ventoy_p1_image_links_load_failed)
+            UiMessageKey.VentoyBindingsLoadFailed ->
+                stringResource(R.string.ui_ventoy_p1_bindings_load_failed)
             UiMessageKey.VentoyControlKeyEmpty ->
                 stringResource(R.string.settings_problem_key_empty)
             UiMessageKey.VentoyControlKeyTooLong ->

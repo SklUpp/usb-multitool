@@ -301,7 +301,10 @@ internal fun AutounattendSection(
         )
         when (val file = state.autounattendState) {
             AutounattendState.Missing ->
-                if (template != null) {
+                // While the read is in flight, Missing is only the pre-load
+                // placeholder; showing "no file yet" would claim a fact still
+                // being checked. The hint appears once the load settles.
+                if (state.showAutounattendMissingHint) {
                     EmptyHint(stringResource(R.string.unattend_missing))
                 }
             is AutounattendState.Unreadable -> {
@@ -417,13 +420,13 @@ internal fun AutounattendSection(
         val candidates = state.autounattendCandidates
         var showAllImages by remember(state.device?.identity, state.device?.attachGeneration) { mutableStateOf(false) }
         var addImagesOpen by remember(state.device?.identity, state.device?.attachGeneration) { mutableStateOf(false) }
-        // Survives the Files pick and tab switch: choosing the XML must not silently reset
-        // an acknowledgement the user already gave for this exact template bytes.
-        var destructiveBindAck by rememberSaveable(
-            state.device?.identity,
-            state.device?.attachGeneration,
-            document?.templateSha256,
-        ) { mutableStateOf(false) }
+        // Acknowledgement lives in AppUiState, stamped with the live device and the
+        // exact template SHA-256: choosing the XML through the Files pick or
+        // switching tabs must not silently reset consent already given for these
+        // exact bytes, and a different stick or different bytes never inherits it
+        // (see AppUiState.hasAutounattendDestructiveAck).
+        val destructiveBindAck =
+            state.hasAutounattendDestructiveAck(document?.templateSha256)
         // One picked XML waiting for inspection before it is bound to an image. The pick
         // is consumed by SelectWindowsTemplate, so the image is remembered here.
         var pendingBindImage by rememberSaveable(
@@ -664,7 +667,9 @@ internal fun AutounattendSection(
                             value = destructiveBindAck,
                             enabled = state.actionsEnabled,
                             role = Role.Checkbox,
-                            onValueChange = { destructiveBindAck = it },
+                            onValueChange = {
+                                onIntent(UiIntent.SetAutounattendDestructiveAck(it))
+                            },
                         )
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -956,6 +961,7 @@ internal fun AutounattendSection(
             document = document,
             device = state.device,
             actionsEnabled = state.actionsEnabled,
+            destructiveAck = state.hasAutounattendDestructiveAck(document.templateSha256),
             onIntent = onIntent,
             onCancel = { xmlEditorOpen = false },
         )
@@ -1823,6 +1829,7 @@ private fun AutounattendRawEditorDialog(
     document: AutounattendDocument,
     device: DeviceIdentity?,
     actionsEnabled: Boolean,
+    destructiveAck: Boolean,
     onIntent: (UiIntent) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -1837,7 +1844,11 @@ private fun AutounattendRawEditorDialog(
     )
     var draft by rememberSaveable(sourceText, stateSaver = draftSaver) { mutableStateOf(sourceText) }
     var applyProblem by remember { mutableStateOf<String?>(null) }
-    var destructiveAck by rememberSaveable(document.templateSha256) { mutableStateOf(false) }
+    // Acknowledgement is the shared AppUiState stamp for these exact source bytes
+    // (bind checkbox and editor agree); ticking dispatches to the reducer, which
+    // re-stamps the live SHA/device. Closing the editor without applying keeps the
+    // stamp: the source bytes are unchanged and Apply still re-inspects the draft
+    // and pins expectedTemplateSha256 before anything is written.
     var discardConfirm by rememberSaveable { mutableStateOf(false) }
     val sourceCharset = remember(document.sourceCharsetName) {
         runCatching { document.sourceCharsetName?.let(Charset::forName) }.getOrNull()
@@ -2027,7 +2038,9 @@ private fun AutounattendRawEditorDialog(
                                 value = destructiveAck,
                                 enabled = actionsEnabled,
                                 role = Role.Checkbox,
-                                onValueChange = { destructiveAck = it },
+                                onValueChange = {
+                                    onIntent(UiIntent.SetAutounattendDestructiveAck(it))
+                                },
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),

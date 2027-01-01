@@ -402,6 +402,12 @@ enum class UiMessageKey {
     VentoyImportWaiting,
     /** The cached release recovery cannot download an unpinned upstream silently. */
     VentoyRecoveryNeedsPinnedRelease,
+    /** The ISO candidate list could not be read from the stick; technical detail stays logged, never shown. */
+    VentoyIsoCandidatesLoadFailed,
+    /** The Windows image-link list could not be read; technical detail stays logged, never shown. */
+    VentoyImageLinksLoadFailed,
+    /** The autounattend bindings could not be read; technical detail stays logged, never shown. */
+    VentoyBindingsLoadFailed,
 
     /** Control-list validation after the editor staged rows. */
     VentoyControlKeyEmpty,
@@ -1145,6 +1151,17 @@ data class AppUiState(
      * [UiIntent.AutounattendLoaded] for the current generation. Composition skips a second mount.
      */
     val autounattendLoadInFlight: Boolean = false,
+    /**
+     * SHA-256 of the exact template bytes whose destructive sections the user
+     * acknowledged (bind checkbox / raw editor), stamped with the live device
+     * identity and attach generation by the reducer. Null = not acknowledged.
+     * Lives in state (not composition) so a Files-tab switch or Files pick cannot
+     * silently reset it; cleared on device/pin change, template clear/select/import,
+     * and stale reloads. Process restore starts unacknowledged (fail-closed).
+     */
+    val autounattendDestructiveAckSha256: String? = null,
+    val autounattendDestructiveAckDeviceIdentity: String? = null,
+    val autounattendDestructiveAckAttachGeneration: Long? = null,
     /** Real `control` read result; null = not loaded. Missing/Empty/ReadError stay distinct. */
     val ventoyGlobalSettings: VentoyGlobalSettings? = null,
     /**
@@ -1437,6 +1454,28 @@ data class AppUiState(
 
     val actionsEnabled: Boolean
         get() = actionsReady && pendingDecision == null
+
+    /**
+     * True only when the destructive-XML acknowledgement stamps match the live
+     * attachment and the exact template bytes being acted on. Any mismatch
+     * (new stick, new generation, edited bytes) reads as not acknowledged.
+     */
+    fun hasAutounattendDestructiveAck(templateSha256: String?): Boolean =
+        templateSha256 != null &&
+            autounattendDestructiveAckSha256 == templateSha256 &&
+            autounattendDestructiveAckDeviceIdentity != null &&
+            autounattendDestructiveAckDeviceIdentity == device?.identity &&
+            autounattendDestructiveAckAttachGeneration == device?.attachGeneration
+
+    /**
+     * The "no file at this path yet" hint is only honest once a read has actually
+     * finished. While [autounattendLoadInFlight] the Missing state is just the
+     * pre-load placeholder and must not be shown as fact.
+     */
+    val showAutounattendMissingHint: Boolean
+        get() = windowsTemplatePath != null &&
+            autounattendState is AutounattendState.Missing &&
+            !autounattendLoadInFlight
 
     val isRunning: Boolean
         get() = operation?.state == OperationState.Running

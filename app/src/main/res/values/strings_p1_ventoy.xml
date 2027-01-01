@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- P1.5 Ventoy load-failure status messages. Technical engine detail is never shown. -->
+    <string name="ui_ventoy_p1_iso_candidates_load_failed">Could not load the ISO list from the stick.</string>
+    <string name="ui_ventoy_p1_image_links_load_failed">Could not load the Windows image links.</string>
+    <string name="ui_ventoy_p1_bindings_load_failed">Could not load the answer file bindings.</string>
+</resources>

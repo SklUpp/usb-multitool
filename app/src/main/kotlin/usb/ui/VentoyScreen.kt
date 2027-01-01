@@ -91,7 +91,6 @@ import usb.image.Sha256Matcher
 private enum class DownloadPrompt {
     Generic,
     Unpinned,
-    AlreadyLatest,
 }
 
 /** Ventoy sub-section, hoisted so returning from a Files picker or another tab keeps it. */
@@ -836,8 +835,6 @@ private fun VentoyVersionRow(
             when (prompt) {
                 DownloadPrompt.Unpinned ->
                     R.string.ventoy_download_unpinned_warning_title
-                DownloadPrompt.AlreadyLatest ->
-                    R.string.ventoy_download_already_latest_title
                 DownloadPrompt.Generic ->
                     R.string.ventoy_download_warning_title
             },
@@ -845,13 +842,6 @@ private fun VentoyVersionRow(
         val bodyText = when (prompt) {
             DownloadPrompt.Unpinned -> stringResource(
                 R.string.ventoy_download_unpinned_warning_body,
-                upstream,
-            )
-            DownloadPrompt.AlreadyLatest -> stringResource(
-                R.string.ventoy_download_already_latest_body,
-                state.downloadedVentoyRelease?.release
-                    ?: state.installedVentoyRelease
-                    ?: state.bundledVentoyRelease.orEmpty(),
                 upstream,
             )
             DownloadPrompt.Generic ->
@@ -877,36 +867,28 @@ private fun VentoyVersionRow(
                 }
             },
             confirmButton = {
-                if (prompt != DownloadPrompt.AlreadyLatest) {
-                    AppDialogActionButton(
-                        text = stringResource(R.string.ventoy_download_warning_confirm),
-                        onClick = {
-                            val release = promptRelease
-                            val pinned = promptPinned
-                            val request = promptRequest
-                            dismissPrompt()
-                            if (release != null && pinned != null && request != null) {
-                                onIntent(
-                                    UiIntent.ConfirmVentoyReleaseDownload(
-                                        release = release,
-                                        pinned = pinned,
-                                        upstreamRequest = request,
-                                    ),
-                                )
-                            }
-                        },
-                    )
-                }
+                AppDialogActionButton(
+                    text = stringResource(R.string.ventoy_download_warning_confirm),
+                    onClick = {
+                        val release = promptRelease
+                        val pinned = promptPinned
+                        val request = promptRequest
+                        dismissPrompt()
+                        if (release != null && pinned != null && request != null) {
+                            onIntent(
+                                UiIntent.ConfirmVentoyReleaseDownload(
+                                    release = release,
+                                    pinned = pinned,
+                                    upstreamRequest = request,
+                                ),
+                            )
+                        }
+                    },
+                )
             },
             dismissButton = {
                 AppDialogActionButton(
-                    text = stringResource(
-                        if (prompt == DownloadPrompt.AlreadyLatest) {
-                            R.string.action_close
-                        } else {
-                            R.string.action_cancel
-                        },
-                    ),
+                    text = stringResource(R.string.action_cancel),
                     onClick = dismissPrompt,
                 )
             },

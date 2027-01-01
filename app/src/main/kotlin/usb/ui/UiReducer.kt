@@ -404,6 +404,13 @@ sealed class UiIntent {
 
     data object LoadAutounattendCandidatesOnly : UiIntent()
     data class LoadAutounattend(val xmlName: String) : UiIntent()
+    /**
+     * Set or clear the destructive-XML acknowledgement for the currently parsed
+     * template. Carries no SHA/device fields: the reducer stamps the live parsed
+     * template SHA-256, device identity and attach generation itself, so a stale
+     * or forged set cannot acknowledge different bytes or another stick.
+     */
+    data class SetAutounattendDestructiveAck(val acked: Boolean) : UiIntent()
     data class AutounattendLoaded(
         val xmlName: String,
         val state: AutounattendState,
@@ -2001,6 +2008,22 @@ object UiReducer {
                         },
                     autounattendLoadInFlight =
                         if (templatePinValid) state.autounattendLoadInFlight else false,
+                    // Acknowledgement is pinned to one attachment's exact bytes; a
+                    // lost pin or a different stick must not inherit it.
+                    autounattendDestructiveAckSha256 =
+                        if (templatePinValid) state.autounattendDestructiveAckSha256 else null,
+                    autounattendDestructiveAckDeviceIdentity =
+                        if (templatePinValid) {
+                            state.autounattendDestructiveAckDeviceIdentity
+                        } else {
+                            null
+                        },
+                    autounattendDestructiveAckAttachGeneration =
+                        if (templatePinValid) {
+                            state.autounattendDestructiveAckAttachGeneration
+                        } else {
+                            null
+                        },
                     ventoyGlobalSettings =
                         if (keepVentoy) state.ventoyGlobalSettings else null,
                     ventoyFolderPath =
@@ -2155,7 +2178,13 @@ object UiReducer {
         }
 
         UiIntent.InvalidateVentoyStickCaches ->
-            ReduceResult(OperationReducer.dropVentoyStickCaches(state, keepTemplatePath = true))
+            ReduceResult(
+                OperationReducer.dropVentoyStickCaches(state, keepTemplatePath = true).copy(
+                    autounattendDestructiveAckSha256 = null,
+                    autounattendDestructiveAckDeviceIdentity = null,
+                    autounattendDestructiveAckAttachGeneration = null,
+                ),
+            )
 
         is UiIntent.RequestDestructive -> {
             val device = state.device
