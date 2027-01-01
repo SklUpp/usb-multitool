@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Version rows are announced per row (installed, bundled, server): each merged row
-         reads its own label and value exactly once, so no combined pair description exists. -->
-</resources>

@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- SCSI transparent / Bulk-Only (protocol 80 = 0x50): the only mass-storage
+         transport the BOT engine can open (see MassStorageDiscovery). -->
     <usb-device class="8" subclass="6" protocol="80" />
-    <usb-device class="8" />
+    <!-- USB Attached SCSI (protocol 98 = 0x62): not served by BOT, but matched
+         explicitly so UsbAttachController can report it as unsupported on attach
+         instead of silently ignoring the plug. The former bare class="8" entry
+         also matched every other mass-storage subclass/protocol the app
+         classifies as unsupported, so it is removed. -->
+    <usb-device class="8" protocol="98" />
 </resources>
