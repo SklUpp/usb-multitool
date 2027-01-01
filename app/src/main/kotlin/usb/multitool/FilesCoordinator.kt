@@ -262,9 +262,12 @@ class FilesCoordinator(
                                         result += usb.ui.FilesSearchHit(fileEntry, dir)
                                     }
                                     if (result.size >= SEARCH_MAX_HITS) {
-                                        // Hit the cap with unscanned entries or queued
-                                        // folders left: the answer is incomplete.
-                                        truncated = index < entries.lastIndex || queue.isNotEmpty()
+                                        // Hit the cap with unscanned entries, queued
+                                        // folders, or an unvisited subfolder of this
+                                        // directory left: the answer is incomplete.
+                                        truncated = index < entries.lastIndex ||
+                                            queue.isNotEmpty() ||
+                                            (fileEntry.isDirectory && depth < SEARCH_MAX_DEPTH)
                                         break
                                     }
                                     if (fileEntry.isDirectory && depth < SEARCH_MAX_DEPTH) {
@@ -287,9 +290,14 @@ class FilesCoordinator(
                 // Surface an incomplete scan in the journal instead of silently
                 // presenting partial hits as complete. Freshness-guarded like the
                 // results above: a newer query has already superseded this one.
+                val live = state()
                 if (truncated &&
-                    state().filesScreen.filesSearchQuery == query &&
-                    state().filesScreen.filesSearchRoot == rootPath
+                    live.filesScreen.filesSearchQuery == query &&
+                    live.filesScreen.filesSearchRoot == rootPath &&
+                    live.filesScreen.filesListGeneration == generation &&
+                    live.selectedPartitionId == partitionId &&
+                    live.device?.identity == identity &&
+                    live.device?.attachGeneration == attachGen
                 ) {
                     intents(
                         UiIntent.AppendLog(

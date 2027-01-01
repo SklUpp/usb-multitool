@@ -847,11 +847,22 @@ object RawWriter {
         blocks: List<Int>,
         blockBytes: Int,
         expectedDiskBytes: Long,
-    ): List<Pair<Long, Long>> =
-        blocks.map { block ->
+    ): List<Pair<Long, Long>> {
+        // Blocks arrive in ascending order; merge adjacent mismatched blocks so the
+        // fallback comparison walks ranges once instead of scanning a Pair list per sector.
+        val merged = mutableListOf<Pair<Long, Long>>()
+        for (block in blocks) {
             val start = block.toLong() * blockBytes
-            start to minOf(start + blockBytes, expectedDiskBytes)
+            val end = minOf(start + blockBytes, expectedDiskBytes)
+            val last = merged.lastOrNull()
+            if (last != null && last.second == start) {
+                merged[merged.lastIndex] = last.first to end
+            } else {
+                merged.add(start to end)
+            }
         }
+        return merged
+    }
 
     /** Disk-only Full pass: returns indices of blocks whose stored hash differs. */
     private fun hashVerifyBlocks(
@@ -988,6 +999,7 @@ object RawWriter {
             )
         try {
             var offset = 0L
+            var rangeIndex = 0
             while (offset < expectedDiskBytes) {
                 if (checkActive && !operation.isActive()) {
                     throw ImageCancelledException("readback cancelled at byte $offset")
@@ -1032,10 +1044,22 @@ object RawWriter {
                         srcChunk.fill(0, 0, want)
                         sourceBytes = srcChunk
                     }
-                    val chunkOverlapsRange =
-                        compareRanges.any { (rangeStart, rangeEnd) ->
-                            offset < rangeEnd && offset + want > rangeStart
+                    while (rangeIndex < compareRanges.size &&
+                        compareRanges[rangeIndex].second <= offset
+                    ) {
+                        rangeIndex++
+                    }
+                    var chunkOverlapsRange = false
+                    var overlapProbe = rangeIndex
+                    while (overlapProbe < compareRanges.size &&
+                        compareRanges[overlapProbe].first < offset + want
+                    ) {
+                        if (compareRanges[overlapProbe].second > offset) {
+                            chunkOverlapsRange = true
+                            break
                         }
+                        overlapProbe++
+                    }
                     if (chunkOverlapsRange) {
                         val lba = startLba + (offset / sectorSize).toULong()
                         disk.read(lba, ByteBuffer.wrap(diskChunk, 0, want))
@@ -1043,10 +1067,15 @@ object RawWriter {
                         while (inChunk < want) {
                             val sectorLen = minOf(sectorSize, want - inChunk)
                             val sectorStart = offset + inChunk
+                            while (rangeIndex < compareRanges.size &&
+                                compareRanges[rangeIndex].second <= sectorStart
+                            ) {
+                                rangeIndex++
+                            }
                             val inRange =
-                                compareRanges.any { (rangeStart, rangeEnd) ->
-                                    sectorStart >= rangeStart && sectorStart < rangeEnd
-                                }
+                                rangeIndex < compareRanges.size &&
+                                    sectorStart >= compareRanges[rangeIndex].first &&
+                                    sectorStart < compareRanges[rangeIndex].second
                             if (inRange) {
                                 var differs = false
                                 for (i in 0 until sectorLen) {

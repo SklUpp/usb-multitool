@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -539,6 +540,94 @@ class FilesCoordinatorTest {
                     ),
                 ),
             )
+        } finally {
+            realScope.cancel()
+        }
+    }
+
+    @Test
+    fun truncatedSearchLogRequiresFreshListGeneration() = runTest {
+        val resultsPublished = CountDownLatch(1)
+        val realScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val volume = FakeUsbVolume().apply {
+            entriesToList += (1..105).map { index ->
+                UsbFsDirEntry(name = "needle-$index.txt", isDirectory = false, size = 1L)
+            }
+        }
+        var current = AppUiState(
+            presence = DevicePresence.Ready,
+            device = testIdentity,
+            selectedPartitionId = "part-1",
+            filesScreen = FilesUiState(
+                filesListGeneration = 5L,
+                filesSearchQuery = "needle",
+                filesSearchRoot = "/",
+            ),
+        )
+        val coord = coordinator(
+            volume = volume,
+            submitter = FakeSubmitter(this),
+            stateProvider = { current },
+            coroutineScope = realScope,
+            onIntent = { intent ->
+                if (intent is UiIntent.FilesSearchResults) {
+                    // A refresh bumps the list generation while the truncated scan
+                    // is finishing: the stale limited line must be dropped too.
+                    current = current.copy(
+                        filesScreen = current.filesScreen.copy(filesListGeneration = 6L),
+                    )
+                    resultsPublished.countDown()
+                }
+            },
+        )
+        try {
+            coord.search("needle", "/")
+            assertTrue("results published", resultsPublished.await(10, TimeUnit.SECONDS))
+            realScope.coroutineContext.job.children.toList().forEach { it.join() }
+            assertTrue(
+                "stale truncated scan must not append a limited journal line",
+                intents.filterIsInstance<UiIntent.AppendLog>().isEmpty(),
+            )
+        } finally {
+            realScope.cancel()
+        }
+    }
+
+    @Test
+    fun searchCappedByMatchingDirectoryAtLastIndexStillReportsTruncation() = runTest {
+        val logged = CountDownLatch(1)
+        val realScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val volume = FakeUsbVolume().apply {
+            entriesToList += (1..99).map { index ->
+                UsbFsDirEntry(name = "needle-$index.txt", isDirectory = false, size = 1L)
+            }
+            entriesToList += UsbFsDirEntry(name = "needle-dir", isDirectory = true, size = 0L)
+        }
+        val cappedState = AppUiState(
+            presence = DevicePresence.Ready,
+            device = testIdentity,
+            selectedPartitionId = "part-1",
+            filesScreen = FilesUiState(
+                filesListGeneration = 5L,
+                filesSearchQuery = "needle",
+                filesSearchRoot = "/",
+            ),
+        )
+        val coord = coordinator(
+            volume = volume,
+            submitter = FakeSubmitter(this),
+            stateProvider = { cappedState },
+            coroutineScope = realScope,
+            onIntent = { if (it is UiIntent.AppendLog) logged.countDown() },
+        )
+        try {
+            coord.search("needle", "/")
+            assertTrue(
+                "100th hit being a directory still leaves its subtree unscanned",
+                logged.await(10, TimeUnit.SECONDS),
+            )
+            assertEquals(100, intents.filterIsInstance<UiIntent.FilesSearchResults>().single().hits.size)
+            assertEquals(1, intents.filterIsInstance<UiIntent.AppendLog>().size)
         } finally {
             realScope.cancel()
         }
