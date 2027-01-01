@@ -410,6 +410,8 @@ enum class UiMessageKey {
     VentoyImageLinksLoadFailed,
     /** The autounattend bindings could not be read; technical detail stays logged, never shown. */
     VentoyBindingsLoadFailed,
+    /** The Ventoy settings file could not be read; the technical message stays in state, never shown as status. */
+    VentoyGlobalSettingsReadFailed,
 
     /** Control-list validation after the editor staged rows. */
     VentoyControlKeyEmpty,

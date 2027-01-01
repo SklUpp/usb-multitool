@@ -135,7 +135,10 @@ class VentoySettingsImportTest {
 
         assertEquals(failure, landed.state.ventoyGlobalSettings)
         assertFalse(landed.state.ventoySettingsSourceLoading)
-        assertEquals(UiMessage.Raw(failure.message), landed.state.statusMessage)
+        assertEquals(
+            UiMessage.Key(UiMessageKey.VentoyGlobalSettingsReadFailed),
+            landed.state.statusMessage,
+        )
     }
 
     @Test

@@ -594,7 +594,10 @@ class VentoyUiStateTest {
             ),
         ).state
         assertNotNull(next.ventoyGlobalSettings)
-        assertEquals(UiMessage.Raw("mount failed"), next.statusMessage)
+        assertEquals(
+            UiMessage.Key(UiMessageKey.VentoyGlobalSettingsReadFailed),
+            next.statusMessage,
+        )
     }
 
     @Test
@@ -913,7 +916,10 @@ class VentoyUiStateTest {
                     requestToken = secondToken,
                 ),
             )
-        assertEquals(UiMessage.Raw("fresh mount failure"), applied.state.statusMessage)
+        assertEquals(
+            UiMessage.Key(UiMessageKey.VentoyGlobalSettingsReadFailed),
+            applied.state.statusMessage,
+        )
     }
 
     @Test

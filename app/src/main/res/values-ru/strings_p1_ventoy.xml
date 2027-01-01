@@ -4,4 +4,6 @@
     <string name="ui_ventoy_p1_iso_candidates_load_failed">Не удалось загрузить список ISO с накопителя.</string>
     <string name="ui_ventoy_p1_image_links_load_failed">Не удалось загрузить связи образов Windows.</string>
     <string name="ui_ventoy_p1_bindings_load_failed">Не удалось загрузить связи файла ответов.</string>
+    <string name="ui_ventoy_p1_global_settings_read_failed">Не удалось загрузить настройки Ventoy.</string>
+    <string name="ui_ventoy_p1_recovery_unpinned_blocked">Релиз на сервере не закреплён, поэтому загрузка для восстановления недоступна.</string>
 </resources>

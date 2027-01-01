@@ -694,6 +694,33 @@ class VentoyReleaseUiTest {
 
 
     @Test
+    fun recoveryActionBlocksAnUnpinnedUpstreamInsteadOfOpeningADialog() {
+        // The screen disables the recovery button and shows its explanation exactly
+        // when this resolves to BlockedUnpinned; pinned downloads and unchecked
+        // upstream checks keep working.
+        assertEquals(
+            VentoyRecoveryAction.BlockedUnpinned,
+            ventoyRecoveryAction(upstream = "1.1.21", pinned = false),
+        )
+        assertEquals(
+            VentoyRecoveryAction.DownloadPinned,
+            ventoyRecoveryAction(upstream = "1.1.21", pinned = true),
+        )
+        assertEquals(
+            VentoyRecoveryAction.CheckUpstream,
+            ventoyRecoveryAction(upstream = null, pinned = null),
+        )
+        assertEquals(
+            VentoyRecoveryAction.CheckUpstream,
+            ventoyRecoveryAction(upstream = "1.1.21", pinned = null),
+        )
+        assertEquals(
+            VentoyRecoveryAction.CheckUpstream,
+            ventoyRecoveryAction(upstream = null, pinned = false),
+        )
+    }
+
+    @Test
     fun bundledReleaseIsIndependentOfDownloadedRelease() {
         val state = ready().copy(
             bundledVentoyRelease = "1.1.18",

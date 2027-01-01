@@ -363,7 +363,10 @@ class VentoySettingsUiTest {
                 ),
             ).state
         assertEquals(VentoyGlobalSettings.ReadError("not valid JSON"), error.ventoyGlobalSettings)
-        assertEquals(UiMessage.Raw("not valid JSON"), error.statusMessage)
+        assertEquals(
+            UiMessage.Key(UiMessageKey.VentoyGlobalSettingsReadFailed),
+            error.statusMessage,
+        )
 
         val missing =
             UiReducer.reduce(

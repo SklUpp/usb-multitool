@@ -469,6 +469,20 @@ private fun VentoyToolRow(
 }
 
 
+/** Corrupt-store recovery action for the cached upstream release facts. */
+internal enum class VentoyRecoveryAction { CheckUpstream, DownloadPinned, BlockedUnpinned }
+
+/**
+ * An unpinned upstream must never download from a bare recovery tap: the control is
+ * disabled with an explanation instead of opening a confirmation dialog.
+ */
+internal fun ventoyRecoveryAction(upstream: String?, pinned: Boolean?): VentoyRecoveryAction =
+    when {
+        upstream != null && pinned == false -> VentoyRecoveryAction.BlockedUnpinned
+        upstream != null && pinned == true -> VentoyRecoveryAction.DownloadPinned
+        else -> VentoyRecoveryAction.CheckUpstream
+    }
+
 /**
  * Compact Ventoy version card body: installed / bundled / server key-value rows,
  * server refresh, equal Update/Install when a stick is present. Refresh is check-only;
@@ -788,28 +802,28 @@ private fun VentoyVersionRow(
                 ) {
                     val recoveryUpstream = state.upstreamVentoyRelease
                     val recoveryPinned = state.upstreamVentoyPinned
+                    val recoveryAction = ventoyRecoveryAction(recoveryUpstream, recoveryPinned)
+                    val recoveryBlocked = recoveryAction == VentoyRecoveryAction.BlockedUnpinned
                     Text(
                         text = stringResource(R.string.ventoy_store_recovery_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    // Never a silent no-op: an unpinned upstream opens the confirmation
-                    // dialog, an unchecked one checks first, only a pinned one downloads.
+                    // Never a silent no-op and never a dialog: an unpinned upstream
+                    // disables the control with its reason below, an unchecked one
+                    // checks first, only a pinned one downloads.
                     Button(
                         onClick = {
-                            when {
-                                recoveryUpstream != null && recoveryPinned == false -> {
-                                    downloadPrompt = DownloadPrompt.Unpinned
-                                    promptRelease = recoveryUpstream
-                                    promptPinned = false
-                                    promptRequest = state.ventoyUpstreamRequest
-                                }
-                                recoveryUpstream != null && recoveryPinned == true ->
+                            when (recoveryAction) {
+                                VentoyRecoveryAction.DownloadPinned ->
                                     onIntent(UiIntent.RequestDownloadVentoyRelease)
-                                else -> onIntent(UiIntent.CheckVentoyUpstream(force = true))
+                                VentoyRecoveryAction.CheckUpstream ->
+                                    onIntent(UiIntent.CheckVentoyUpstream(force = true))
+                                VentoyRecoveryAction.BlockedUnpinned -> Unit
                             }
                         },
-                        enabled = !state.deviceBusy &&
+                        enabled = !recoveryBlocked &&
+                            !state.deviceBusy &&
                             !state.ventoyUpstreamChecking &&
                             state.presence == DevicePresence.Ready,
                         modifier = Modifier
@@ -817,6 +831,13 @@ private fun VentoyVersionRow(
                             .heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(R.string.ventoy_check_download))
+                    }
+                    if (recoveryBlocked) {
+                        Text(
+                            text = stringResource(R.string.ui_ventoy_p1_recovery_unpinned_blocked),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             OperationAction(

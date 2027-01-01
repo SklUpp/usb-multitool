@@ -152,6 +152,7 @@ internal fun UiMessage.isErrorStatus(): Boolean = when (this) {
         UiMessageKey.VentoyIsoCandidatesLoadFailed,
         UiMessageKey.VentoyImageLinksLoadFailed,
         UiMessageKey.VentoyBindingsLoadFailed,
+        UiMessageKey.VentoyGlobalSettingsReadFailed,
         UiMessageKey.TraceExportFailed,
         UiMessageKey.DiagnosticsExportFailed,
         -> true
