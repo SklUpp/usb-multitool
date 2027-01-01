@@ -2231,6 +2231,13 @@ object UiReducer {
                         (state.selectedPartitionId == null ||
                             state.selectedPartition()?.filesystemId != FilesystemId.EXFAT) ->
                         UiMessage.Key(UiMessageKey.ExfatPartitionRequired)
+                    // The generic destructive entry must not bypass the fresh dirty
+                    // check that RequestExfatRepair requires for this partition.
+                    intent.action == DestructiveAction.EXFAT_REPAIR &&
+                        state.exfatCheckOutcome
+                            ?.takeIf { it.partitionId == state.selectedPartitionId }
+                            ?.let { it.clean || it.repaired } != false ->
+                        UiMessage.Key(UiMessageKey.ExfatCheckRequired)
                     (intent.action == DestructiveAction.DELETE_PARTITION || intent.action == DestructiveAction.FORMAT_PARTITION) ->
                         writeBlockMessage(state)
                     intent.action == DestructiveAction.CREATE_PARTITION && !state.tableValid ->
@@ -2798,6 +2805,13 @@ object UiReducer {
             state.partitions.none {
                 it.id == pending.partitionId && it.filesystemId == FilesystemId.EXFAT
             } -> true
+        // The verdict that enabled this confirmation must still justify it at
+        // confirm time; a clean, completed-repair, other-partition or missing
+        // outcome never submits the write.
+        action == DestructiveAction.EXFAT_REPAIR &&
+            state.exfatCheckOutcome
+                ?.takeIf { it.partitionId == pending.partitionId }
+                ?.let { it.clean || it.repaired } != false -> true
         action != DestructiveAction.EXFAT_REPAIR && pending.partitionId != null &&
             (state.selectedPartitionId != pending.partitionId ||
                 state.partitions.none { it.id == pending.partitionId }) -> true
@@ -2903,6 +2917,17 @@ object UiReducer {
             ReduceResult(
                 state.withoutDecision()
                     .withStatus(UiMessage.Key(UiMessageKey.ExfatPartitionRequired)),
+            )
+        } else if (action == DestructiveAction.EXFAT_REPAIR && invalidState &&
+            state.exfatCheckOutcome
+                ?.takeIf { it.partitionId == pending.partitionId }
+                ?.let { it.clean || it.repaired } != false
+        ) {
+            // Refused at confirm time: the outcome stays visible, only a fresh
+            // dirty check may enable Repair again.
+            ReduceResult(
+                state.withoutDecision()
+                    .withStatus(UiMessage.Key(UiMessageKey.ExfatCheckRequired)),
             )
         } else {
             ReduceResult(state.withoutDecision())

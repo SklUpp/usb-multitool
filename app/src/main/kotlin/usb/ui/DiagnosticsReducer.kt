@@ -44,7 +44,9 @@ internal object DiagnosticsReducer {
         is UiIntent.RunExfatCheck ->
             exfatCheckProblem(state, intent.partitionId)?.let { ReduceResult(state.withStatus(it)) }
                 ?: ReduceResult(
-                    state.copy(exfatCheckOutcome = null),
+                    // Keep the previous outcome until the fresh result replaces it: a
+                    // failed or cancelled check must not erase the last known verdict.
+                    state,
                     effects = listOf(UiEffect.RunExfatCheck(intent.partitionId)),
                 )
 
@@ -71,10 +73,11 @@ internal object DiagnosticsReducer {
             } else if (
                 state.exfatCheckOutcome
                     ?.takeIf { it.partitionId == intent.partitionId }
-                    ?.let { it.clean || it.repaired } == true
+                    ?.let { it.clean || it.repaired } != false
             ) {
-                // The visible outcome no longer justifies a repair; only a fresh dirty
-                // check may re-enable it.
+                // Only a fresh dirty check for this exact partition justifies a repair:
+                // a clean or completed-repair outcome, another partition's outcome, or
+                // no outcome at all refuses here and stays visible unchanged.
                 ReduceResult(state.withStatus(UiMessage.Key(UiMessageKey.ExfatCheckRequired)))
             } else {
                 val target = state.partitions.first { it.id == intent.partitionId }

@@ -1516,7 +1516,16 @@ class ProbeRepairConfirmationTest {
 
     @Test
     fun exfatRepairPinsTheSelectedPartition() {
-        val pending = UiReducer.reduce(exfatReady(), UiIntent.RequestExfatRepair("1"))
+        val checked = exfatReady().copy(
+            exfatCheckOutcome =
+                ExfatCheckOutcome(
+                    partitionId = "1",
+                    clean = false,
+                    repaired = false,
+                    summary = "Errors remain",
+                ),
+        )
+        val pending = UiReducer.reduce(checked, UiIntent.RequestExfatRepair("1"))
         val confirmation = pending.state.confirmation()
         assertNotNull(confirmation)
         assertEquals(DestructiveAction.EXFAT_REPAIR, confirmation!!.action)
