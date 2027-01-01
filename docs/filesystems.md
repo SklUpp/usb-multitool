@@ -91,14 +91,37 @@
 - Имена, размеры и данные читаются без native engine и без mount. Поддержаны
   вложенные каталоги, регистронезависимый поиск и multi-extent файлы
   (несколько extent-записей с флагом `0x80`).
+- Имена Joliet декодируются UTF-16BE (только для Joliet-дескриптора и чётной
+  длины, иначе ISO-8859-1); идентификатор нормализуется как
+  `substringBefore(';').trimEnd(' ', '.')`, версия — суффикс после `;`.
+  Записи `.`/`..` (идентификаторы 0x00/0x01) пропускаются, а не показываются.
 - Любая мутация (`mkdir`/`delete`/`rename`/`write`) возвращает `EROFS`.
   `FormatCatalog` не предлагает ISO как формат, label только читается.
 - Образ без таблицы разделов (Rufus DD, raw sector write) публикуется как
   синтетический Files-том `whole`: он читается с LBA 0, всегда read-only и не
   является partition-table слотом. Partition-редактор его не видит и не может
   изменить.
-- UDF-сессии пока не разбираются; Joliet-каталог используется как fallback для
-  просмотра образов, где он присутствует.
+
+### UDF (только чтение)
+
+- `UdfVolume` — чистый Kotlin-ридер поверх `BlockDevice` без native engine и
+  mount: anchor AVDP → основная VDS → partition/logical-volume дескрипторы →
+  file set → дерево file entry. `Filesystem.openIsoOrUdf` сначала пробует
+  `IsoVolume.probe` (hybrid-образы сохраняют Joliet-имена), иначе `UdfVolume`;
+  чистые UDF-образы без `CD001` (например, Windows ISO) открываются только так.
+- Probe fail-closed: одного recognition `NSR02`/`NSR03` мало, если anchor
+  присутствует. Anchor в блоке 256 проверяется по ECMA-167: tag checksum
+  (байт 4 = сумма mod 256 байт тега 0..3 и 5..15) и `TagLocation == 256`.
+  Те же проверки повторяются в `readVolumeDescriptor` до доверия main VDS
+  location/length; расхождение — отказ пробы/`IOException`, даже когда
+  recognition совпала.
+- Partition map тип 2 (`*UDF Metadata Partition`, UDF 2.50+) отклоняется
+  явной `IOException`: его номера блоков адресуют metadata-файл, а не
+  физический раздел, и прямое отображение читало бы не те блоки. Тип 1
+  отображается как раньше.
+- Имена: compression type 16 — UTF-16BE, 8 — ISO-8859-1; длина D-string
+  берётся из завершающего байта поля. `Icb` — data class (block+partitionRef),
+  ключ кэша file entry. Мутации всегда `IOException` (read-only).
 
 ## Ventoy persistence `.dat` (non-sparse ext4)
 

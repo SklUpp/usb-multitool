@@ -24,9 +24,18 @@ JNI-движки; UI не имеет доступа к устройствам н
 `progressFlow: StateFlow<OperationProgress?>` (тикер прогресса) и единый журнал
 (`journal`): добавление строки лога не публикует новый корневой state.
 Файловый экран держит свои поля в `AppUiState.filesScreen: FilesUiState`. Экраны получают `state` и `onIntent`, не создают сервисы и не
-читают USB. Composition root — `viewModelFactory` в `MainActivity.kt:67-72`; `MainViewModel`
-исполняет `UiEffect` и держит `DiskWorkAccess`-порт; SAF-пикер и preview-чтение
-делегируются в `SafPickerHost`.
+читают USB. Composition root — `viewModelFactory` в `MainActivity`; `MainViewModel`
+исполняет `UiEffect` и держит `DiskWorkAccess`-порт (`DiskController.get()`).
+Тяжёлая работа вынесена из VM в lazy-координаторы (`usb.multitool`, без
+DI-контейнера): `FilesCoordinator` (файловые операции, parked batch upload),
+`DestructiveOperationCoordinator` (format/raw/F3/Ventoy destructive-пути),
+`SafBackupCoordinator`+`BackupActionCoordinator` (SAF-папка, гранты),
+`SafPickerCoordinator`+`SafPickerHost` (SAF-пикеры, preview-чтение),
+`FilesystemUsageCoordinator`, `RawSourceMeasurementCoordinator`;
+`DiagnosticsCoordinator.kt` — extension-функции на `MainViewModel`
+(host-эффекты диагностики, включая GPT/rescue capture в SAF-папку).
+Координаторы получают scope, state-лямбды и интенты от VM и возвращают
+результат только reducer-интентами.
 Reducer (`usb.ui.UiReducer.reduce`) чистый: он меняет состояние и возвращает
 эффекты, но не выполняет I/O.
 
@@ -79,11 +88,14 @@ Android-приложение без root не может размонтиров�
 ## Состояние UI
 
 `MainViewModel` публикует `uiState: StateFlow<AppUiState>`; `state` — обычный getter для
-колбэков и тестов. Compose собирает `uiState` через `collectAsState` (без
-`lifecycle-runtime-compose`), поэтому сбор идёт и в STOPPED: для single-activity это
-осознанный компромисс, а не баг. `MutableStateFlow` отбрасывает равные значения, поэтому
-редьюсер обязан возвращать новый экземпляр `AppUiState`, а не мутировать коллекции на месте.
-`onIntent` — единственный писатель: вызовы не с Main переадресуются на Main.
+колбэков и тестов. Все три UI-потока собираются lifecycle-осознанно через
+`collectAsStateWithLifecycle` (`lifecycle-runtime-compose`): `uiState` — в
+`MainActivity.setContent`, `progressFlow` — в `rememberLiveOperation`
+(`OperationStatusHost`), `journalFlow` — в `AppShell`. Сбор останавливается в
+STOPPED; обычного `collectAsState` в приложении не осталось. `MutableStateFlow`
+отбрасывает равные значения, поэтому редьюсер обязан возвращать новый экземпляр
+`AppUiState`, а не мутировать коллекции на месте. `onIntent` — единственный
+писатель: вызовы не с Main переадресуются на Main.
 
 ## Операции и отмена
 

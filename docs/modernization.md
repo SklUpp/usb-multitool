@@ -17,8 +17,8 @@ Compose BOM 2025.12.01, `compileSdk`/`targetSdk` 36, `minSdk` 28.
 | 1 | ✅ P1 | Windows-import SAF | `MainActivity.kt:5329-5335, 5463-5468, 5506-5511`; `WindowsImportLaunchQueue.kt:20-24, 56-85`; `WindowsImportPickerCoordinator.kt:105-115` | Последний путь на `startActivityForResult`/`onActivityResult` с собственным аллокатором request code. Диапазон `0x5700..0xFFFE` исчерпывается навсегда, а его непересечение с AndroidX опирается на приватную реализацию `ActivityResultRegistry` | `registerForActivityResult(ActivityResultContracts.OpenDocument())` + один pending-slot. Удалить `requestCode`, `WindowsImportRequestCodes`, `take(requestCode)`, saved `STATE_REQUEST`; тесты перевести на `ActivityResultRegistry` | Выполнено: единый `SafLaunchRequest`-владелец в `MainActivity`, `startActivityForResult` в коде отсутствует |
 | 2 | ✅ P1 | Persisted URI grants | `MainActivity.kt:5087-5136, 5188-5194, 5369-5372, 5533-5560`; `SafBackupCoordinator.kt:60-69, 607-611` | Каждый выбор/смена папки делает `takePersistableUriPermission`, но `releasePersistableUriPermission` нигде нет. Старые grant'ы копятся; при лимите системы новые `take` могут отклоняться, а `runCatching` это скрывает | Освобождать заменённые grant'ы после завершения операций, которые ещё держат URI; проверять `getPersistedUriPermissions()` и показывать ошибку `take` | Выполнено: `releasePersistableUriPermission` присутствует в `SafBackupCoordinator` |
 | 3 | P1 | SAF на main thread | `MainActivity.kt:1398-1403, 5141-5157`; `SafBackupCoordinator.kt:60-69` | `contentInfo()`, `documentDisplayName()` и `DocumentsContract`-запросы выполняются из callback picker'а на UI-потоке. Медленный/облачный provider даёт jank или ANR | Метаданные и grant-bookkeeping — в `Dispatchers.IO`, результат — отдельным `UiIntent` на Main |
-| 4 | P1 | Ventoy download | `MainActivity.kt:212, 3690-3712`; `app/src/main/kotlin/usb/ventoy/VentoyDownloader.kt:556, 595-610` | Долгий HTTPS-download (до 512 MiB) живёт в Activity-scope без foreground service. На Android 15 фоновая сеть вне lifecycle может быть оборвана; задача не переживает смерть процесса | `lifecycleScope`/`repeatOnLifecycle(STARTED)` для UI-bound загрузки либо `WorkManager`/`dataSync` foreground service для продолжения в фоне |
-| 5 | P1 | System bars | `MainActivity.kt:5697-5710` | `statusBarColor`/`navigationBarColor` deprecated в API 35 и не работают в enforced edge-to-edge. Контраст иконок уже исправлен, но сами цвета — мёртвый код | `enableEdgeToEdge`/`SystemBarStyle` из activity 1.17+ и фон под `WindowInsets`; обновлять appearance при смене темы |
+| 4 | ✅ P1 | Ventoy download | `usb/service/VentoyDownloadService.kt`; сервис в `AndroidManifest.xml` | Долгий HTTPS-download (до 512 MiB) жил в Activity-scope без foreground service. На Android 15 фоновая сеть вне lifecycle может быть оборвана; задача не переживала смерть процесса | Выполнено: владелец загрузки — `dataSync` foreground service (не ViewModel-scope; переживает пересоздание Activity). `onTimeout(startId, fgsType)` синхронно отменяет job, шлёт `Failed` и делает `stopForeground(REMOVE)`+`stopSelf()`, не дожидаясь async-cleanup. `ForegroundServiceStartNotAllowedException` (background start, API 31+) перехватывается в `start()`/`cancel()` и при промоушне в foreground: запросчик получает `Failed`/`Cancelled`, сервис останавливается, краша нет; проверка SDK-ограничена (`isForegroundServiceStartNotAllowed`) |
+| 5 | ✅ P1 | System bars | `MainActivity.kt` (`configureSystemBars`/`applySystemBarIconAppearance`) | `statusBarColor`/`navigationBarColor` deprecated в API 35 и не работают в enforced edge-to-edge | Выполнено: `enableEdgeToEdge` с `SystemBarStyle.auto(TRANSPARENT, TRANSPARENT, detectDark)` для status/navigation bar; appearance иконок обновляется `WindowInsetsControllerCompat` по текущей теме (`SideEffect` на смену темы). Старого API в коде не осталось |
 | 7 | P2 | Version lookup | `app/src/main/kotlin/usb/ventoy/VentoyUpstreamCache.kt:14`; `AppShell.kt:783` | `getPackageInfo(String, Int)` deprecated на API 33+ | `PackageInfoFlags.of(0)` с legacy fallback ниже 33 |
 | 8 | P3 | Build hygiene | `build.gradle.kts:7-10`; `gradle/libs.versions.toml:4-6, 37-38` | `dependencyLocking` без lockfile ничего не блокирует; SDK-алиасы не используются; `tukaani-xz` дублирует `xz` | Либо `--write-locks` и commit lockfile, либо убрать блок; удалить неиспользуемые aliases |
 | 10 | P3 | Receiver lifecycle | `MainActivity.kt`, `UsbAttachController.kt` | Исправлено: receiver снимается в `onStop` только без активного picker/operation, после фонового снятия `onStart` делает detach/probe; UAS-only probe сбрасывает старое состояние; покрыто Robolectric/JVM-тестами и emulator smoke | Проверять на физическом USB-устройстве при наличии |
@@ -31,7 +31,7 @@ Compose BOM 2025.12.01, `compileSdk`/`targetSdk` 36, `minSdk` 28.
 | XZ | **Не переносить сейчас** | Java `XZCompressorInputStream` уже ограничен 64 MiB (`ImageSource.kt`, вызов `(raw, true, 65_536)`). liblzma не уменьшит общий RSS: словарь всё равно нужен, только окажется вне ART heap. JNI-декодер усложнит SAF/`ContentResolver`, отмену и подсчёт байт; liblzma — новая поверхность памяти для недоверенных образов. Вернуться только если профиль покажет, что decode > I/O и нужна поддержка словарей >64 MiB |
 | GZIP | **Не переносить** | `java.util.zip.GZIPInputStream` на Android уже использует native zlib через `Inflater` |
 | exFAT buffers | **Уже сделано** | `exfat_fsck_jni.cpp` держит один persistent direct `ByteBuffer` на handle (`kScratchBytes`, `HandleRec.scratch_bb`), большие запросы режет на чанки; `allocateDirect` вызывается только при open |
-| Wipe | **Не переносить** | `Diagnostics.wipe()` уже пишет по 64 KiB одним переиспользуемым буфером. Узкое место — USB/флеш-контроллер, а не `memset`; native-цикл всё равно должен вернуться в Java USB stack за записью |
+| Wipe | **Не переносить** | `Diagnostics.wipe()` пишет батчами `TransferTuning.scsiChunkBytes` (sector-aligned, кап `WIPE_MAX_BATCH_BYTES` = 1 MiB) одним переиспользуемым буфером; `readScan()` читает по 1 MiB с бисекцией чанка до одиночных секторов при medium error. Узкое место — USB/флеш-контроллер, а не `memset`; native-цикл всё равно должен вернуться в Java USB stack за записью |
 
 ### План портирования, если понадобится
 
@@ -56,9 +56,36 @@ Compose BOM 2025.12.01, `compileSdk`/`targetSdk` 36, `minSdk` 28.
 
 #### 3. Wipe: native-цикл не оправдан
 
-- `Diagnostics.wipe()` уже использует один `ByteBuffer` и `TransferPlan.MAX_CHUNK`; накладные — USB Bulk-Only/SCSI и FTL, не `memset`.
+- `Diagnostics.wipe()` читает `TransferTuning.scsiChunkBytes` один раз на старте
+  и пишет батчами `min(tuned, WIPE_MAX_BATCH_BYTES=1 MiB)` секторов одним
+  предвыделенным zero-`ByteBuffer`; смена настройки не меняет летящий wipe.
+  Старая формулировка документа про `TransferPlan.MAX_CHUNK` (64 KiB) устарела:
+  дефолт тюнинга — 64 KiB, диапазон 16..512 KiB, жёсткий потолок батча — 1 MiB.
+  `readScan()` аналогично идёт чанками 1 MiB и при medium error делит чанк
+  пополам явным стеком сегментов до одиночных секторов: помечаются failed
+  только они, остальные ошибки (disconnect/closed) прерывают скан.
+  Накладные — USB Bulk-Only/SCSI и FTL, не `memset`.
 - Native wipe должен был бы вызывать тот же `usb_block_write`, но при этом сохранить `DestructiveConfirmation`, `DiskOperation` token/progress/cancel и телеметрию. Иначе появляется второй путь записи в обход защиты — это не optimization, а security regression.
 - Допустимая локальная оптимизация без native: переиспользуемый direct zero-buffer и/или chunk size, подтверждённый SCSI/USB стеком.
+
+#### 4. RawWriter verify и USB URB: уже сделано (не переносить второй раз)
+
+- **RawWriter (hash-based verify).** Write-pass считает SHA-256 по блокам
+  `HASH_BLOCK_BYTES` = 1 MiB (+ окна Quick: первые 16 MiB и последние 4 MiB;
+  zero-pad финального частичного сектора входит в хеш). Full-verify
+  пересчитывает хеши только с диска — источник не переоткрывается и не
+  распаковывается повторно; побайтовое сравнение с источником идёт
+  fallback'ом только по расходящимся блокам (Quick — по расходящемуся окну;
+  образ ≤20 MiB в Quick проверяется всеми блоками и даёт `VerifiedSampled`
+  при совпадении). Если сохранённые хеши непригодны (размер/число блоков не
+  совпали с записанным), работает прежнее полное сравнение с источником.
+- **USB URB heap JNI-путь.** Синхронизация URB-контекста — `pthread_mutex_t`.
+  Для heap-буферов Kotlin передаёт в JNI backing array + offset
+  (`nativeBulkTransferHeap(Pooled)`); bounce-copy между heap-массивом и
+  слот-буфером выполняется внутри URB-ядра (`Get/SetByteArrayRegion`,
+  `heap_bounce_copy`), ядро видит только bounce-память, а Kotlin не держит
+  отдельный 64 KiB scratch и не копирует данные второй раз. Direct-`ByteBuffer`
+  pooled-путь сохранён для direct-буферов.
 
 #### Условия запуска портирования
 
