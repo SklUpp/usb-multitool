@@ -1157,7 +1157,7 @@ int fat_engine_allocate_filled_file(uint64_t volume, const char *path,
 	FRESULT fr;
 	uint8_t *buf = NULL;
 	uint64_t done = 0;
-	const uint64_t sync_every = 4ULL * 1024 * 1024;
+	const uint64_t sync_every = 32ULL * 1024 * 1024;
 	int opened = 0;
 	int rc = 0;
 
@@ -1203,16 +1203,16 @@ int fat_engine_allocate_filled_file(uint64_t volume, const char *path,
 	}
 	opened = 1;
 
-	buf = (uint8_t *)malloc(64u * 1024u);
+	buf = (uint8_t *)malloc(256u * 1024u);
 	if (!buf) {
 		rc = (int)FR_NOT_ENOUGH_CORE;
 		goto cleanup;
 	}
-	memset(buf, fill, 64u * 1024u);
+	memset(buf, fill, 256u * 1024u);
 
 	while (done < size) {
 		uint64_t left = size - done;
-		UINT chunk = left > 64u * 1024u ? 64u * 1024u : (UINT)left;
+		UINT chunk = left > 256u * 1024u ? 256u * 1024u : (UINT)left;
 		UINT bw = 0;
 
 		fr = f_write(fil, buf, chunk, &bw);
@@ -1288,6 +1288,9 @@ int fat_engine_format_file_as_ext4(uint64_t volume, const char *path,
 	int opened = 0;
 	int remove_on_error = 0;
 	int rc = 0;
+#if FF_USE_FASTSEEK
+	DWORD *clmt = NULL;
+#endif
 
 	if (!path) return (int)FR_INVALID_PARAMETER;
 	if (label && strlen(label) > 15) return -ENAMETOOLONG;
@@ -1332,6 +1335,41 @@ int fat_engine_format_file_as_ext4(uint64_t volume, const char *path,
 		rc = FAT_ENGINE_FILE_TOO_LARGE;
 		goto cleanup;
 	}
+
+#if FF_USE_FASTSEEK
+	/* Cluster link map: mkfs does random block I/O through the file-backed
+	 * ops below, and without fast seek every f_lseek walks the FAT from
+	 * cluster 0 — O(N^2) on a large .dat. The image is dense/pre-sized, so
+	 * the map covers every seek mkfs can issue. Any CREATE_LINKMAP failure
+	 * (chain too fragmented for the capped table) drops the map and keeps
+	 * the correct normal-seek path. */
+	clmt = (DWORD *)malloc(1024u * sizeof(DWORD));
+	if (clmt) {
+		clmt[0] = 1024u;
+		fil->cltbl = clmt;
+		fr = f_lseek(fil, CREATE_LINKMAP);
+		if (fr == FR_NOT_ENOUGH_CORE) {
+			DWORD want = clmt[0]; /* required entries, set by ff.c */
+
+			if (want > 1024u && want <= 1024u * 1024u) {
+				DWORD *bigger = (DWORD *)realloc(clmt,
+						(size_t)want * sizeof(DWORD));
+
+				if (bigger) {
+					clmt = bigger;
+					clmt[0] = want;
+					fil->cltbl = clmt;
+					fr = f_lseek(fil, CREATE_LINKMAP);
+				}
+			}
+		}
+		if (fr != FR_OK) {
+			fil->cltbl = NULL;
+			free(clmt);
+			clmt = NULL;
+		}
+	}
+#endif
 
 	/* The image is expected to be dense (allocateFilledFile); mkfs reads and
 	 * rewrites every block it needs through the file-backed ops below. */
@@ -1389,6 +1427,11 @@ ext_done:
 	}
 
 cleanup:
+#if FF_USE_FASTSEEK
+	if (fil) fil->cltbl = NULL;
+	free(clmt);
+	clmt = NULL;
+#endif
 	if (handle) usb_block_unregister(handle);
 	if (opened) {
 		int retained = 0;

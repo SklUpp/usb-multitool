@@ -422,22 +422,24 @@ try
 {
 	std::string p;
 	if (!jstring_or_throw(env, path, p)) return nullptr;
+	/* Single directory traversal when it fits the first buffer; only a
+	 * directory that outgrows it pays a second pass sized to the exact
+	 * total reported by the first (fat_engine_list always reports it). */
+	size_t cap = 256;
+	std::vector<FatDirEnt> tmp;
 	size_t count = 0;
-	int rc = fat_engine_list(static_cast<uint64_t>(volume), p.c_str(), nullptr, 0, &count);
-	if (rc != 0) {
-		throw_fat(env, "usb/fs/FatFsException", ("list failed: " + std::to_string(rc)).c_str());
-		return nullptr;
-	}
-	std::vector<FatDirEnt> tmp(count);
-	if (count > 0) {
-		rc = fat_engine_list(static_cast<uint64_t>(volume), p.c_str(), tmp.data(), tmp.size(), &count);
+	int rc = 0;
+	for (;;) {
+		tmp.assign(cap, FatDirEnt{});
+		count = 0;
+		rc = fat_engine_list(static_cast<uint64_t>(volume), p.c_str(),
+				     tmp.data(), tmp.size(), &count);
 		if (rc != 0) {
 			throw_fat(env, "usb/fs/FatFsException", ("list failed: " + std::to_string(rc)).c_str());
 			return nullptr;
 		}
-	}
-	if (count > tmp.size()) {
-		count = tmp.size();
+		if (count <= tmp.size()) break;
+		cap = count;
 	}
 	jclass entryCls = env->FindClass("usb/fs/FatDirEntry");
 	if (!entryCls) return nullptr;

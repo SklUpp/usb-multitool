@@ -28,7 +28,10 @@ target_compile_definitions(exfatprogs_fsck PRIVATE
 target_compile_options(exfatprogs_fsck PRIVATE
     -Wno-unused-parameter
     -Wno-unused-function
+    -ffunction-sections
+    -fdata-sections
 )
+set_target_properties(exfatprogs_fsck PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 file(GLOB NTFS_SOURCES ${NTFS_DIR}/libntfs-3g/*.c)
 list(FILTER NTFS_SOURCES EXCLUDE REGEX ".*win32_io\\.c$")
@@ -97,6 +100,7 @@ if(USB_WITH_FATFS)
         _GNU_SOURCE
         _FILE_OFFSET_BITS=64
     )
+    target_compile_options(fatfs_upstream PRIVATE -ffunction-sections -fdata-sections)
     set_target_properties(fatfs_upstream PROPERTIES POSITION_INDEPENDENT_CODE ON)
     list(APPEND USB_ENGINE_LIBS fatfs_upstream)
 endif()
@@ -122,6 +126,7 @@ if(USB_WITH_NTFS)
         MKNTFS_LIBRARY=1
         MKNTFS_NO_UUID_LIB=1
     )
+    target_compile_options(ntfs3g_upstream PRIVATE -ffunction-sections -fdata-sections)
     set_target_properties(ntfs3g_upstream PROPERTIES POSITION_INDEPENDENT_CODE ON)
     list(APPEND USB_ENGINE_LIBS ntfs3g_upstream)
 endif()
@@ -136,6 +141,7 @@ if(USB_WITH_LWEXT4)
         CONFIG_DEBUG_ASSERT=0
         CONFIG_EXT4_MOUNTPOINTS_COUNT=8
     )
+    target_compile_options(lwext4_upstream PRIVATE -ffunction-sections -fdata-sections)
     set_target_properties(lwext4_upstream PROPERTIES POSITION_INDEPENDENT_CODE ON)
     list(APPEND USB_ENGINE_LIBS lwext4_upstream)
 endif()
@@ -161,6 +167,7 @@ if(USB_WITH_F3)
     )
     # libflow.c uses EINTR without including errno.h.
     target_compile_options(f3_upstream PRIVATE -include errno.h)
+    target_compile_options(f3_upstream PRIVATE -ffunction-sections -fdata-sections)
     set_target_properties(f3_upstream PROPERTIES POSITION_INDEPENDENT_CODE ON)
     list(APPEND USB_ENGINE_LIBS f3_upstream)
 endif()

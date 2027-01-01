@@ -927,7 +927,11 @@ int ext_engine_mkfs(uint64_t block_handle, const char *label)
 	struct ext4_mkfs_info info;
 	memset(&info, 0, sizeof(info));
 	info.len = v->bdev.part_size;
-	info.block_size = v->ops->sector_size >= 1024 ? v->ops->sector_size : 1024;
+	/* 4 KiB blocks on larger volumes keep mkfs group/bitmap walks short;
+	 * smaller volumes keep the sector-aligned minimum. */
+	info.block_size = v->bdev.part_size >= 512ULL * 1024 * 1024
+		? 4096
+		: (v->ops->sector_size >= 1024 ? v->ops->sector_size : 1024);
 	info.journal = false; /* no journal → no FINCOM_RECOVER under lwext4 */
 	info.label = (label && label[0]) ? label : "";
 
