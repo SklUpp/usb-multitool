@@ -6,7 +6,7 @@ BUILD="$ROOT/build/usb-urb-host"
 SRC="$ROOT/app/src/main/cpp"
 mkdir -p "$BUILD"
 ${CC:-cc} -std=gnu11 -O1 -g \
-  -Wall -Wextra \
+  -Wall -Wextra -pthread \
   -DUSB_URB_HOST_TEST \
   -I"$SRC" \
   -o "$BUILD/usb_urb_host_test" \

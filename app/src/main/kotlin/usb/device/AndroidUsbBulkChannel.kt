@@ -143,7 +143,6 @@ class AndroidUsbBulkChannel private constructor(
     private var urbState = UrbState.UNKNOWN
     /** Native URB pool owned by this channel; destroyed on close/disable. */
     private var urbContext = 0L
-    private val urbScratch: ByteBuffer by lazy { ByteBuffer.allocateDirect(URB_MAX_TRANSFER) }
 
     override val interfaceId: Int get() = usbInterface.id
 
@@ -240,7 +239,14 @@ class AndroidUsbBulkChannel private constructor(
             }
             if (length == 0) return 0
 
-            if (length > BotConstants.MAX_BULK_REQUEST && urbFastPathAvailable()) {
+            // The URB fast path hands JNI the heap backing array + offset, so
+            // it requires an accessible array. Direct (or read-only-view)
+            // buffers take the legacy loop below, which handles them via its
+            // own 16 KiB scratch; every in-tree caller passes heap buffers.
+            val heapBacked = buffer.hasArray() && !buffer.isReadOnly
+            if (length > BotConstants.MAX_BULK_REQUEST && heapBacked &&
+                urbFastPathAvailable()
+            ) {
                 return bulkTransferUrb(endpoint, buffer, length, timeoutMs)
             }
             return bulkTransferLegacy(endpoint, buffer, length, timeoutMs)
@@ -261,23 +267,20 @@ class AndroidUsbBulkChannel private constructor(
         length: Int,
         timeoutMs: Int,
     ): Int {
+        // Caller ([bulkTransfer]) guaranteed a heap-backed, writable buffer.
+        // JNI copies array<->slot bounce in one step; no direct scratch copy.
         val start = buffer.position()
-        val view = buffer.duplicate()
-        val scratch = urbScratch
+        val array = buffer.array()
+        val baseOffset = buffer.arrayOffset() + start
         var transferred = 0
         while (transferred < length) {
             val chunk = minOf(length - transferred, URB_MAX_TRANSFER)
-            if (endpoint.direction == UsbConstants.USB_DIR_OUT) {
-                view.limit(start + transferred + chunk)
-                view.position(start + transferred)
-                scratch.clear()
-                scratch.put(view)
-            }
-            val n = NativeUsbUrb.bulkTransfer(
+            val n = NativeUsbUrb.bulkTransferHeap(
                 urbContext,
                 connection.fileDescriptor,
                 endpoint.address,
-                scratch,
+                array,
+                baseOffset + transferred,
                 chunk,
                 timeoutMs,
                 urbSubmitted,
@@ -306,13 +309,6 @@ class AndroidUsbBulkChannel private constructor(
                 // follows an exact multiple of the max packet size.
                 if (endpoint.direction == UsbConstants.USB_DIR_IN) break
                 throw DiskException.IoFailure("bulkTransfer returned 0 bytes")
-            }
-            if (endpoint.direction == UsbConstants.USB_DIR_IN) {
-                scratch.clear()
-                scratch.limit(n)
-                view.limit(start + transferred + n)
-                view.position(start + transferred)
-                view.put(scratch)
             }
             transferred += n
             // A short bulk IN packet ends the BOT data phase. The next IN

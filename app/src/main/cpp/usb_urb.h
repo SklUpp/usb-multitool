@@ -17,6 +17,12 @@
 extern "C" {
 #endif
 
+/*
+ * Hard ceiling for one URB. Do not raise this above 64 KiB without first
+ * probing USBDEVFS_GET_CAPABILITIES (kernel support for large transfers is
+ * not universal) and keeping a graceful -ENOMEM/-EINVAL fallback to the
+ * 16 KiB synchronous bulkTransfer loop.
+ */
 #define USB_URB_MAX_TRANSFER (64 * 1024)
 
 /*
@@ -112,6 +118,36 @@ void usb_urb_context_destroy(usb_urb_context *ctx);
 int usb_urb_bulk_transfer_ctx(usb_urb_context *ctx, int fd,
 		unsigned char endpoint, void *buffer, int length,
 		int timeout_ms, int *out_submitted);
+
+/*
+ * Bounce-copy hook for callers that cannot hand the kernel a stable native
+ * pointer (e.g. a JNI heap ByteArray). The transfer core owns the slot and
+ * its bounce buffer; [copy] is invoked with that bounce buffer:
+ *  - OUT endpoint: before SUBMITURB, copy exactly [length] bytes into
+ *    bounce (the requested transfer length);
+ *  - IN endpoint: after the URB is reaped, copy [length] bytes out of
+ *    bounce (the kernel-reported actual_length).
+ * [is_in] is 1 for IN, 0 for OUT. Returns 0 on success or a positive errno.
+ * An OUT failure aborts before submission ([*out_submitted] stays 0); an IN
+ * failure is reported after submission ([*out_submitted] == 1) so the caller
+ * must not replay the transfer. [user] must be non-NULL when [copy] is set.
+ * The callback runs while the context lock is held, so it must not re-enter
+ * the same context.
+ */
+typedef int (*usb_urb_bounce_copy_fn)(void *user, unsigned char *bounce,
+		int length, int is_in);
+
+/* Same contract as usb_urb_bulk_transfer_ctx, but bytes move through [copy]
+ * into/from the slot bounce buffer instead of a caller pointer. A NULL
+ * [ctx] uses a one-shot slot. */
+int usb_urb_bulk_transfer_ctx_bounce(usb_urb_context *ctx, int fd,
+		unsigned char endpoint, int length, int timeout_ms,
+		int *out_submitted, usb_urb_bounce_copy_fn copy, void *user);
+
+/* One-shot variant of usb_urb_bulk_transfer_ctx_bounce. */
+int usb_urb_bulk_transfer_bounce(int fd, unsigned char endpoint, int length,
+		int timeout_ms, int *out_submitted,
+		usb_urb_bounce_copy_fn copy, void *user);
 
 /* USBDEVFS_RESET. Returns 0 on success or -errno. */
 int usb_urb_reset_device(int fd);

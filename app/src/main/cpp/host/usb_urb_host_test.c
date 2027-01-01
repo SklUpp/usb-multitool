@@ -8,6 +8,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -469,6 +470,188 @@ static void test_distinct_contexts_do_not_share_slots(void)
 	usb_urb_context_destroy(b);
 }
 
+struct bounce_user {
+	unsigned char *array;
+	int offset;
+	int calls;
+	int last_length;
+	int last_is_in;
+	int fail_errno;
+	int fail_on_is_in; /* -1: any direction */
+};
+
+static int bounce_copy(void *user, unsigned char *bounce, int length, int is_in)
+{
+	struct bounce_user *u = (struct bounce_user *)user;
+
+	u->calls++;
+	u->last_length = length;
+	u->last_is_in = is_in;
+	if (u->fail_errno && (u->fail_on_is_in < 0 || u->fail_on_is_in == is_in))
+		return u->fail_errno;
+	if (is_in)
+		memcpy(u->array + u->offset, bounce, (size_t)length);
+	else
+		memcpy(bounce, u->array + u->offset, (size_t)length);
+	return 0;
+}
+
+static void test_bounce_out_and_in_via_callback(void)
+{
+	usb_urb_context *ctx = usb_urb_context_create();
+	struct bounce_user u;
+	int n;
+
+	assert(ctx != NULL);
+	memset(&u, 0, sizeof(u));
+	u.fail_on_is_in = -1;
+	u.array = g_buffer;
+	u.offset = 16;
+
+	/* OUT: callback fills the bounce buffer from array+offset pre-submit. */
+	reset_mock();
+	memset(g_buffer, 0xA7, sizeof(g_buffer));
+	g_actual_length = 8192;
+	n = usb_urb_bulk_transfer_ctx_bounce(ctx, 7, 0x02, 8192, 100, NULL,
+			bounce_copy, &u);
+	assert(n == 8192);
+	assert(u.calls == 1 && u.last_is_in == 0 && u.last_length == 8192);
+	assert(g_submit_first[0] == 0xA7);
+	assert(g_submit_buffer != NULL && g_submit_buffer != g_buffer + 16);
+	assert(g_buffer[16] == 0xA7);
+
+	/* IN: callback copies actual_length bytes out of bounce to array+offset. */
+	reset_mock();
+	memset(g_buffer, 0, sizeof(g_buffer));
+	g_actual_length = 4096;
+	u.calls = 0;
+	n = usb_urb_bulk_transfer_ctx_bounce(ctx, 7, 0x81, 8192, 100, NULL,
+			bounce_copy, &u);
+	assert(n == 4096);
+	assert(u.calls == 1 && u.last_is_in == 1 && u.last_length == 4096);
+	assert(g_buffer[0] == 0 && g_buffer[15] == 0);
+	assert(g_buffer[16] == 0x5A && g_buffer[16 + 4095] == 0x5A);
+	assert(g_buffer[16 + 4096] == 0);
+	usb_urb_context_destroy(ctx);
+}
+
+static void test_bounce_rejects_bad_args_and_copy_errors(void)
+{
+	struct bounce_user u;
+	int submitted;
+	int n;
+
+	memset(&u, 0, sizeof(u));
+	u.fail_on_is_in = -1;
+	u.array = g_buffer;
+	u.offset = 0;
+
+	reset_mock();
+	assert(usb_urb_bulk_transfer_bounce(7, 0x81, 1024, 100, NULL,
+			NULL, &u) == -EINVAL);
+	assert(usb_urb_bulk_transfer_bounce(7, 0x81, 1024, 100, NULL,
+			bounce_copy, NULL) == -EINVAL);
+	assert(usb_urb_bulk_transfer_bounce(7, 0x81,
+			USB_URB_MAX_TRANSFER + 1, 100, NULL,
+			bounce_copy, &u) == -EINVAL);
+	assert(g_submit_calls == 0);
+
+	/* OUT copy failure: nothing submitted, safe for the caller to fall back. */
+	reset_mock();
+	u.fail_errno = EFAULT;
+	u.fail_on_is_in = 0;
+	submitted = -1;
+	n = usb_urb_bulk_transfer_bounce(7, 0x02, 8192, 100, &submitted,
+			bounce_copy, &u);
+	assert(n == -EFAULT);
+	assert(submitted == 0);
+	assert(g_submit_calls == 0);
+
+	/* IN copy failure: already submitted, must not be replayed. */
+	reset_mock();
+	g_actual_length = 512;
+	u.fail_on_is_in = 1;
+	submitted = -1;
+	n = usb_urb_bulk_transfer_bounce(7, 0x81, 8192, 100, &submitted,
+			bounce_copy, &u);
+	assert(n == -EFAULT);
+	assert(submitted == 1);
+	assert(g_submit_calls == 1);
+}
+
+static void test_bounce_poisoned_slot_not_reused(void)
+{
+	usb_urb_context *ctx = usb_urb_context_create();
+	struct bounce_user u;
+	void *poisoned;
+	void *fresh;
+	int n;
+
+	assert(ctx != NULL);
+	memset(&u, 0, sizeof(u));
+	u.fail_on_is_in = -1;
+	u.array = g_buffer;
+	u.offset = 0;
+
+	reset_mock();
+	g_poll_result = -1;
+	g_poll_errno = EIO;
+	g_reap_blocking_errno = EPERM;
+	n = usb_urb_bulk_transfer_ctx_bounce(ctx, 7, 0x81, 8192, 10, NULL,
+			bounce_copy, &u);
+	assert(n == -EIO);
+	assert(u.calls == 0); /* aborted transfer never copies out of bounce */
+	poisoned = g_submit_buffer;
+	assert(poisoned != NULL);
+
+	reset_mock();
+	g_actual_length = 1024;
+	n = usb_urb_bulk_transfer_ctx_bounce(ctx, 7, 0x81, 8192, 100, NULL,
+			bounce_copy, &u);
+	assert(n == 1024);
+	fresh = g_submit_buffer;
+	assert(fresh != poisoned);
+	assert(u.calls == 1 && u.last_length == 1024);
+	usb_urb_context_destroy(ctx);
+}
+
+#define CONC_THREADS 4
+#define CONC_ITERS 25
+
+static usb_urb_context *g_conc_ctx;
+
+static void *conc_worker(void *arg)
+{
+	int i;
+
+	(void)arg;
+	for (i = 0; i < CONC_ITERS; i++) {
+		/* Same-context calls serialize on the context mutex, which also
+		 * serializes every mock access below. */
+		assert(usb_urb_bulk_transfer_ctx(g_conc_ctx, 7, 0x81, g_buffer,
+				8192, 100, NULL) == 512);
+	}
+	return NULL;
+}
+
+static void test_context_concurrent_transfers_are_serialized(void)
+{
+	pthread_t threads[CONC_THREADS];
+	int i;
+
+	g_conc_ctx = usb_urb_context_create();
+	assert(g_conc_ctx != NULL);
+	reset_mock();
+	g_actual_length = 512;
+	for (i = 0; i < CONC_THREADS; i++)
+		assert(pthread_create(&threads[i], NULL, conc_worker, NULL) == 0);
+	for (i = 0; i < CONC_THREADS; i++)
+		assert(pthread_join(threads[i], NULL) == 0);
+	assert(g_submit_calls == CONC_THREADS * CONC_ITERS);
+	usb_urb_context_destroy(g_conc_ctx);
+	g_conc_ctx = NULL;
+}
+
 int main(void)
 {
 	test_unsupported_errno();
@@ -490,6 +673,10 @@ int main(void)
 	test_context_reuses_slot_buffers();
 	test_poisoned_slot_is_not_reused_and_context_keeps_working();
 	test_distinct_contexts_do_not_share_slots();
+	test_bounce_out_and_in_via_callback();
+	test_bounce_rejects_bad_args_and_copy_errors();
+	test_bounce_poisoned_slot_not_reused();
+	test_context_concurrent_transfers_are_serialized();
 	puts("usb_urb_host_test: OK");
 	return 0;
 }

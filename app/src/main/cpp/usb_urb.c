@@ -21,8 +21,7 @@
 
 #include <errno.h>
 #include <poll.h>
-#include <sched.h>
-#include <stdatomic.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,12 +48,10 @@ struct urb_slot {
 };
 
 struct usb_urb_context {
-	/*
-	 * Zeroed storage is the cleared atomic_flag state on every supported
-	 * platform; usb_urb_context_create() calloc()s it so no explicit
-	 * ATOMIC_FLAG_INIT assignment is needed.
-	 */
-	atomic_flag lock;
+	/* Serializes whole transfers on this context (pool acquire through
+	 * reap/release). Contenders sleep in the kernel instead of spinning:
+	 * the lock is held across poll(), so a spinlock would burn a core. */
+	pthread_mutex_t lock;
 	struct urb_slot slots[URB_POOL_SLOTS];
 	int slot_count;
 };
@@ -112,14 +109,12 @@ static int discard_and_reap(int fd, usb_urb_request *urb)
 
 static void context_lock(struct usb_urb_context *ctx)
 {
-	while (atomic_flag_test_and_set_explicit(&ctx->lock,
-			memory_order_acquire))
-		sched_yield();
+	(void)pthread_mutex_lock(&ctx->lock);
 }
 
 static void context_unlock(struct usb_urb_context *ctx)
 {
-	atomic_flag_clear_explicit(&ctx->lock, memory_order_release);
+	(void)pthread_mutex_unlock(&ctx->lock);
 }
 
 /*
@@ -205,7 +200,8 @@ static int abort_transfer(int fd, struct urb_slot *slot, int pooled, int err)
 
 static int transfer_on_slot(int fd, unsigned char endpoint, void *buffer,
 		int length, int timeout_ms, int *out_submitted,
-		struct urb_slot *slot, int pooled)
+		struct urb_slot *slot, int pooled,
+		usb_urb_bounce_copy_fn copy, void *copy_user)
 {
 	usb_urb_request *urb;
 	unsigned char *bounce;
@@ -221,7 +217,17 @@ static int transfer_on_slot(int fd, unsigned char endpoint, void *buffer,
 	memset(urb, 0, sizeof(*urb));
 
 	is_in = (endpoint & 0x80) != 0;
-	if (!is_in) memcpy(bounce, buffer, (size_t)length);
+	if (!is_in) {
+		if (copy != NULL) {
+			rc = copy(copy_user, bounce, length, 0);
+			if (rc != 0) {
+				if (!pooled) slot_release_buffers(slot);
+				return rc > 0 ? -rc : rc;
+			}
+		} else {
+			memcpy(bounce, buffer, (size_t)length);
+		}
+	}
 
 	urb->type = USBDEVFS_URB_TYPE_BULK;
 	urb->endpoint = endpoint;
@@ -287,8 +293,19 @@ static int transfer_on_slot(int fd, unsigned char endpoint, void *buffer,
 			if (!pooled) slot_release_buffers(slot);
 			return -EIO;
 		}
-		if (is_in && urb->actual_length > 0)
-			memcpy(buffer, bounce, (size_t)urb->actual_length);
+		if (is_in && urb->actual_length > 0) {
+			if (copy != NULL) {
+				int copy_rc = copy(copy_user, bounce,
+						urb->actual_length, 1);
+
+				if (copy_rc != 0) {
+					if (!pooled) slot_release_buffers(slot);
+					return copy_rc > 0 ? -copy_rc : copy_rc;
+				}
+			} else {
+				memcpy(buffer, bounce, (size_t)urb->actual_length);
+			}
+		}
 		{
 			int result = urb->status < 0 ? urb->status : urb->actual_length;
 
@@ -300,7 +317,15 @@ static int transfer_on_slot(int fd, unsigned char endpoint, void *buffer,
 
 usb_urb_context *usb_urb_context_create(void)
 {
-	return (usb_urb_context *)calloc(1, sizeof(struct usb_urb_context));
+	struct usb_urb_context *ctx =
+			(struct usb_urb_context *)calloc(1, sizeof(*ctx));
+
+	if (ctx == NULL) return NULL;
+	if (pthread_mutex_init(&ctx->lock, NULL) != 0) {
+		free(ctx);
+		return NULL;
+	}
+	return ctx;
 }
 
 void usb_urb_context_destroy(usb_urb_context *ctx)
@@ -308,6 +333,9 @@ void usb_urb_context_destroy(usb_urb_context *ctx)
 	int i;
 
 	if (ctx == NULL) return;
+	/* Owner contract: no transfer in flight. Locking anyway keeps the
+	 * slot scan from racing a concurrent acquire on a lingering caller. */
+	context_lock(ctx);
 	for (i = 0; i < ctx->slot_count; i++) {
 		struct urb_slot *slot = &ctx->slots[i];
 
@@ -315,12 +343,15 @@ void usb_urb_context_destroy(usb_urb_context *ctx)
 		if (slot->poisoned || slot->in_use) continue;
 		slot_release_buffers(slot);
 	}
+	context_unlock(ctx);
+	(void)pthread_mutex_destroy(&ctx->lock);
 	free(ctx);
 }
 
-int usb_urb_bulk_transfer_ctx(usb_urb_context *ctx, int fd,
+static int bulk_transfer_ctx_impl(usb_urb_context *ctx, int fd,
 		unsigned char endpoint, void *buffer, int length,
-		int timeout_ms, int *out_submitted)
+		int timeout_ms, int *out_submitted,
+		usb_urb_bounce_copy_fn copy, void *copy_user)
 {
 	struct urb_slot one_shot = { 0, 0, 0, 0 };
 	struct urb_slot *slot = NULL;
@@ -328,18 +359,38 @@ int usb_urb_bulk_transfer_ctx(usb_urb_context *ctx, int fd,
 	int rc;
 
 	if (out_submitted) *out_submitted = 0;
-	if (fd < 0 || buffer == NULL || length <= 0 ||
-			length > USB_URB_MAX_TRANSFER)
+	if (fd < 0 || length <= 0 || length > USB_URB_MAX_TRANSFER)
 		return -EINVAL;
+	if (copy != NULL) {
+		if (copy_user == NULL) return -EINVAL;
+	} else if (buffer == NULL) {
+		return -EINVAL;
+	}
 
 	if (ctx != NULL) context_lock(ctx);
 	pooled = acquire_pooled_slot(ctx, &slot);
 	if (!pooled) slot = &one_shot;
 	rc = transfer_on_slot(fd, endpoint, buffer, length, timeout_ms,
-			out_submitted, slot, pooled);
+			out_submitted, slot, pooled, copy, copy_user);
 	if (pooled) release_pooled_slot(slot);
 	if (ctx != NULL) context_unlock(ctx);
 	return rc;
+}
+
+int usb_urb_bulk_transfer_ctx(usb_urb_context *ctx, int fd,
+		unsigned char endpoint, void *buffer, int length,
+		int timeout_ms, int *out_submitted)
+{
+	return bulk_transfer_ctx_impl(ctx, fd, endpoint, buffer, length,
+			timeout_ms, out_submitted, NULL, NULL);
+}
+
+int usb_urb_bulk_transfer_ctx_bounce(usb_urb_context *ctx, int fd,
+		unsigned char endpoint, int length, int timeout_ms,
+		int *out_submitted, usb_urb_bounce_copy_fn copy, void *copy_user)
+{
+	return bulk_transfer_ctx_impl(ctx, fd, endpoint, NULL, length,
+			timeout_ms, out_submitted, copy, copy_user);
 }
 
 int usb_urb_bulk_transfer(int fd, unsigned char endpoint, void *buffer,
@@ -351,6 +402,20 @@ int usb_urb_bulk_transfer(int fd, unsigned char endpoint, void *buffer,
 	if (ctx == NULL) return -ENOMEM;
 	rc = usb_urb_bulk_transfer_ctx(ctx, fd, endpoint, buffer, length,
 			timeout_ms, out_submitted);
+	usb_urb_context_destroy(ctx);
+	return rc;
+}
+
+int usb_urb_bulk_transfer_bounce(int fd, unsigned char endpoint, int length,
+		int timeout_ms, int *out_submitted,
+		usb_urb_bounce_copy_fn copy, void *copy_user)
+{
+	usb_urb_context *ctx = usb_urb_context_create();
+	int rc;
+
+	if (ctx == NULL) return -ENOMEM;
+	rc = usb_urb_bulk_transfer_ctx_bounce(ctx, fd, endpoint, length,
+			timeout_ms, out_submitted, copy, copy_user);
 	usb_urb_context_destroy(ctx);
 	return rc;
 }
