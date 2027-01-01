@@ -89,6 +89,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -1476,6 +1477,7 @@ private fun GlobalSettingsEditorDialog(
                                 text = stringResource(R.string.settings_editor_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.semantics { heading() },
                             )
                         },
                         navigationIcon = {
@@ -1566,6 +1568,7 @@ private fun GlobalSettingsEditorDialog(
                                     text = stringResource(R.string.wave4_win11_section),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.semantics { heading() },
                                 )
                                 Surface(
                                     shape = MaterialTheme.shapes.medium,
@@ -1600,6 +1603,7 @@ private fun GlobalSettingsEditorDialog(
                                     text = stringResource(R.string.wave4_official_section),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.semantics { heading() },
                                 )
                                 if (officialRows.isEmpty()) {
                                     Text(
@@ -1639,6 +1643,7 @@ private fun GlobalSettingsEditorDialog(
                                     text = stringResource(R.string.wave4_custom_section),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.semantics { heading() },
                                 )
                                 Text(
                                     text = stringResource(R.string.wave4_custom_section_hint),
@@ -1939,6 +1944,7 @@ private fun AutounattendRawEditorDialog(
                                 text = stringResource(R.string.unattend_editor_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.semantics { heading() },
                             )
                         },
                         navigationIcon = {
@@ -2029,6 +2035,14 @@ private fun AutounattendRawEditorDialog(
                     ),
                 )
                 if (markers.isNotEmpty() || document.destructiveMarkers.isNotEmpty()) {
+                    // Markers arrive asynchronously from the draft inspection; announce them.
+                    Text(
+                        text = stringResource(R.string.unattend_destructive_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- P3 Ventoy persistence inline validation. The 16-byte ext4 label field is NUL-terminated, so 15 UTF-8 bytes is the usable limit. -->
+    <string name="p3_ventoy_persistence_label_too_long">Label is longer than 15 bytes in UTF-8.</string>
+</resources>

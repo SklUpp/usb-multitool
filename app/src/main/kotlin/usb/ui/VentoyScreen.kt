@@ -1119,7 +1119,7 @@ private fun VentoyPersistenceCard(
     // The card must never seed a non-image path: a picked file can be any document, and
     // a reused tab would otherwise bind persistence to /EFI/... or /ventoy/....
     val imageCandidates = remember(candidates) {
-        candidates.filter { isPersistenceImage(it.name) }
+        filterPersistenceImages(candidates)
     }
     val pickedImage = state.filesPickSelections[FilesPickPurpose.WindowsImage]?.path
     val initialIso = pickedImage?.takeIf(::isPersistenceImage)
@@ -1537,7 +1537,7 @@ private fun PersistenceConfigStep(
     val sizeValid = size != null && size in 1 until 4096
     val configRefusal = when {
         label.isBlank() -> R.string.ui_ventoy_persistence_label_required
-        !labelValid -> R.string.ui_ventoy_persistence_label_too_long
+        !labelValid -> R.string.p3_ventoy_persistence_label_too_long
         !sizeValid -> R.string.ui_ventoy_persistence_size_invalid
         preset.needsPersistenceConf && !wizard.createConf ->
             R.string.ui_ventoy_persistence_conf_required
@@ -1575,7 +1575,7 @@ private fun PersistenceConfigStep(
         enabled = actionsEnabled,
         isError = label.isNotBlank() && !labelValid,
         supportingText = if (label.isNotBlank() && !labelValid) {
-            { Text(stringResource(R.string.ui_ventoy_persistence_label_too_long)) }
+            { Text(stringResource(R.string.p3_ventoy_persistence_label_too_long)) }
         } else {
             null
         },
@@ -1709,7 +1709,7 @@ private fun PersistenceReviewStep(
         datPath.isBlank() -> R.string.ui_ventoy_persistence_dat_required
         !datAbsolute -> R.string.ui_ventoy_persistence_dat_absolute
         label.isBlank() -> R.string.ui_ventoy_persistence_label_required
-        !labelValid -> R.string.ui_ventoy_persistence_label_too_long
+        !labelValid -> R.string.p3_ventoy_persistence_label_too_long
         !sizeValid -> R.string.ui_ventoy_persistence_size_invalid
         preset.needsPersistenceConf && !wizard.createConf ->
             R.string.ui_ventoy_persistence_conf_required
@@ -1822,8 +1822,12 @@ private fun PersistenceIsoDialog(
     isoCandidates: List<RawSourceCandidate>,
 ) {
     val isoDraft = wizard.isoDraft
+    // The caller passes the filtered list; filtering again keeps this dialog correct
+    // if it is ever handed the raw scan (which returns every regular file).
+    val images = filterPersistenceImages(isoCandidates)
     AppAlertDialog(
         onDismissRequest = { wizard.isoDialog = false },
+        modifier = Modifier.imePadding(),
         title = { AppDialogTitle(stringResource(R.string.ventoy_persistence_iso)) },
         text = {
             if (state.windowsIsoCandidates == null) {
@@ -1833,7 +1837,7 @@ private fun PersistenceIsoDialog(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-            } else if (isoCandidates.isEmpty()) {
+            } else if (images.isEmpty()) {
                 AppDialogScrollBody {
                     Text(
                         text = stringResource(R.string.ventoy_persistence_iso_empty),
@@ -1846,7 +1850,7 @@ private fun PersistenceIsoDialog(
                         .fillMaxWidth()
                         .heightIn(max = AppDialogBodyMaxHeight),
                 ) {
-                    items(isoCandidates, key = { it.path }) { candidate ->
+                    items(images, key = { it.path }) { candidate ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1873,10 +1877,7 @@ private fun PersistenceIsoDialog(
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    text = stringResource(
-                                        R.string.ui_ventoy_persistence_iso_folder,
-                                        candidate.path.substringBeforeLast('/', "/"),
-                                    ),
+                                    text = persistenceRelativePath(candidate.path),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -1937,6 +1938,7 @@ private fun PersistenceDatDialog(
     val valid = trimmed.isNotBlank() && trimmed.startsWith("/") && ".." !in trimmed
     AppAlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
         title = { AppDialogTitle(stringResource(R.string.ventoy_persistence_dat)) },
         text = {
             AppDialogScrollBody(maxHeight = 240.dp) {
@@ -1988,6 +1990,7 @@ private fun ShaVerifyDialog(
     }
     AppAlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
         title = { AppDialogTitle(stringResource(R.string.ventoy_sha_verify_title)) },
         text = {
             AppDialogScrollBody(maxHeight = 360.dp, spacing = 10.dp) {
@@ -2049,20 +2052,24 @@ private fun ShaVerifyDialog(
                         val actualText = remember(actualLabel, result.actual) {
                             "$actualLabel\n${result.actual}"
                         }
-                        Text(
-                            text = expectedText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = actualText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        SelectionContainer {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = expectedText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = actualText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2148,7 +2155,7 @@ private fun PersistencePathRow(
     }
 }
 
-private fun persistenceDatPath(isoPath: String): String {
+internal fun persistenceDatPath(isoPath: String): String {
     if (isoPath.isBlank()) return ""
     val name = isoPath.substringAfterLast('/')
         .substringBeforeLast('.', missingDelimiterValue = isoPath.substringAfterLast('/'))
@@ -2156,12 +2163,20 @@ private fun persistenceDatPath(isoPath: String): String {
 }
 
 /** Persistence boot images only; Ventoy ignores other raw files for this feature. */
-private fun isPersistenceImage(name: String): Boolean =
+internal fun isPersistenceImage(name: String): Boolean =
     name.endsWith(".iso", ignoreCase = true) || name.endsWith(".img", ignoreCase = true)
 
-/** Ventoy persistence labels are FAT-safe and must fit 16 UTF-8 bytes. */
-private fun persistenceLabelFits(label: String): Boolean =
-    label.toByteArray(Charsets.UTF_8).size in 1..16
+/** The picker scan returns every file; persistence offers boot images only. */
+internal fun filterPersistenceImages(
+    candidates: List<RawSourceCandidate>,
+): List<RawSourceCandidate> = candidates.filter { isPersistenceImage(it.name) }
+
+/** Stick paths are absolute; the picker shows the same path relative to the stick root. */
+internal fun persistenceRelativePath(path: String): String = path.removePrefix("/")
+
+/** Ventoy persistence labels must fit 15 UTF-8 bytes (the 16-byte ext4 field is NUL-terminated). */
+internal fun persistenceLabelFits(label: String): Boolean =
+    label.toByteArray(Charsets.UTF_8).size in 1..15
 
 @Composable
 private fun persistencePresetLabel(preset: PersistencePresetUi): String =
