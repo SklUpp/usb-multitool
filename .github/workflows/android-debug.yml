@@ -194,7 +194,7 @@ jobs:
 
       - name: Assemble debug APK and lint
         run: |
-          ./gradlew :app:assembleDebug :app:lintDebug --no-daemon \
+          ./gradlew :app:assembleDebug :app:lintDebug :app:minifyReleaseWithR8 --no-daemon \
             --max-workers=4 \
             -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
             -Pkotlin.daemon.jvmargs=-Xmx2g
