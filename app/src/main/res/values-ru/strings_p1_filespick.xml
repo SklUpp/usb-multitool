@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_pick_switch_volume_title">Сменить том?</string>
+    <string name="files_pick_switch_volume_body">Смена тома отменит текущую проверку или копирование. Текущий том и работа останутся без изменений при отмене.</string>
+</resources>

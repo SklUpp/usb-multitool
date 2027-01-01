@@ -618,6 +618,34 @@ fun FilesScreen(
         )
     }
 
+    // Switching the pick volume while an inspection/copy is active waits for this
+    // confirmation in the reducer; declining keeps the pinned volume and the work,
+    // confirming cancels the pending import (see FilesPickTransitions).
+    if (pickMode != null && state.pendingFilesPickPartitionId != null) {
+        AppAlertDialog(
+            onDismissRequest = { onIntent(UiIntent.DismissFilesPickPartitionSwitch) },
+            title = { AppDialogTitle(stringResource(R.string.files_pick_switch_volume_title)) },
+            text = {
+                AppDialogScrollBody {
+                    Text(stringResource(R.string.files_pick_switch_volume_body))
+                }
+            },
+            confirmButton = {
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_confirm),
+                    onClick = { onIntent(UiIntent.ConfirmFilesPickPartitionSwitch) },
+                    destructive = true,
+                )
+            },
+            dismissButton = {
+                AppDialogActionButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { onIntent(UiIntent.DismissFilesPickPartitionSwitch) },
+                )
+            },
+        )
+    }
+
     // A restored flag without its geometry binding (configuration change) must not show a
     // dialog whose confirm would silently do nothing.
     if (showNewFolderDialog && newFolderBinding != null) {

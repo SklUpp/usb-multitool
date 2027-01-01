@@ -15,6 +15,10 @@ internal object FilesReducer {
     fun reduce(state: AppUiState, intent: UiIntent): ReduceResult? = when (intent) {
         is UiIntent.BeginFilesPick -> FilesPickTransitions.begin(state, intent)
         is UiIntent.SelectFilesPickPartition -> FilesPickTransitions.selectPartition(state, intent.partitionId)
+        UiIntent.ConfirmFilesPickPartitionSwitch ->
+            FilesPickTransitions.confirmPendingPartitionSwitch(state)
+        UiIntent.DismissFilesPickPartitionSwitch ->
+            FilesPickTransitions.dismissPendingPartitionSwitch(state)
 
         is UiIntent.WindowsImportPickerFinished -> {
             val mode = state.filesPickMode

@@ -33,6 +33,12 @@ sealed class UiIntent {
     data class SelectPartition(val partitionId: String) : UiIntent()
     data class SelectFilesPickPartition(val partitionId: String) : UiIntent()
 
+    /** Switch the pick volume after the user confirmed cancelling active inspection/copy work. */
+    data object ConfirmFilesPickPartitionSwitch : UiIntent()
+
+    /** Keep the current pick volume and active work; drop the pending switch request. */
+    data object DismissFilesPickPartitionSwitch : UiIntent()
+
     /**
      * Open simplified Files picker. Partition and attachment expectations come from the
      * dialog opener; mismatches fail closed instead of binding a stale callback to new USB.
@@ -3017,6 +3023,8 @@ object UiReducer {
         -> callbackAccepted
         is UiIntent.ConfirmDecision,
         UiIntent.DismissDecision,
+        UiIntent.ConfirmFilesPickPartitionSwitch,
+        UiIntent.DismissFilesPickPartitionSwitch,
         is UiIntent.SelectTab,
         is UiIntent.DeviceChanged,
         UiIntent.ImportFolderPickOpened,
@@ -3031,6 +3039,8 @@ object UiReducer {
                 is UiIntent.DeviceChanged,
                 is UiIntent.SelectTab,
                 UiIntent.DismissDecision,
+                UiIntent.ConfirmFilesPickPartitionSwitch,
+                UiIntent.DismissFilesPickPartitionSwitch,
                 UiIntent.ImportFolderPickOpened,
                 is UiIntent.Status,
                 is UiIntent.WindowsIsoImportFinished,

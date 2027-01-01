@@ -342,24 +342,32 @@ class FilesPickUiTest {
     }
 
     @Test
-    fun pickerSwitchRepinsAndDoesNotBindOtherPartitionAsVentoyImage() {
+    fun pickerSwitchRefusesEfiPartitionUpFrontAndConfirmStillRejectsIt() {
         val before = begun()
         val result = UiReducer.reduce(before, UiIntent.SelectFilesPickPartition("2"))
+        // VTOYEFI is refused at selection time: no repin, no listing reset, no effects.
         val mode = requireNotNull(result.state.filesPickMode)
-        assertEquals("2", mode.partitionId)
-        assertEquals(efi.startLba, mode.startLba)
-        assertTrue(mode.sessionId != before.filesPickMode?.sessionId)
-        assertEquals("/", result.state.filesScreen.currentPath)
-        assertTrue(result.state.filesScreen.files.isEmpty())
-        assertEquals(FilesListingState.Loading, result.state.filesScreen.filesListingState)
-        assertTrue(result.effects.any { it == UiEffect.LoadFiles(path = "/") })
-        val listed = result.state.copy(
-            filesScreen = result.state.filesScreen.copy(
-                files = ready().filesScreen.files,
-                filesListingState = FilesListingState.Loaded,
-            )
+        assertEquals("1", mode.partitionId)
+        assertEquals(before.filesPickMode?.sessionId, mode.sessionId)
+        assertEquals("1", result.state.selectedPartitionId)
+        assertEquals("/ISO", result.state.filesScreen.currentPath)
+        assertEquals(ready().filesScreen.files, result.state.filesScreen.files)
+        assertEquals(FilesListingState.Loaded, result.state.filesScreen.filesListingState)
+        assertNull(result.state.pendingFilesPickPartitionId)
+        assertEquals(UiMessage.Key(UiMessageKey.VentoyDataPartitionRequired), result.state.statusMessage)
+        assertTrue(result.effects.isEmpty())
+
+        // The confirm-time guard stays as a second fence if a session is ever
+        // pinned to the EFI partition by another path.
+        val pinnedToEfi = before.copy(
+            selectedPartitionId = "2",
+            filesPickMode = requireNotNull(before.filesPickMode).copy(
+                partitionId = "2",
+                startLba = efi.startLba,
+                sectorCount = efi.sectorCount,
+            ),
         )
-        val confirmed = UiReducer.reduce(listed, UiIntent.ConfirmFilesPickFile("win11.iso"))
+        val confirmed = UiReducer.reduce(pinnedToEfi, UiIntent.ConfirmFilesPickFile("win11.iso"))
         assertNotNull(confirmed.state.filesPickMode)
         assertNull(confirmed.state.filesPickSelection(FilesPickPurpose.WindowsImage))
         assertEquals(UiMessage.Key(UiMessageKey.VentoyDataPartitionRequired), confirmed.state.statusMessage)
@@ -372,6 +380,9 @@ class FilesPickUiTest {
             begun(purpose = FilesPickPurpose.RawSource, returnTab = ShellTab.Partitions),
             UiIntent.SelectFilesPickPartition("2"),
         ).state
+        // No inspection/copy is active, so the switch applies immediately.
+        assertNull(picked.pendingFilesPickPartitionId)
+        assertEquals("2", picked.filesPickMode?.partitionId)
         val switched = picked.copy(
             filesScreen = picked.filesScreen.copy(
                 files = ready().filesScreen.files,
@@ -383,6 +394,146 @@ class FilesPickUiTest {
         val binding = requireNotNull(effect.binding)
         assertEquals("2", binding.partitionId)
         assertEquals(efi.startLba, binding.startLba)
+    }
+
+    @Test
+    fun rawPickerRefusesWholeDiskVolumeUpFront() {
+        val wholeDisk = PartitionTab(
+            id = "whole",
+            name = "ISO/IMG",
+            readOnly = true,
+            startLba = 0uL,
+            sectorCount = 8_000_000uL,
+            filesystemId = FilesystemId.ISO,
+            wholeDisk = true,
+        )
+        val before = begun(purpose = FilesPickPurpose.RawSource, returnTab = ShellTab.Partitions)
+            .copy(wholeDiskVolume = wholeDisk)
+        val result = UiReducer.reduce(before, UiIntent.SelectFilesPickPartition("whole"))
+        assertEquals("1", result.state.filesPickMode?.partitionId)
+        assertEquals(before.filesPickMode?.sessionId, result.state.filesPickMode?.sessionId)
+        assertNull(result.state.pendingFilesPickPartitionId)
+        assertEquals(
+            UiMessage.Key(UiMessageKey.FilesPickTargetInvalid),
+            result.state.statusMessage,
+        )
+        assertTrue(result.effects.isEmpty())
+    }
+
+    @Test
+    fun switchDuringInspectionWaitsForConfirmationAndDeclineKeepsWork() {
+        val before = begun(purpose = FilesPickPurpose.RawSource, returnTab = ShellTab.Partitions)
+            .copy(isoImportSafInFlight = 7L)
+        val session = requireNotNull(before.filesPickMode).sessionId
+
+        val pending = UiReducer.reduce(before, UiIntent.SelectFilesPickPartition("2"))
+        assertEquals("2", pending.state.pendingFilesPickPartitionId)
+        assertEquals("1", pending.state.filesPickMode?.partitionId)
+        assertEquals(session, pending.state.filesPickMode?.sessionId)
+        assertEquals("1", pending.state.selectedPartitionId)
+        assertEquals("/ISO", pending.state.filesScreen.currentPath)
+        assertEquals(7L, pending.state.isoImportSafInFlight)
+        assertNull(pending.state.statusMessage)
+        assertTrue(pending.effects.isEmpty())
+
+        // Reselecting the pinned volume answers the dialog with "stay".
+        val stayed = UiReducer.reduce(pending.state, UiIntent.SelectFilesPickPartition("1"))
+        assertNull(stayed.state.pendingFilesPickPartitionId)
+        assertEquals("1", stayed.state.filesPickMode?.partitionId)
+        assertEquals(7L, stayed.state.isoImportSafInFlight)
+        assertTrue(stayed.effects.isEmpty())
+
+        val repainted = UiReducer.reduce(stayed.state, UiIntent.SelectFilesPickPartition("2")).state
+        val declined = UiReducer.reduce(repainted, UiIntent.DismissFilesPickPartitionSwitch)
+        assertNull(declined.state.pendingFilesPickPartitionId)
+        assertEquals("1", declined.state.filesPickMode?.partitionId)
+        assertEquals(session, declined.state.filesPickMode?.sessionId)
+        assertEquals(7L, declined.state.isoImportSafInFlight)
+        assertTrue(declined.effects.isEmpty())
+
+        val askedAgain = UiReducer.reduce(declined.state, UiIntent.SelectFilesPickPartition("2")).state
+        val confirmed = UiReducer.reduce(askedAgain, UiIntent.ConfirmFilesPickPartitionSwitch)
+        val confirmedMode = requireNotNull(confirmed.state.filesPickMode)
+        assertNull(confirmed.state.pendingFilesPickPartitionId)
+        assertEquals("2", confirmedMode.partitionId)
+        assertEquals(efi.startLba, confirmedMode.startLba)
+        assertTrue(confirmedMode.sessionId != session)
+        assertEquals("2", confirmed.state.selectedPartitionId)
+        assertEquals("/", confirmed.state.filesScreen.currentPath)
+        assertNull(confirmed.state.isoImportSafInFlight)
+        assertEquals(
+            listOf(
+                UiEffect.CancelPendingWindowsImport(session),
+                UiEffect.CancelIsoImportInspection,
+                UiEffect.LoadFiles(path = "/"),
+            ),
+            confirmed.effects,
+        )
+    }
+
+    @Test
+    fun switchDuringActiveCopyWaitsForConfirmation() {
+        val token = OperationTokenGenerator.next()
+        val before = UiReducer.reduce(
+            begun(purpose = FilesPickPurpose.RawSource, returnTab = ShellTab.Partitions),
+            UiIntent.OperationBegan(
+                OperationProgress(
+                    state = OperationState.Running,
+                    title = OperationTitle.ImportTarget("win11.iso"),
+                    token = token,
+                    bytesDone = 1L,
+                    bytesTotal = 10L,
+                ),
+            ),
+        ).state
+        val session = requireNotNull(before.filesPickMode).sessionId
+
+        val pending = UiReducer.reduce(before, UiIntent.SelectFilesPickPartition("2"))
+        assertEquals("2", pending.state.pendingFilesPickPartitionId)
+        assertEquals("1", pending.state.filesPickMode?.partitionId)
+        assertEquals(session, pending.state.filesPickMode?.sessionId)
+        assertEquals(token, pending.state.operation?.token)
+        assertTrue(pending.effects.isEmpty())
+
+        val declined = UiReducer.reduce(pending.state, UiIntent.DismissFilesPickPartitionSwitch)
+        assertNull(declined.state.pendingFilesPickPartitionId)
+        assertEquals("1", declined.state.filesPickMode?.partitionId)
+        assertEquals(token, declined.state.operation?.token)
+        assertTrue(declined.effects.isEmpty())
+
+        val askedAgain = UiReducer.reduce(declined.state, UiIntent.SelectFilesPickPartition("2")).state
+        val confirmed = UiReducer.reduce(askedAgain, UiIntent.ConfirmFilesPickPartitionSwitch)
+        assertNull(confirmed.state.pendingFilesPickPartitionId)
+        assertEquals("2", confirmed.state.filesPickMode?.partitionId)
+        assertEquals(
+            listOf(
+                UiEffect.CancelPendingWindowsImport(session),
+                UiEffect.LoadFiles(path = "/"),
+            ),
+            confirmed.effects,
+        )
+    }
+
+    @Test
+    fun unsupportedVolumeIsRefusedBeforePendingSwitchEvenDuringInspection() {
+        val before = begun().copy(isoImportSafInFlight = 7L)
+        val result = UiReducer.reduce(before, UiIntent.SelectFilesPickPartition("2"))
+        assertNull(result.state.pendingFilesPickPartitionId)
+        assertEquals("1", result.state.filesPickMode?.partitionId)
+        assertEquals(7L, result.state.isoImportSafInFlight)
+        assertEquals(UiMessage.Key(UiMessageKey.VentoyDataPartitionRequired), result.state.statusMessage)
+        assertTrue(result.effects.isEmpty())
+    }
+
+    @Test
+    fun pendingSwitchConfirmAndDismissWithoutRequestAreInert() {
+        val before = begun(purpose = FilesPickPurpose.RawSource, returnTab = ShellTab.Partitions)
+        val confirmed = UiReducer.reduce(before, UiIntent.ConfirmFilesPickPartitionSwitch)
+        assertEquals(before, confirmed.state)
+        assertTrue(confirmed.effects.isEmpty())
+        val dismissed = UiReducer.reduce(before, UiIntent.DismissFilesPickPartitionSwitch)
+        assertEquals(before, dismissed.state)
+        assertTrue(dismissed.effects.isEmpty())
     }
 
     @Test
